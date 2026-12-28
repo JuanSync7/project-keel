@@ -575,7 +575,7 @@ def _snapshot(repo: Path, tmp_path: Path) -> tuple[Path, dict[str, str]]:
 
 
 def _change(path: Path, mode: int | None = None) -> None:
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("changed\n", encoding="utf-8")
     if mode is not None:
         path.chmod(mode)
@@ -625,6 +625,7 @@ _NEEDS_USER = pytest.mark.skipif(
             _closed("n", 0o400), "n/k.txt", id="untracked-400", marks=_NEEDS_USER
         ),
         pytest.param(_closed_for_a_file, "a.txt", id="for-file", marks=_NEEDS_USER),
+        pytest.param(_closed("a\nb", 0), "a\\nb", id="newline", marks=_NEEDS_USER),
     ],
 )
 def test_a_change_the_snapshot_cannot_include_is_refused_by_path(
@@ -636,7 +637,7 @@ def test_a_change_the_snapshot_cannot_include_is_refused_by_path(
         with pytest.raises(ts.SnapshotError) as caught:
             _snapshot(repo, tmp_path)
     finally:
-        for path in (repo / "d", repo / "n", repo / "a.txt"):
+        for path in (repo / "d", repo / "n", repo / "a.txt", repo / "a\nb"):
             if path.exists():
                 path.chmod(0o700)
     assert str(caught.value).startswith(named + ": "), caught.value
@@ -676,6 +677,13 @@ def test_what_is_left_out_is_named(
         _git(folder, "init", "-q")
         _change(folder / "x")
     (repo / ".canary").mkdir(mode=0)
+    child, listings = ts._child, []
+
+    def count(argv: list[str], *args: object) -> str:
+        listings.extend(arg for arg in argv if arg == "ls-files" and "-s" in argv)
+        return child(argv, *args)
+
+    monkeypatch.setattr(ts, "_child", count)
     try:
         snap, left_out = _snapshot(repo, tmp_path)
     finally:
@@ -687,6 +695,7 @@ def test_what_is_left_out_is_named(
     }
     assert not (snap / "a.txt").exists()
     assert not (snap / "n").exists()
+    assert len(listings) == 1
 
 
 def test_a_removed_submodule_is_still_named(
@@ -698,3 +707,120 @@ def test_a_removed_submodule_is_still_named(
     _git(repo, "commit", "-q", "-m", "submodule")
     _git(repo, "update-index", "--force-remove", "sub")
     assert _snapshot(repo, tmp_path)[1] == {"sub": ts._SUBMODULE_REASON}
+
+
+@pytest.mark.parametrize("held", ["empty", "ignored"])
+def test_a_staged_new_file_replaced_by_a_folder_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    _change(repo / "new")
+    _git(repo, "add", "new")
+    (repo / "new").unlink()
+    (repo / "new").mkdir()
+    if held == "ignored":
+        (repo / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+        _change(repo / "new" / "x.log")
+    snap, left_out = _snapshot(repo, tmp_path)
+    assert left_out == {"new": ts._EMPTIED_REASON}
+    assert not (snap / "new").exists()
+
+
+def _flag(*flags: str, then=None):
+    def mutate(repo: Path) -> None:
+        for flag in flags:
+            _git(repo, "update-index", flag, "a.txt")
+        if then:
+            then(repo / "a.txt")
+
+    return mutate
+
+
+def _remade(make):
+    def mutate(path: Path) -> None:
+        path.unlink()
+        make(path)
+
+    return mutate
+
+
+_ASSUME, _SKIP_TREE = "--assume-unchanged", "--skip-worktree"
+
+
+@pytest.mark.parametrize(
+    ("mutate", "rel"),
+    [
+        pytest.param(_flag(_ASSUME, then=_change), "a.txt", id="assume"),
+        pytest.param(_flag(_SKIP_TREE, then=_change), "a.txt", id="skip"),
+        pytest.param(_flag(_ASSUME, _SKIP_TREE, then=_change), "a.txt", id="both"),
+        pytest.param(_flag(_SKIP_TREE, then=Path.unlink), "a.txt", id="absent"),
+        pytest.param(
+            _flag(_ASSUME, then=lambda path: path.chmod(0o755)), "a.txt", id="mode"
+        ),
+        pytest.param(_flag(_ASSUME, then=_remade(os.mkfifo)), "a.txt", id="pipe"),
+        pytest.param(
+            _flag(_ASSUME, then=_remade(lambda path: path.symlink_to("d/k.txt"))),
+            "a.txt",
+            id="link",
+        ),
+        pytest.param(
+            _flag(_ASSUME, then=lambda path: path.chmod(0)),
+            "a.txt",
+            id="unreadable",
+            marks=_NEEDS_USER,
+        ),
+        pytest.param(
+            lambda repo: _git(repo, "sparse-checkout", "set", "--cone", "none"),
+            "d/k.txt",
+            id="sparse",
+        ),
+    ],
+)
+def test_a_flagged_path_that_differs_is_named_and_not_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutate, rel: str
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    mutate(repo)
+    snap, left_out = _snapshot(repo, tmp_path)
+    assert left_out == {rel: ts._FLAGGED_REASON}
+    assert (snap / rel).read_bytes() == b"head\n"
+    assert not (snap / rel).is_symlink()
+
+
+@pytest.mark.parametrize("flag", [_ASSUME, _SKIP_TREE])
+def test_an_unchanged_flagged_path_is_not_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    _flag(flag)(repo)
+    assert _snapshot(repo, tmp_path)[1] == {}
+
+
+def _staged_then_flagged(repo: Path) -> None:
+    _change(repo / "a.txt")
+    _git(repo, "add", "a.txt")
+    _flag(_ASSUME)(repo)
+
+
+def test_a_flagged_path_with_a_staged_change_is_named_and_not_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    _staged_then_flagged(repo)
+    snap, left_out = _snapshot(repo, tmp_path)
+    assert left_out == {"a.txt": ts._FLAGGED_REASON}
+    assert (snap / "a.txt").read_bytes() == b"head\n"
+
+
+def test_what_is_listed_below_a_flagged_path_is_named_not_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    _flag(_ASSUME, then=_remade(Path.mkdir))(repo)
+    _change(repo / "a.txt" / "deep" / "x")
+    snap, left_out = _snapshot(repo, tmp_path)
+    assert left_out == {
+        "a.txt": ts._FLAGGED_REASON,
+        "a.txt/deep/x": ts._BELOW_FLAGGED_REASON,
+    }
+    assert (snap / "a.txt").read_bytes() == b"head\n"

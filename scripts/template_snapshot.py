@@ -16,15 +16,25 @@ A change git lists is copied, deleted, named in not_checked or refused. It is
 deleted only when it is truly absent: `lstat` raised FileNotFoundError or
 NotADirectoryError, or a file or a link stands where one of its folders was.
 Refused, as a SnapshotError naming the path: any other `lstat` error, on a listed
-path or on any tracked one, because git reports no change under a folder it
-cannot search; a folder git's untracked listing warns it could not open; a pipe,
-socket or device at such a path, which is never opened; and a copy that fails,
-a file that goes away between the check and the copy included.
+path or on a tracked one that carries no flag, because git reports no change
+under a folder it cannot search; a folder git's untracked listing warns it could
+not open; a pipe, socket or device at such a path, which is never opened; and a
+copy that fails, a file that goes away between the check and the copy included.
 Named in not_checked: an untracked symlink; an untracked nested repository; a
-folder standing where HEAD has a file when git lists nothing in it (the file is
-dropped from the snapshot); and every submodule, changed or not, because the
-listing of changes ignores submodules. git does not list an untracked pipe,
-socket or device, so none is in the snapshot or in not_checked.
+folder at a listed path when git lists nothing in it (the snapshot holds nothing
+there); every submodule, changed or not, because the listing of changes ignores
+submodules; and a flagged path and what is listed below it, as follows.
+
+git reports no change in the working tree of a path marked assume-unchanged or
+skip-worktree, which includes what a sparse checkout leaves out. Each is compared
+with the clone instead and never copied. It is named when its kind, link target,
+executable bit or bytes differ, or cannot be read, so a sparse checkout gets one
+row per path it leaves out. A listed path below a flagged one, where a folder
+replaced the flagged file, is named and not copied.
+
+Two things are left out and not named. git does not list an untracked pipe,
+socket or device. With core.ignorecase set, it does not list the new name of a
+rename that changes only letter case, so the snapshot does not hold that name.
 
 `scratch_env` gives every child a git config of its own and pins the dates to one
 day, so two snapshots of one tree on one day commit the same sha. Keel-only.
@@ -44,6 +54,7 @@ rechecked before mutation; a symlinked parent, inside or outside, is refused.
 from __future__ import annotations
 
 import calendar
+import filecmp
 import os
 import shutil
 import stat
@@ -97,10 +108,17 @@ _SYMLINK_REASON = (
     "update renders from (`git add` it to include it)"
 )
 _NESTED_REASON = "an untracked nested git repository: not copied"
+_BELOW_FLAGGED_REASON = (
+    "below a path marked assume-unchanged or skip-worktree, which stays as the "
+    "snapshot holds it: not copied"
+)
 _EMPTIED_REASON = (
-    "a folder stands where HEAD has a file and git lists nothing in it (empty, "
-    "ignored or a nested repository): the snapshot drops the file and holds "
-    "nothing of the folder"
+    "a folder stands at a listed path and git lists nothing in it (empty, ignored "
+    "or a nested repository): the snapshot holds nothing at that path"
+)
+_FLAGGED_REASON = (
+    "marked assume-unchanged or skip-worktree, so it is not copied: the working "
+    "tree does not hold what the snapshot holds, or the two cannot be compared"
 )
 _SUBMODULE_REASON = (
     "a submodule, which is not read: a change to the commit it records, or inside "
@@ -215,11 +233,12 @@ def _child(argv, cwd, extra, what, errors="replace", skip=None):
                 else "no output",
             )
         )
-    for line in proc.stderr.splitlines() if skip is not None else ():
-        if line.startswith(_UNOPENED):
-            folder = line[len(_UNOPENED) :].rsplit("'", 1)[0].rstrip("/")
-            if not _skipped(folder, skip):
-                raise _refused(folder, "git could not open this folder")
+    # Cut at each warning, not at each line: a folder name may hold a newline.
+    warned = ("\n" + proc.stderr).split("\n" + _UNOPENED)[1:]
+    for rest in warned if skip is not None else ():
+        folder = rest.split("': ", 1)[0].rstrip("/")
+        if not _skipped(folder, skip):
+            raise _refused(folder, "git could not open this folder")
     return proc.stdout
 
 
@@ -251,35 +270,58 @@ def _untracked(template, skip):
     return {p for p in out.split("\0") if p}
 
 
-def _index(root, extra):
-    """(mode, path) of each entry in the index of *root*."""
+def _index(root):
+    """(tag, mode, path) of each entry in the index of *root*. The tag is lower
+    case for assume-unchanged, and `S` or `s` for skip-worktree."""
     out = _child(
-        _argv(root, "ls-files", "-s", "-z"),
+        _argv(root, "ls-files", "-v", "-s", "-z"),
         root,
-        extra,
+        None,
         "listing the tracked files",
         "surrogateescape",
     )
     records = (record.partition("\t") for record in out.split("\0") if record)
-    return [(meta.partition(" ")[0], path) for meta, _, path in records]
+    return [(*meta.split(" ")[:2], path) for meta, _, path in records]
 
 
-def _state(root, rel):
+def _head_gitlinks(snap):
+    """The submodule entries of HEAD, read from the fresh clone *snap*: git
+    makes an empty folder there for each, and for nothing else."""
+
+    def stop(exc):
+        raise _refused(os.path.relpath(exc.filename, snap), exc.strerror)
+
+    found = set()
+    for folder, names, files in os.walk(snap, onerror=stop):
+        if folder == snap:
+            names[:] = [name for name in names if name != ".git"]
+        elif not names and not files:
+            found.add(os.path.relpath(folder, snap).replace(os.sep, "/"))
+    return found
+
+
+def _state(root, rel, folders=None):
     """The lstat result of *rel* under *root*, or None when it is truly absent: no
     such entry, or no folder where one of its ancestors was. SnapshotError when
-    that cannot be told, and for a pipe, socket or device."""
+    that cannot be told, and for a pipe, socket or device. *folders* holds the
+    ancestors already seen to be folders, for calls that share them."""
     parts = rel.split("/")
     path = root
     for depth, part in enumerate(parts, 1):
         path = os.path.join(path, part)
+        if folders is not None and depth < len(parts) and path in folders:
+            continue
         try:
             found = os.lstat(path)
         except (FileNotFoundError, NotADirectoryError):  # noqa: DROP001 -- absent is the answer; every other error refuses below
             return None
         except OSError as exc:
             raise _refused(rel, exc.strerror) from exc
-        if depth < len(parts) and not stat.S_ISDIR(found.st_mode):
-            return None
+        if depth < len(parts):
+            if not stat.S_ISDIR(found.st_mode):
+                return None
+            if folders is not None:
+                folders.add(path)
     kinds = (stat.S_ISREG, stat.S_ISDIR, stat.S_ISLNK)
     if not any(is_kind(found.st_mode) for is_kind in kinds):
         raise _refused(rel, "it is a pipe, socket or device")
@@ -309,6 +351,72 @@ def _deleted_parent(root, rel):
     )
 
 
+def _below(rel, paths):
+    """Whether a folder above *rel* is one of *paths*."""
+    parts = rel.rstrip("/").split("/")
+    return any("/".join(parts[:depth]) in paths for depth in range(1, len(parts)))
+
+
+def _differs(template, snap, rel):
+    """Whether the working tree's entry at *rel* is not the one *snap* holds:
+    kind, link target, executable bit or bytes. True also when either cannot be
+    read."""
+    src, dst = os.path.join(template, rel), os.path.join(snap, rel)
+    try:
+        there, held = _state(template, rel), _state(snap, rel)
+        if there is None or held is None:
+            return there is not held
+        if stat.S_IFMT(there.st_mode) != stat.S_IFMT(held.st_mode):
+            return True
+        if stat.S_ISLNK(there.st_mode):
+            return os.readlink(src) != os.readlink(dst)
+        if (there.st_mode ^ held.st_mode) & stat.S_IXUSR:
+            return True
+        return not filecmp.cmp(src, dst, shallow=False)
+    except (OSError, SnapshotError):  # noqa: DROP001 -- the caller names the path
+        return True
+
+
+def _copy(template, snap, rel, untracked, listed):
+    """Make *snap* hold the changed *rel* as the working tree does: copy it, or
+    delete it. Returns why it was left out, or None."""
+    if rel.endswith("/"):
+        return _NESTED_REASON
+    src = os.path.join(template, rel)
+    entry = _state(template, rel)
+    if rel in untracked and entry and stat.S_ISLNK(entry.st_mode):
+        return _SYMLINK_REASON
+    # A replaced ancestor deletes every tracked descendant. Once copied,
+    # the replacement in the snapshot also has no child entry to remove.
+    if entry is None and _deleted_parent(snap, rel):
+        return None
+    try:
+        if git_tree.through_symlink(snap, [os.path.dirname(rel)]):
+            raise PathEscape("snapshot destination has a symlinked parent: %s" % rel)
+        dst = confined_entry(snap, rel)
+    except PathEscape as exc:
+        raise SnapshotError(str(exc)) from exc
+    folder = entry is not None and stat.S_ISDIR(entry.st_mode)
+    try:
+        if os.path.islink(dst) or (os.path.lexists(dst) and not os.path.isdir(dst)):
+            os.remove(dst)
+        elif os.path.isdir(dst) and entry is not None and not folder:
+            # copy2 treats a directory destination as a container; the
+            # snapshot must instead keep the replacement entry's shape.
+            shutil.rmtree(dst)
+        if entry is not None and not folder:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if stat.S_ISLNK(entry.st_mode):
+                os.symlink(os.readlink(src), dst)
+            else:
+                shutil.copy2(src, dst)
+    except OSError as exc:
+        raise _refused(rel, exc.strerror or str(exc)) from exc
+    if folder and not any(path.startswith(rel + "/") for path in listed):
+        return _EMPTIED_REASON
+    return None
+
+
 def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
     """(path, not_checked): a clone of *template* at `<scratch>/template` with
     its uncommitted state committed on top under the message
@@ -335,15 +443,27 @@ def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
     if dirty is None:
         raise SnapshotError("git refused to list the template checkout's changes")
     untracked = _untracked(template, skip)
-    index = _index(template, None)
-    # The clone's index is HEAD's until the copies below, so both sides of a
-    # staged submodule change are seen.
-    gitlinks = {rel for mode, rel in index + _index(snap, extra) if mode == _GITLINK}
-    changed = sorted(rel for rel in dirty | untracked if not _skipped(rel, skip))
+    index = _index(template)
+    # Both sides of a staged submodule change; the clone is HEAD's until the
+    # copies below.
+    gitlinks = {rel for _, mode, rel in index if mode == _GITLINK}
+    gitlinks |= _head_gitlinks(snap)
+    # git reports no change to a flagged path, so it is compared, never copied.
+    flagged = {
+        rel
+        for tag, mode, rel in index
+        if mode != _GITLINK and (tag.islower() or tag == "S")
+    }
+    listed = sorted(
+        rel for rel in (dirty | untracked) - flagged if not _skipped(rel, skip)
+    )
+    below = {rel for rel in listed if _below(rel, flagged)}
+    changed = [rel for rel in listed if rel not in below]
     # Every refusal that `lstat` can give comes before the clone is altered.
-    for _, rel in index:
-        if not _skipped(rel, skip):
-            _state(template, rel)
+    folders = set()
+    for _, _, rel in index:
+        if rel not in flagged and not _skipped(rel, skip):
+            _state(template, rel, folders)
     try:
         for rel in changed:
             if rel.endswith("/"):
@@ -359,57 +479,23 @@ def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
             confined_entry(snap, rel)
     except PathEscape as exc:
         raise SnapshotError(str(exc)) from exc
-    for rel in changed:
-        if rel.endswith("/"):
-            not_checked.append({"item": rel.rstrip("/"), "reason": _NESTED_REASON})
-            continue
-        src = os.path.join(template, rel)
-        entry = _state(template, rel)
-        if rel in untracked and entry and stat.S_ISLNK(entry.st_mode):
-            not_checked.append({"item": rel, "reason": _SYMLINK_REASON})
-            continue
-        # A replaced ancestor deletes every tracked descendant. Once copied,
-        # the replacement in the snapshot also has no child entry to remove.
-        if entry is None and _deleted_parent(snap, rel):
-            continue
-        try:
-            if git_tree.through_symlink(snap, [os.path.dirname(rel)]):
-                raise PathEscape(
-                    "snapshot destination has a symlinked parent: %s" % rel
-                )
-            dst = confined_entry(snap, rel)
-        except PathEscape as exc:
-            raise SnapshotError(str(exc)) from exc
-        folder = entry is not None and stat.S_ISDIR(entry.st_mode)
-        try:
-            if os.path.islink(dst) or (os.path.lexists(dst) and not os.path.isdir(dst)):
-                os.remove(dst)
-                if (
-                    folder
-                    and rel not in gitlinks
-                    and not any(path.startswith(rel + "/") for path in changed)
-                ):
-                    not_checked.append({"item": rel, "reason": _EMPTIED_REASON})
-            elif os.path.isdir(dst) and entry is not None and not folder:
-                # copy2 treats a directory destination as a container; the
-                # snapshot must instead keep the replacement entry's shape.
-                shutil.rmtree(dst)
-            if entry is None or folder:
-                continue
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            if stat.S_ISLNK(entry.st_mode):
-                os.symlink(os.readlink(src), dst)
-            else:
-                shutil.copy2(src, dst)
-        except OSError as exc:
-            raise _refused(rel, exc.strerror or str(exc)) from exc
-    for rel in sorted(gitlinks):
-        # A submodule replaced by a file or a link is listed and copied above.
+    # Sorted, so a replaced folder is dealt with before what was under it.
+    copied = set(changed)
+    for rel in sorted(copied | below | gitlinks | flagged):
         if _skipped(rel, skip):
             continue
-        entry = _state(template, rel) if rel in dirty else None
-        if rel not in dirty or (entry and stat.S_ISDIR(entry.st_mode)):
-            not_checked.append({"item": rel, "reason": _SUBMODULE_REASON})
+        reason = _BELOW_FLAGGED_REASON if rel in below else None
+        if rel in copied:
+            reason = _copy(template, snap, rel, untracked, changed)
+        if rel in flagged:
+            reason = _FLAGGED_REASON if _differs(template, snap, rel) else None
+        elif rel in gitlinks:
+            # One whose replacement by a file or a link git lists is copied above.
+            entry = _state(template, rel) if rel in dirty else None
+            if rel not in dirty or (entry and stat.S_ISDIR(entry.st_mode)):
+                reason = _SUBMODULE_REASON
+        if reason:
+            not_checked.append({"item": rel.rstrip("/"), "reason": reason})
     if dirty or untracked:
         _child(["git", "add", "-A"], snap, extra, "git add in the snapshot")
         _child(

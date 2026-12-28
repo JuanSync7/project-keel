@@ -786,6 +786,11 @@ _INVENTORY = {
         "not-source",
         "python_files walks the repository the caller names with --root, which has no config/project.json to declare an excluded tree in, and skips a dot or cache folder; a keel checkout is judged through check_structure.walk by check_C",
     ),
+    "scripts/template_snapshot.py": (
+        (("_head_gitlinks", "os.walk(snap, onerror=stop)"),),
+        "not-source",
+        "walks the fresh clone in the scratch folder for the empty folders git makes for submodules",
+    ),
     "scripts/traceability.py": (
         (("_files_under", "os.walk(top, onerror=unreadable)"),),
         "reader",
