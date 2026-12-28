@@ -1251,6 +1251,26 @@ def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch, tm
     assert len(calls) == 1 and "config" in calls[0], calls
 
 
+def test_one_git_read_builds_two_child_environments(tmp_path, monkeypatch):
+    """One for the two repository questions and git's own: each build reads and
+    judges the manifest, and the review makes one git read for each document."""
+    env = hermetic_git.git_env(tmp_path)
+    for argv in (["init", "-q"], ["commit", "-qm", "x", "--allow-empty"]):
+        subprocess.run(["git"] + argv, cwd=str(tmp_path), env=env, check=True)
+    built = []
+    real = review_docs.child_env.build_child_env
+    monkeypatch.setattr(
+        review_docs.child_env,
+        "build_child_env",
+        lambda *args, **kwargs: built.append(args) or real(*args, **kwargs),
+    )
+    out = review_docs.git_output(
+        str(tmp_path), "log", "-1", "--format=%s", filter_drivers=[]
+    )
+    assert out == "x\n"
+    assert len(built) == 2, built
+
+
 def test_the_judge_ignores_the_repository_the_parent_was_pointed_at(
     tmp_path, monkeypatch, capsys
 ):

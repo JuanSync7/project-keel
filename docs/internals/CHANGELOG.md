@@ -1297,6 +1297,13 @@ version rather than a bare commit:
   in the template, so a minimal project loses about 1,020 lines and no gate.
   **On update**, a project that changed none of the moved cases merges cleanly; the
   upgrade guide says what an edited one does (issue #74, ADR-K-0033).
+- **A commit's two slowest Python checks do less work, with the same findings.**
+  `scripts/check_structure.py` lists a module's nodes without contexts and
+  operators, asks for a node by its class, resolves a name only when an import
+  binds it, reads a section citation from its own line, and reads each recipe
+  once. `scripts/config_loader.py` names the paths of a config file only when the
+  file holds a non-finite number, and `scripts/jobs/review_docs.py` builds two
+  child environments for one git read, not three.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
