@@ -2165,6 +2165,7 @@ version rather than a bare commit:
 - `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 - A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.
 - check_M also refuses a `# ruff: disable[CODE]` comment that nothing closes, and a `# ruff: file-ignore[CODE]` comment, when a code is not declared for that path in `config/practices.json` `rulesets.ruff.per_file_ignores`. Such a comment hides a rule for the rest of the file, as `# ruff: noqa` does. A project that has one sees a new error naming the file and line: declare the code, or close the range with `# ruff: enable[CODE]`.
+- The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
 - `scripts/template_snapshot.py` hides only the lines of a failed git command's output that hold an `@`, where one such line hid all of them.
 ### Security
 
