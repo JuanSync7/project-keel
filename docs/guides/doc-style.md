@@ -230,17 +230,13 @@ The judge reads the author date because cherry-pick and rebase keep it.
 that is a known limit of this rule.
 
 For a generated document, keep date ownership with the freshness writer.
-Read `updated:` from the existing output in the working tree, including a
-restamp that has not been committed, and retain that line verbatim when
-rendering and when checking the output byte for byte.
+Read `updated:` from the existing output in the working tree, an uncommitted restamp
+included, and retain that line verbatim when rendering and when checking byte for byte.
 Seed a stamp from the generator's source only when the output does not exist.
-After generation changes the output, run `scripts/jobs/restamp_docs.py` before
-the freshness gate: no gate runs it for you. Generation followed by restamping and a
-byte comparison must converge without another edit.
-`scripts/assemble_fragments.py` `_render` follows this rule even when the body
-changes; `tests/integration/test_reference_fragments.py`
-`test_two_independent_entries_survive_assembly` covers a changed body followed
-by restamping and a read-only assembly check.
+`scripts/refresh.py` generates and then restamps before a gate; both and a byte
+comparison must converge without another edit. `scripts/assemble_fragments.py` `_render`
+follows this rule, and `tests/integration/test_reference_fragments.py`
+`test_two_independent_entries_survive_assembly` covers it for a changed body.
 
 An unchanged generated body still needs the freshness check: its stamp can be
 older than its last commit's author date, or the document can be modified in

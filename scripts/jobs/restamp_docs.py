@@ -3,7 +3,7 @@
 title: restamp_docs — the writer that keeps `updated:` true
 kind: script
 layer: n/a
-summary: `make restamp-docs`: sets the `updated:` date of every Markdown document you changed, or that was committed with an old date, and changes no other byte. Run it when `make check-docs` reports a stale date. `--check` only lists.
+summary: `make restamp-docs`: sets the `updated:` date of every Markdown document you changed, or that was committed with an old date, and changes no other byte. A gate and a commit run it for you. `--check` only lists.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_idempotence_keel.py

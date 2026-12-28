@@ -1339,7 +1339,8 @@ version rather than a bare commit:
   checked. Your own derived files go in `config/project.json` `derived_files`; a stale
   one fails the gate. A rebuild that would drop text a person or a model wrote, that
   fails, that runs past `make_targets.refresh_timeout_seconds` or that you stop puts
-  every file back and says which. While a merge is in progress, a document the other
+  every file back and says which. After a killed run nothing is put back; text that
+  only that run held is kept in `keel-refresh-found/` in the git directory. While a merge is in progress, a document the other
   side wrote keeps its `updated:` date
   (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
   If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name

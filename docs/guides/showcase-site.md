@@ -84,9 +84,8 @@ links within full document bodies.
 Fragments keep their spelling, but the Markdown renderer assigns no heading ids,
 so a retained `#part` does not provide a heading landing point.
 
-So the loop is real: change a doc → `make site-data` (rebuild the corpus) →
-reload the page → the wiki, counts, and search reflect it. No frontend rebuild. A gate
-also rebuilds a stale corpus before it runs.
+So the loop is real: change a doc → run any gate, or `make refresh` (rebuilds the corpus) →
+reload the page → the wiki, counts, and search reflect it. No frontend rebuild.
 
 ## What the site never shows
 

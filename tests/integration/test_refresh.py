@@ -9,6 +9,7 @@ import concurrent.futures
 import fcntl
 import json
 import os
+import random
 import shutil
 import signal
 import subprocess
@@ -358,52 +359,239 @@ def test_a_stopped_run_puts_the_files_back_and_ends_the_builder(slow, number):
     assert run.returncode == 130, err
     assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
     assert "slow: the run was stopped; put back docs/out.txt" in err
-    assert out == ""
+    assert "rebuilt" not in out
     assert not os.path.exists(slow.path(".git/keel-refresh-saved.json"))
     time.sleep(3.5)
     assert not os.path.exists(slow.path("docs/late.txt"))
 
 
-def test_a_killed_run_is_undone_by_the_next(slow):
-    run = _start(slow)
-    run.kill()
-    run.communicate(timeout=30)
-    assert slow.read("docs/out.txt") == "HALF"
-    _fast(slow)
-    done = slow.refresh()
-    assert "undid a killed run's build of docs/out.txt" in done.stdout
-    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
-    assert not os.path.exists(slow.path(".git/keel-refresh-saved.json"))
+def _found(project):
+    """The texts in keel-refresh-found/, joined."""
+    folder = project.root / ".git" / "keel-refresh-found"
+    return "".join(p.read_text() for p in folder.glob("*"))
 
 
-def test_text_written_after_a_kill_is_kept_beside_the_text_before_it(slow):
-    run = _start(slow)
+def _kill(project, body=_SLOW, outputs=("docs/out.txt",)):
+    """Kill a run after its slow builder wrote, and give the project its plain one."""
+    _entries(project, slow=_tool(project, "slow", body, list(outputs)))
+    run = _start(project)
     run.kill()
     run.communicate(timeout=30)
-    slow.write("docs/out.txt", "ONE\nnewer hand\n")
-    _fast(slow)
-    done = slow.refresh()
-    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
-    kept = done.stdout.split("docs/out.txt until now is in ")[1].split("\n")[0]
-    assert kept.startswith(slow.path(".git/keel-refresh-found/"))
-    assert slow.read(kept) == "ONE\nnewer hand\n"
+    _fast(project)
 
 
 @pytest.mark.parametrize(
-    ("args", "extra"),
-    [(("--before", "gate"), {"RALPH": "1"}), (("--before", "commit"), {})],
+    ("args", "extra", "status", "text"),
+    [
+        ((), {}, 0, "ONE\nTWO\n"),
+        (("--before", "gate"), {}, 0, "ONE\nTWO\n"),
+        (("--before", "commit"), {}, 1, "ONE\nTWO\n"),
+        (("--before", "gate"), {"RALPH": "1"}, 1, "HALF"),
+    ],
 )
-def test_a_run_that_may_not_write_leaves_the_undoing_to_a_later_one(slow, args, extra):
-    run = _start(slow)
+def test_after_a_kill_the_text_is_kept_aside_and_the_tree_judged(
+    project, args, extra, status, text
+):
+    project.write("docs/out.txt", "ONE\nTWO\nhand\n")
+    _kill(project)
+    assert project.read("docs/out.txt") == "HALF"
+    done = project.refresh(*args, **extra)
+    assert done.returncode == status, done.stderr
+    assert project.read("docs/out.txt") == text
+    assert "ONE\nTWO\nhand\n" in _found(project)
+    named = done.stdout.split(
+        "text of docs/out.txt that no commit or build holds is in "
+    )
+    assert "hand" in "".join(project.read(n.split("\n")[0]) for n in named[1:])
+    assert not os.path.exists(project.path(".git/keel-refresh-saved.json"))
+
+
+def test_text_written_after_a_kill_is_kept_beside_the_text_before_it(project):
+    project.write("docs/out.txt", "ONE\nTWO\nhand\n")
+    _kill(project)
+    project.write("docs/out.txt", "ONE\nnewer hand\n")
+    assert project.refresh().returncode == 0
+    assert "ONE\nTWO\nhand\n" in _found(project)
+    assert "ONE\nnewer hand\n" in _found(project)
+
+
+def test_a_rebuilt_file_committed_after_a_kill_stays_committed(project):
+    project.write("docs/source.txt", "three\n")
+    _kill(project, _SLOW.replace("HALF", "THREE\\n"))
+    project.commit()
+    done = project.refresh("--before", "gate")
+    assert done.returncode == 0, done.stderr
+    assert project.read("docs/out.txt") == "THREE\n"
+    assert not _changes(project)
+
+
+def _side(project, **files):
+    """A branch `side` whose files are committed, and back to the first one."""
+    project.git("checkout", "-qb", "side")
+    for rel, text in files.items():
+        project.write("docs/" + rel.replace("_", "."), text)
+    project.commit()
+    project.git("checkout", "-q", "-")
+
+
+def _changes(project):
+    return subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=project.root,
+        env=project.env(),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+def test_another_branch_checked_out_after_a_kill_keeps_its_file(project):
+    _side(project, source_txt="side\n", out_txt="SIDE\n")
+    project.write("docs/source.txt", "three\n")
+    _kill(project)
+    project.git("stash", "-q", "--", "config", "tools")
+    project.git("checkout", "-qf", "side")
+    for _ in range(2):
+        done = project.refresh("--before", "gate")
+        assert done.returncode == 0, done.stderr
+        assert project.read("docs/out.txt") == "SIDE\n"
+        assert "docs/" not in _changes(project)
+
+
+def test_a_file_only_the_new_branch_has_survives_in_a_folder_output(project):
+    tool = _UPPER.replace("docs/out.txt", "gen/out.txt")
+    project.write("tools/upper.py", tool)
+    _entries(project, upper={**_ENTRY, "outputs": ["gen"]})
+    project.write("gen/out.txt", "ONE\nTWO\n")
+    project.commit()
+    project.git("checkout", "-qb", "side")
+    project.write("gen/hand.md", "from side\n")
+    project.commit()
+    project.git("checkout", "-q", "-")
+    slow = _SLOW.replace("docs/out.txt", "gen/out.txt")
+    _kill(project, slow, ["gen"])
+    project.git("checkout", "-qf", "side")
+    done = project.refresh("--before", "gate")
+    assert done.returncode == 0, done.stderr
+    assert project.read("gen/hand.md") == "from side\n"
+    assert "docs/out.txt" not in done.stdout and not _changes(project).startswith(" D")
+
+
+def test_a_folder_that_became_a_link_after_a_kill_is_not_written_through(
+    project, tmp_path
+):
+    _kill(project)
+    shutil.move(project.path("docs"), tmp_path / "outside")
+    os.symlink(tmp_path / "outside", project.path("docs"))
+    done = project.refresh("--before", "gate")
+    assert done.returncode == 1 and "is a link or under one" in done.stderr
+    assert (tmp_path / "outside" / "out.txt").read_text() == "HALF"
+
+
+def test_an_ignored_file_a_killed_run_removed_is_built_again(project):
+    body = _SLOW.replace(
+        "open('docs/out.txt', 'w').write('HALF')", "os.remove('wiki/own.txt')"
+    )
+    _entries(project, slow=_tool(project, "slow", body, ["wiki/own.txt"], check=""))
+    project.write("wiki/own.txt", "old\n")
+    run = _start(project)
     run.kill()
     run.communicate(timeout=30)
-    _fast(slow)
-    done = slow.refresh(*args, **extra)
+    os.remove(project.path(".git/wrote"))
+    _tool(project, "slow", "open('wiki/own.txt', 'w').write('new')\n", [], check="")
+    assert project.refresh("--before", "gate").returncode == 0
+    assert project.read("wiki/own.txt") == "new"
+    assert "old\n" in _found(project)
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_text_saved_while_the_builder_runs_is_kept(project, status):
+    body = (
+        "open('docs/out.txt', 'w').write('ONE\\nTWO\\n')\n"
+        "open('docs/out.txt', 'a').write('PERSON\\n')\nsys.exit(%d)\n" % status
+    )
+    check = "sys.exit(open('docs/out.txt').read() != 'ONE\\nTWO\\n')"
+    _entries(project, s=_tool(project, "s", body, ["docs/out.txt"], check=check))
+    project.write("docs/out.txt", "ONE\n")
+    done = project.refresh("--before", "gate")
     assert done.returncode == 1
-    assert "run `make refresh`" in done.stderr
-    assert slow.read("docs/out.txt") == "HALF"
-    slow.refresh()
-    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+    assert project.read("docs/out.txt") == "ONE\n"
+    assert "ONE\nTWO\nPERSON\n" in _found(project)
+
+
+def test_what_the_builder_wrote_is_not_kept_as_a_persons_text(project):
+    project.write("docs/source.txt", "three\n")
+    project.write("docs/out.txt", "hand\n")
+    done = project.refresh()
+    assert done.returncode == 1 and done.stdout == ""
+    assert not _found(project)
+
+
+def test_an_undo_gives_the_mode_back(project):
+    body = "os.remove('docs/out.txt')\nsys.exit(1)\n"
+    _entries(project, gone=_tool(project, "gone", body, ["docs/out.txt"]))
+    os.chmod(project.path("docs/out.txt"), 0o755)
+    project.refresh()
+    assert os.stat(project.path("docs/out.txt")).st_mode & 0o777 == 0o755
+
+
+# What a person, or a kill, does between two runs, drawn at random.
+_STEPS = ["edit", "source", "commit", "checkout", "kill", "during", "run", "gate", "ci"]
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_no_sequence_loses_a_line(project, seed):
+    """Every line a person wrote is in the tree, in a commit or in keel-refresh-found/;
+    a run that may not build changes nothing; one that may, only by a build it names."""
+    rng, lines, committed = random.Random(seed), [], ""
+    slow = _UPPER + "open('.git/wrote', 'w').close()\nimport time\ntime.sleep(60)\n"
+    meddle = _UPPER + "open('docs/out.txt', 'a').write(open('.git/person').read())\n"
+    _side(project, source_txt="side\n", out_txt="SIDE\n")
+    steps = [rng.choice(_STEPS) for _ in range(12)] + ["kill", "ci", "gate"]
+    for number, step in enumerate(steps):
+        line = "PERSON %02d" % number
+        before = project.read("docs/out.txt")
+        if step == "edit":
+            lines.append(line)
+            project.write("docs/out.txt", before + line + "\n")
+        elif step == "source":
+            project.write("docs/source.txt", "v%d\n" % number)
+        elif step in ("commit", "checkout"):
+            committed += before
+            project.git("add", "-A")
+            project.git("commit", "-qm", "chore: step", "--allow-empty")
+            if step == "checkout":
+                there = rng.choice(["side", "HEAD~1"])
+                project.git("checkout", "-q", "--detach", there)
+        elif step == "kill":
+            project.write("docs/source.txt", "v%d\n" % number)
+            project.write("tools/upper.py", slow)
+            run = _start(project)
+            run.kill()
+            run.communicate(timeout=30)
+            os.remove(project.path(".git/wrote"))
+            project.write("tools/upper.py", _UPPER)
+        elif step == "during":
+            lines.append(line)
+            project.write(".git/person", line + "\n")
+            project.write("docs/source.txt", "v%d\n" % number)
+            project.write("tools/upper.py", meddle)
+            project.refresh()
+            project.write("tools/upper.py", _UPPER)
+        else:
+            changes = _changes(project)
+            args = () if step == "run" else ("--before", "gate")
+            done = project.refresh(*args, **({"CI": "1"} if step == "ci" else {}))
+            if step == "ci" or "rebuilt docs/out.txt" not in done.stdout:
+                assert project.read("docs/out.txt") == before, (step, number)
+                assert _changes(project) == changes
+            else:
+                source = project.read("docs/source.txt")
+                assert project.read("docs/out.txt") == source.upper()
+        saved = project.root / ".git" / "keel-refresh-saved.json"
+        held = committed + project.read("docs/out.txt") + _found(project)
+        held += saved.read_text() if saved.exists() else ""
+        assert not [each for each in lines if each not in held], (step, number)
 
 
 def test_a_second_signal_loses_nothing(slow):
@@ -413,7 +601,7 @@ def test_a_second_signal_loses_nothing(slow):
     run.communicate(timeout=30)
     _fast(slow)
     slow.refresh()
-    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+    assert "ONE\nTWO\nhand\n" in slow.read("docs/out.txt") + _found(slow)
 
 
 @pytest.mark.parametrize("delay", [0.05, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3])
@@ -431,8 +619,12 @@ def test_a_signal_at_any_time_loses_no_text(project, number, delay):
     run.send_signal(number)
     run.wait(timeout=30)
     done = project.refresh()
-    assert project.read("docs/out.txt") == "ONE\nTWO\nhand\n"
-    assert done.returncode == 1 and "`hand`" in done.stderr
+    if _found(project):  # killed while its builder's text stood there
+        assert "ONE\nTWO\nhand\n" in _found(project)
+        assert number == signal.SIGKILL and done.returncode == 0
+    else:
+        assert project.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+        assert done.returncode == 1 and "`hand`" in done.stderr
 
 
 def test_a_command_past_its_limit_is_ended_and_undone(slow):
@@ -619,7 +811,7 @@ def test_an_unwritable_state_file_hides_no_rebuild(project):
     assert project.read("docs/out.txt") == "THREE\n"
 
 
-def test_a_failed_undo_is_finished_by_the_next_run(project):
+def test_a_failed_undo_leaves_its_text_to_the_next_run(project):
     project.write("docs/source.txt", "three\n")
     project.write("docs/out.txt", "hand\n")
     done = _with_full_disk(project, "out.txt")
@@ -627,7 +819,7 @@ def test_a_failed_undo_is_finished_by_the_next_run(project):
     assert "refresh: rebuilt docs/out.txt" in done.stdout
     assert "would drop 1 line(s)" in done.stderr
     project.refresh()
-    assert project.read("docs/out.txt") == "hand\n"
+    assert "hand\n" in _found(project)
 
 
 def test_a_second_run_says_that_it_waits(project):
@@ -811,6 +1003,38 @@ def test_every_gate_that_judges_a_derived_file_rebuilds_first():
         "fragments",
         "docs",
     ]
-    for target in ["check-" + gate for gate in gates] + ["test", "verify"]:
+    for target in ["check-" + gate for gate in gates] + ["test"]:
         [rule] = [line for line in rules if line.startswith(target + ": ")]
         assert "before-gate" in rule.split("##")[0].split(), rule
+
+
+def _make(project, *args, **extra):
+    return subprocess.run(
+        ["make", "PY=" + sys.executable, *args],
+        cwd=project.root,
+        env=project.env(**extra),
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize("name", ["", "CI"])
+def test_a_gate_answers_the_same_at_every_make_level(project, name):
+    with open(os.path.join(_ROOT, "Makefile"), encoding="utf-8") as fh:
+        [recipe] = [
+            line for line in fh.read().split("\n") if "refresh.py --before gate" in line
+        ]
+    rule = "before-gate:\n%s\nabove:\n\t$(MAKE) before-gate\n" % recipe
+    project.write("Makefile", rule)
+    project.commit()
+    extra = {name: "1"} if name else {}
+    project.write("docs/out.txt", "ONE\nTWO\nhand\n")
+    for target in ("before-gate", "above"):
+        done = _make(project, target, **extra)
+        assert done.returncode, (target, done.stdout + done.stderr)
+        assert "upper: " in done.stderr
+    project.write("docs/out.txt", "ONE\nTWO\n")
+    project.write("docs/source.txt", "three\n")
+    log = project.log()
+    assert bool(_make(project, "above", **extra).returncode) == bool(name)
+    assert project.log()[len(log) :].count(".") == (1 if name else 4)
