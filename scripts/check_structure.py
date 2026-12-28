@@ -12531,7 +12531,8 @@ def parse_plan(text, policy, own_name):
             prose[at - 1] = line[:start] + " " * len(source) + line[end:]
     # A heading is read where a table is: indented up to three spaces, or quoted.
     body, marks = _contained(lines)
-    quoted = [sum(quote for quote, _column in stack) for stack in marks]
+    raw = _contained(text.split("\n"))[1]  # a blanked fence line is still quoted
+    quoted = [sum(quote for quote, _column in stack) for stack in raw]
     headings = {}
     for i, line in enumerate(body):
         if _ATX_HEADING_ANY.fullmatch(line) and quoted[i] == len(marks[i]):

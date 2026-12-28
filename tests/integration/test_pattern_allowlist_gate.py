@@ -39,7 +39,7 @@ _KEY = ("pattern_allowlist", "allowed")
 # A file split in two moves its sites to a second entry: the file count rises by
 # one, the site count never does.
 _FILE_CEILING = 90
-_SITE_CEILING = 651
+_SITE_CEILING = 648
 
 Origins = dict[str, set[str]]
 

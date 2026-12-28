@@ -627,6 +627,8 @@ _UNDER = "{h}## CMP-1\n{gap}\n{t}| Slice |\n{t}|---|\n{t}| CMP-1.S1 |\n"
         ("## CMP-1\n\n> ## CMP-2\n\n| Slice |\n|---|\n| CMP-1.S1 |\n", [1]),
         ("## CMP-1\n\n> ## Notes\n> | Slice |\n> |---|\n> | CMP-1.S1 |\n", [1]),
         ("## CMP-1\n\n- ## CMP-2\n\n| Slice |\n|---|\n| CMP-1.S1 |\n", [1]),
+        (_UNDER.format(h="> ", gap="> ```\n> x\n> ```\n>", t="> "), [1]),
+        (_UNDER.format(h="> ", gap="> <!-- x -->\n>", t="> "), [1]),
     ],
     ids=[
         "indented",
@@ -639,6 +641,8 @@ _UNDER = "{h}## CMP-1\n{gap}\n{t}| Slice |\n{t}|---|\n{t}| CMP-1.S1 |\n"
         "quoted-heading-keeps-the-outer-scope",
         "quoted-notes-heading-closes-nothing",
         "list-item-heading",
+        "fence-inside-the-quote",
+        "comment-inside-the-quote",
     ],
 )
 def test_a_heading_scopes_a_table_where_both_are_rendered(plan, scope):
@@ -659,7 +663,7 @@ def test_a_heading_scopes_a_table_where_both_are_rendered(plan, scope):
     ids=["borderless", "indented", "quoted", "no-pipe"],
 )
 def test_the_line_scan_finds_a_row_in_every_shape_read(tmp_path, table):
-    _doc(tmp_path / "plan.md", "---\nkind: plan\n---\n\n## CMP-1\n\n" + table + "\n")
+    _doc(tmp_path / "plan.md", "## CMP-1\n\n" + table + "\n")
     policy = _keel_policy()
     declared = set(cs.plan_inventory(str(tmp_path), policy)["slices"])
     assert _line_scan_slices(tmp_path, policy) == declared == {"CMP-1.S1"}
