@@ -778,6 +778,7 @@ def start_child(
     stderr: Any,
     credentials_for: Optional[str] = None,
     root: Optional[str] = None,
+    pass_fds: Sequence[int] = (),
 ) -> "subprocess.Popen[bytes]":
     """Start *argv* as *session*'s child, inside supervised(session): with the
     allowlisted environment (plus *credentials_for*'s credential names, read
@@ -832,7 +833,7 @@ def start_child(
                     # Its own session and group, so an end reaches what the child
                     # started and not just the child.
                     start_new_session=True,
-                    pass_fds=inherited,
+                    pass_fds=(*inherited, *pass_fds),
                 )
             except OSError as exc:
                 if os.name == "posix" and exc.errno == errno.E2BIG:
@@ -1000,12 +1001,13 @@ def run_bounded(
     root: Optional[str] = None,
     timeout_source: Optional[str] = None,
     output_source: Optional[str] = None,
+    pass_fds: Sequence[int] = (),
 ) -> "subprocess.CompletedProcess[str]":
     """Run *argv* with the allowlisted environment (plus *credentials_for*'s
     credential names, read from *root*'s config) for at most *timeout* seconds,
     keeping at most *max_output_bytes* of each stream; *timeout_source* and
     *output_source* name where the caller configures each limit, for the
-    refusal. The child runs supervised (see supervised): the call waits on its
+    refusal. The child inherits *pass_fds*. The child runs supervised (see supervised): the call waits on its
     exit and, with /proc and os.waitid, sends SIGKILL to what it left in its
     session after a short settle. Without either capability, leftovers may
     be reported but left running because their session identity is no longer
@@ -1036,6 +1038,7 @@ def run_bounded(
                 subprocess.PIPE,
                 credentials_for=credentials_for,
                 root=root,
+                pass_fds=pass_fds,
             )
             # Both are pipes: PIPE was asked for each, so neither is None.
             assert proc.stdout is not None and proc.stderr is not None

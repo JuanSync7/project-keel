@@ -35,13 +35,24 @@ named a command, and a person ran it. The command needed no judgement and lost n
   derived file, and the `derived-files` commit hook. A rebuilt committed file is named. The
   hook then stops the commit once, so nobody commits a file they have not seen.
 - **`CI` and `RALPH` mean nobody is there to commit.** With a `make_targets.unattended_vars`
-  variable set, a committed file is only checked, so a stale one fails. A git-ignored file
-  is still rebuilt.
+  variable set, a committed file is only checked, so a stale one fails: keel's own in its
+  gate, a project's own in `before-gate`, because no other gate judges it. A git-ignored
+  file is still rebuilt. An entry with no `check` whose output git tracks is refused.
 - **A rebuild never drops what it cannot remake.** A line that neither a commit nor the last
-  build holds was written by a person: the file is restored and the run stops. The corpus
-  keeps a model-written summary or link while its source text is the same. A summary whose
-  source changed describes the old text, so it goes, as before. A corpus that holds such text
-  and cannot be read is left alone.
+  build holds was written by a person. A git-ignored file has no commit to compare with, so
+  its builder keeps such text. The corpus keeps a model-written summary or link while its
+  source text is the same. A summary whose source changed describes the old text, so it
+  goes, as before. A corpus that holds such text and cannot be read is left alone.
+- **An entry is accepted whole or undone whole.** No builder starts before its outputs are
+  saved in the git directory. A lost line, a failed builder, a command past
+  `make_targets.refresh_timeout_seconds`, Ctrl-C and SIGTERM put every output back and name
+  it; only a new `updated:` stamp stays. After SIGKILL or a power cut the next `make refresh`
+  or gate at a terminal does the same, and keeps what stood there until then in
+  `keel-refresh-found/` in the git directory.
+- **Nothing stale is a success.** Builders still at it after one round per entry undo each
+  other, which is an error that names them.
+- **A merge, cherry-pick or rebase in progress keeps its dates.** The judge and the writer
+  of `updated:` leave a document staged as the other side wrote it.
 - **The first build stays a choice.** A git-ignored file that is absent, and an
   `openapi.json` never published, are not created.
 

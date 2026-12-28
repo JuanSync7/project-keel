@@ -6,10 +6,14 @@ summary: Runs scripts/refresh.py in a scratch project and proves that a stale de
 """
 
 import concurrent.futures
+import fcntl
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
+import time
 
 import pytest
 from child_env import build_child_env
@@ -118,9 +122,10 @@ def test_nothing_changed_starts_no_builder_and_no_check(project):
 
 
 @pytest.mark.parametrize("name", ["CI", "RALPH"])
-def test_an_unattended_run_leaves_a_committed_file_for_its_gate(project, name):
+def test_an_unattended_run_fails_a_stale_committed_file_and_leaves_it(project, name):
     project.write("docs/source.txt", "three\n")
-    assert project.refresh("--before", "gate", **{name: "1"}).returncode == 0
+    # No gate judges a project's own entry, so this run has to say it.
+    assert project.refresh("--before", "gate", **{name: "1"}).returncode == 1
     assert project.read("docs/out.txt") == "ONE\nTWO\n"
     judged = project.refresh("--before", "commit", **{name: "1"})
     assert judged.returncode == 1, judged.stdout + judged.stderr
@@ -157,9 +162,9 @@ def test_text_an_earlier_build_wrote_is_no_edit(project):
     assert project.read("docs/out.txt") == "FOUR\n"
 
 
-def test_a_check_that_cannot_judge_is_left_to_its_gate(project):
+def test_a_check_that_cannot_judge_is_an_error_and_builds_nothing(project):
     project.write("tools/upper.py", "import sys\nsys.exit(9)\n")
-    assert project.refresh("--before", "gate").returncode == 0
+    assert project.refresh("--before", "gate").returncode == 1
     assert project.refresh("--before", "commit").returncode == 1
     assert project.read("docs/out.txt") == "ONE\nTWO\n"
 
@@ -241,6 +246,557 @@ def test_an_unreadable_corpus_with_model_text_is_left_alone(corpus):
     corpus.write("wiki/corpus.json", '{"nodes": [')
     assert corpus.refresh().returncode == 0
     assert _nodes(corpus)
+
+
+# A builder whose body is given; `--check` always calls the file stale unless it is current.
+def _tool(project, name, body, outputs, *, check="sys.exit(1)"):
+    project.write(
+        "tools/%s.py" % name,
+        "import os, sys, time\nif '--check' in sys.argv:\n    %s\n%s"
+        % (check or "pass", body),
+    )
+    entry = {"build": ["tools/%s.py" % name], "outputs": outputs}
+    return {**entry, "check": [*entry["build"], "--check"]} if check else entry
+
+
+def _entries(project, **entries):
+    manifest = json.loads(project.read("config/project.json"))
+    manifest["derived_files"] = entries
+    project.write("config/project.json", json.dumps(manifest, indent=2))
+
+
+def _limit(project, seconds):
+    manifest = json.loads(project.read("config/project.json"))
+    manifest["make_targets"]["refresh_timeout_seconds"] = seconds
+    project.write("config/project.json", json.dumps(manifest, indent=2))
+
+
+_WRITE_BOTH = "for n in 'ab':\n    open('docs/%s.txt' % n, 'w').write('NEW\\n')\n"
+# Writes, says so, and works on; the grandchild would write again were it left running.
+_SLOW = (
+    "import subprocess\n"
+    "open('docs/out.txt', 'w').write('HALF')\n"
+    'late = \'import time; time.sleep(3); open("docs/late.txt", "w").write("x")\'\n'
+    "subprocess.Popen([sys.executable, '-c', late])\n"
+    "open('.git/wrote', 'w').close()\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_every_output_is_kept_and_named_when_one_would_lose_a_line(project):
+    both = _tool(project, "both", _WRITE_BOTH, ["docs/a.txt", "docs/b.txt"])
+    _entries(project, both=both)
+    for name in "ab":
+        project.write("docs/%s.txt" % name, "old\n")
+    project.commit()
+    for name in "ab":
+        project.write("docs/%s.txt" % name, "old\nhand %s\n" % name)
+    done = project.refresh()
+    assert done.returncode == 1
+    for name in "ab":
+        assert project.read("docs/%s.txt" % name) == "old\nhand %s\n" % name
+        assert "docs/%s.txt would drop" % name in done.stderr
+    assert "put back docs/a.txt, docs/b.txt" in done.stderr
+    assert "rebuilt" not in done.stdout
+
+
+def test_a_hand_line_in_one_output_undoes_the_others_and_a_new_file(project):
+    body = _WRITE_BOTH + "open('docs/c.txt', 'w').write('NEW\\n')\n"
+    outputs = ["docs/%s.txt" % name for name in "abc"]
+    _entries(project, three=_tool(project, "three", body, outputs))
+    project.write("docs/a.txt", "old\n")
+    project.write("docs/b.txt", "old\n")
+    project.commit()
+    project.write("docs/b.txt", "old\nhand\n")
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "put back docs/a.txt, docs/b.txt, docs/c.txt" in done.stderr
+    assert project.read("docs/a.txt") == "old\n"
+    assert not os.path.exists(project.path("docs/c.txt"))
+
+
+def _start(project, *args, **extra):
+    """A running refresh whose slow builder has written its output."""
+    run = subprocess.Popen(
+        [sys.executable, _REFRESH, *args],
+        cwd=project.root,
+        env=project.env(**extra),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    _until(lambda: os.path.exists(project.path(".git/wrote")))
+    return run
+
+
+def _until(holds):
+    end = time.monotonic() + 30
+    while not holds():
+        assert time.monotonic() < end, "waited 30 s"
+        time.sleep(0.02)
+
+
+@pytest.fixture
+def slow(project):
+    _entries(project, slow=_tool(project, "slow", _SLOW, ["docs/out.txt"]))
+    project.commit()
+    project.write("docs/out.txt", "ONE\nTWO\nhand\n")
+    return project
+
+
+def _fast(project):
+    """Swap the slow builder for the plain one, as a person's next run would see it."""
+    os.remove(project.path(".git/wrote"))
+    _entries(project, slow=_ENTRY)
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
+def test_a_stopped_run_puts_the_files_back_and_ends_the_builder(slow, number):
+    run = _start(slow, "--before", "gate")
+    run.send_signal(number)
+    out, err = run.communicate(timeout=30)
+    assert run.returncode == 130, err
+    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+    assert "slow: the run was stopped; put back docs/out.txt" in err
+    assert out == ""
+    assert not os.path.exists(slow.path(".git/keel-refresh-saved.json"))
+    time.sleep(3.5)
+    assert not os.path.exists(slow.path("docs/late.txt"))
+
+
+def test_a_killed_run_is_undone_by_the_next(slow):
+    run = _start(slow)
+    run.kill()
+    run.communicate(timeout=30)
+    assert slow.read("docs/out.txt") == "HALF"
+    _fast(slow)
+    done = slow.refresh()
+    assert "undid a killed run's build of docs/out.txt" in done.stdout
+    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+    assert not os.path.exists(slow.path(".git/keel-refresh-saved.json"))
+
+
+def test_text_written_after_a_kill_is_kept_beside_the_text_before_it(slow):
+    run = _start(slow)
+    run.kill()
+    run.communicate(timeout=30)
+    slow.write("docs/out.txt", "ONE\nnewer hand\n")
+    _fast(slow)
+    done = slow.refresh()
+    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+    kept = done.stdout.split("docs/out.txt until now is in ")[1].split("\n")[0]
+    assert kept.startswith(slow.path(".git/keel-refresh-found/"))
+    assert slow.read(kept) == "ONE\nnewer hand\n"
+
+
+@pytest.mark.parametrize(
+    ("args", "extra"),
+    [(("--before", "gate"), {"RALPH": "1"}), (("--before", "commit"), {})],
+)
+def test_a_run_that_may_not_write_leaves_the_undoing_to_a_later_one(slow, args, extra):
+    run = _start(slow)
+    run.kill()
+    run.communicate(timeout=30)
+    _fast(slow)
+    done = slow.refresh(*args, **extra)
+    assert done.returncode == 1
+    assert "run `make refresh`" in done.stderr
+    assert slow.read("docs/out.txt") == "HALF"
+    slow.refresh()
+    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+
+
+def test_a_second_signal_loses_nothing(slow):
+    run = _start(slow)
+    for _ in range(5):
+        run.send_signal(signal.SIGTERM)
+    run.communicate(timeout=30)
+    _fast(slow)
+    slow.refresh()
+    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+
+
+@pytest.mark.parametrize("delay", [0.05, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3])
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGKILL])
+def test_a_signal_at_any_time_loses_no_text(project, number, delay):
+    project.write("docs/out.txt", "ONE\nTWO\nhand\n")
+    run = subprocess.Popen(
+        [sys.executable, _REFRESH],
+        cwd=project.root,
+        env=project.env(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(delay)
+    run.send_signal(number)
+    run.wait(timeout=30)
+    done = project.refresh()
+    assert project.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+    assert done.returncode == 1 and "`hand`" in done.stderr
+
+
+def test_a_command_past_its_limit_is_ended_and_undone(slow):
+    _limit(slow, 2)
+    done = slow.refresh()
+    assert done.returncode == 1
+    assert "did not finish within 2 seconds" in done.stderr
+    assert "make_targets.refresh_timeout_seconds" in done.stderr
+    assert slow.read("docs/out.txt") == "ONE\nTWO\nhand\n"
+    time.sleep(3)
+    assert not os.path.exists(slow.path("docs/late.txt"))
+
+
+def test_a_check_past_its_limit_is_an_error(project):
+    entry = _tool(project, "hung", "", ["docs/out.txt"], check="time.sleep(60)")
+    _entries(project, hung=entry)
+    _limit(project, 1)
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "hung: " in done.stderr and "within 1 seconds" in done.stderr
+
+
+def test_a_file_the_builder_removes_is_put_back(project):
+    clear = (
+        "import shutil\nshutil.rmtree('gen')\nos.mkdir('gen')\n"
+        "open('gen/x', 'w').write('NEW\\n')\n"
+    )
+    _entries(project, tree=_tool(project, "tree", clear, ["gen"]))
+    project.write("gen/x", "OLD\n")
+    project.commit()
+    project.write("gen/sub/notes.md", "by hand\n")
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "a rebuild of gen/sub/notes.md would drop 1 line(s)" in done.stderr
+    assert project.read("gen/sub/notes.md") == "by hand\n"
+    assert project.read("gen/x") == "OLD\n"
+
+
+def test_a_file_a_failed_builder_removed_is_put_back_with_a_reason(project):
+    body = "os.remove('docs/out.txt')\nsys.exit(1)\n"
+    _entries(project, gone=_tool(project, "gone", body, ["docs/out.txt"]))
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "gone: its builder exited 1; put back docs/out.txt" in done.stderr
+    assert project.read("docs/out.txt") == "ONE\nTWO\n"
+
+
+def test_a_removed_file_is_called_removed(project):
+    check = "sys.exit(os.path.exists('docs/out.txt'))"
+    entry = _tool(
+        project, "gone", "os.remove('docs/out.txt')", ["docs/out.txt"], check=check
+    )
+    _entries(project, gone=entry)
+    done = project.refresh()
+    assert done.returncode == 0, done.stderr
+    assert "refresh: removed docs/out.txt; it goes in your commit" in done.stdout
+
+
+def test_a_source_changed_during_the_build_is_built_again(project):
+    body = (
+        "text = open('docs/source.txt').read()\n"
+        "if 'v2' in text:\n    open('docs/source.txt', 'w').write('v3')\n"
+        "open('wiki/own.txt', 'w').write(text)\n"
+    )
+    _entries(project, own=_tool(project, "own", body, ["wiki/own.txt"], check=""))
+    project.write("wiki/own.txt", "v1")
+    project.commit()
+    project.write("docs/source.txt", "v2")
+    assert project.refresh().returncode == 0
+    assert project.read("wiki/own.txt") == "v2"
+    assert project.refresh().returncode == 0
+    assert project.read("wiki/own.txt") == "v3"
+
+
+def test_a_tracked_file_with_no_check_is_refused_by_name(project):
+    body = "open('docs/out.txt', 'w').write('NEW')\n"
+    _entries(project, mine=_tool(project, "mine", body, ["docs/out.txt"], check=""))
+    done = project.refresh("--before", "gate", CI="1")
+    assert done.returncode == 1
+    assert "mine: git tracks docs/out.txt: it needs a `check`" in done.stderr
+    assert project.read("docs/out.txt") == "ONE\nTWO\n"
+
+
+def test_builders_that_undo_each_other_are_both_named(project):
+    entries = {}
+    for name in "pq":
+        entries[name] = _tool(
+            project,
+            name,
+            "open('docs/out.txt', 'w').write('%s')\n" % name,
+            ["docs/out.txt"],
+            check="sys.exit(open('docs/out.txt').read() != '%s')" % name,
+        )
+    _entries(project, **entries)
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "stale: p, q;" in done.stderr
+    assert "refresh: rebuilt docs/out.txt" in done.stdout
+
+
+def test_a_chain_as_long_as_the_list_settles(project):
+    entries, names = {}, "fedcba"
+    for name in names:
+        source = (
+            "docs/%s.txt" % chr(ord(name) - 1) if name != "a" else "docs/source.txt"
+        )
+        entries[name] = _tool(
+            project,
+            name,
+            "open('docs/%s.txt', 'w').write(open('%s').read())\n" % (name, source),
+            ["docs/%s.txt" % name],
+            check="sys.exit(open('docs/%s.txt').read() != open('%s').read())"
+            % (name, source),
+        )
+        project.write("docs/%s.txt" % name, "one\ntwo\n")
+    _entries(project, **entries)
+    project.commit()
+    project.write("docs/source.txt", "three\n")
+    done = project.refresh()
+    assert done.returncode == 0, done.stderr
+    assert project.read("docs/f.txt") == "three\n"
+
+
+@pytest.mark.parametrize(
+    "text", ["[]", '{"committed": "x"}', '{"built": {"a": 1}}', "{"]
+)
+def test_a_state_file_of_the_wrong_shape_is_judged_again(project, text):
+    project.write(".git/keel-refresh.json", text)
+    project.write("docs/source.txt", "three\n")
+    assert project.refresh().returncode == 0
+    assert project.read("docs/out.txt") == "THREE\n"
+    assert json.loads(project.read(".git/keel-refresh.json"))["built"]
+
+
+def test_an_unreadable_save_stops_and_names_itself(project):
+    project.write(".git/keel-refresh-saved.json", "{")
+    project.write("docs/source.txt", "three\n")
+    done = project.refresh()
+    assert done.returncode == 2
+    assert "keel-refresh-saved.json cannot be read" in done.stderr
+    assert project.read("docs/out.txt") == "ONE\nTWO\n"
+
+
+# Runs refresh.py with every atomic write to a name that ends in argv[1] refused.
+_FULL = """\
+import errno, os, runpy, sys
+sys.path.insert(0, "scripts")
+import atomic_write
+real, refused = atomic_write.write_atomic, sys.argv.pop(1)
+def write(path, data, **kw):
+    if path.endswith(refused):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    real(path, data, **kw)
+atomic_write.write_atomic = write
+sys.argv = ["scripts/refresh.py", *sys.argv[1:]]
+runpy.run_path("scripts/refresh.py", run_name="__main__")
+"""
+
+
+def _with_full_disk(project, refused, *args):
+    return subprocess.run(
+        [sys.executable, "-c", _FULL, refused, *args],
+        cwd=project.root,
+        env=project.env(),
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_no_builder_runs_when_its_files_cannot_be_saved(project):
+    project.write("docs/source.txt", "three\n")
+    done = _with_full_disk(project, "-saved.json", "--before", "gate")
+    assert done.returncode == 1
+    assert "upper: not rebuilt, its files cannot be saved first" in done.stderr
+    assert project.read("docs/out.txt") == "ONE\nTWO\n"
+
+
+def test_an_unwritable_state_file_hides_no_rebuild(project):
+    project.write("docs/source.txt", "three\n")
+    done = _with_full_disk(project, "keel-refresh.json", "--before", "gate")
+    assert done.returncode == 0, done.stderr
+    assert "refresh: rebuilt docs/out.txt" in done.stdout
+    assert "cannot record what is current" in done.stderr
+    assert project.read("docs/out.txt") == "THREE\n"
+
+
+def test_a_failed_undo_is_finished_by_the_next_run(project):
+    project.write("docs/source.txt", "three\n")
+    project.write("docs/out.txt", "hand\n")
+    done = _with_full_disk(project, "out.txt")
+    assert done.returncode == 2, done.stderr
+    assert "refresh: rebuilt docs/out.txt" in done.stdout
+    assert "would drop 1 line(s)" in done.stderr
+    project.refresh()
+    assert project.read("docs/out.txt") == "hand\n"
+
+
+def test_a_second_run_says_that_it_waits(project):
+    said = "refresh: waiting for another run to end\n"
+    folder = os.open(project.path(".git"), os.O_RDONLY)
+    fcntl.flock(folder, fcntl.LOCK_EX)
+    try:
+        with open(project.path(".git/said"), "w") as fh:
+            run = subprocess.Popen(
+                [sys.executable, _REFRESH],
+                cwd=project.root,
+                env=project.env(),
+                stderr=fh,
+            )
+        _until(lambda: said in project.read(".git/said"))
+        assert run.poll() is None
+    finally:
+        os.close(folder)
+    assert run.wait(timeout=30) == 0
+
+
+def test_a_builder_holds_the_lock_so_no_run_starts_before_it_is_dead(project):
+    """A waiting run once undid a killed run's build while the builder still wrote."""
+    body = (
+        "held = []\nfor fd in range(3, 64):\n"
+        "    try:\n        same = os.path.samestat(os.fstat(fd), os.stat('.git'))\n"
+        "    except OSError:\n        continue\n"
+        "    held += [fd] * same\n"
+        "open('docs/out.txt', 'w').write('held' if held else 'free')\n"
+    )
+    check = "sys.exit(open('docs/out.txt').read() not in ('held', 'free'))"
+    _entries(project, s=_tool(project, "s", body, ["docs/out.txt"], check=check))
+    assert project.refresh().returncode == 0
+    assert project.read("docs/out.txt") == "held"
+
+
+@pytest.mark.parametrize("outside", [False, True])
+def test_an_output_behind_a_link_is_refused_and_untouched(project, tmp_path, outside):
+    real = tmp_path / "real.txt" if outside else project.root / "docs" / "real.txt"
+    real.write_text("by hand\n")
+    os.remove(project.path("docs/out.txt"))
+    os.symlink(real, project.path("docs/out.txt"))
+    project.commit()
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "docs/out.txt is a link" in done.stderr
+    assert real.read_text() == "by hand\n"
+    assert os.path.islink(project.path("docs/out.txt"))
+
+
+def test_an_output_outside_the_project_is_refused(tmp_path):
+    entry = {**_ENTRY, "outputs": ["../elsewhere.txt"]}
+    done = Project(tmp_path / "project", {"upper": entry}).refresh()
+    assert done.returncode == 14
+    assert "derived_files" in done.stderr
+
+
+def test_with_no_commit_yet_a_stale_file_is_kept(project):
+    shutil.rmtree(project.path(".git"))
+    project.git("init", "-q")
+    project.write("docs/source.txt", "three\n")
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "no commit or earlier build holds" in done.stderr
+    assert project.read("docs/out.txt") == "ONE\nTWO\n"
+
+
+def test_a_linked_worktree_saves_beside_its_own_state(project, tmp_path):
+    project.git("worktree", "add", "-q", str(tmp_path / "linked"))
+    linked = object.__new__(Project)
+    linked.root = tmp_path / "linked"
+    # The plain builder logs into .git, which is a file here.
+    linked.write("tools/upper.py", _UPPER.replace(".git/log", "wiki/log"))
+    linked.write("wiki/log", "")
+    linked.write("docs/source.txt", "three\n")
+    linked.write("docs/out.txt", "hand\n")
+    done = linked.refresh()
+    assert done.returncode == 1 and "put back docs/out.txt" in done.stderr
+    assert linked.read("docs/out.txt") == "hand\n"
+    assert os.path.exists(project.path(".git/worktrees/linked/keel-refresh.json"))
+    assert not os.path.exists(project.path(".git/keel-refresh.json"))
+
+
+_GUIDE = "---\ntitle: %s\nkind: doc\nupdated: 2020-01-0%d\n---\n\n%s\n"
+
+
+@pytest.fixture
+def sides(tmp_path):
+    """Two branches: `side` changed guide a, the current one guide b; both, guide c."""
+    made = Project(tmp_path / "project", {})
+    made.dated = lambda *args: subprocess.run(
+        ["git", *args],
+        cwd=made.root,
+        env=made.env(
+            GIT_AUTHOR_DATE="2020-01-05T00:00:00",
+            GIT_COMMITTER_DATE="2020-01-05T00:00:00",
+        ),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    script_copy.copy_with_imports(made.root, _ROOT, ["scripts/jobs/restamp_docs.py"])
+    for name in "abc":
+        made.write("docs/%s.md" % name, _GUIDE % (name, 5, "Base."))
+    made.dated("add", "-A")
+    made.dated("commit", "-qm", "chore: base")
+    made.dated("branch", "main-line")
+    made.dated("checkout", "-qb", "side")
+    made.write("docs/a.md", _GUIDE % ("a", 5, "Side."))
+    made.write("docs/new.md", _GUIDE % ("new", 5, "Side."))
+    made.write("docs/c.md", _GUIDE % ("c", 5, "Side."))
+    made.dated("add", "-A")
+    made.dated("commit", "-qm", "docs: side")
+    made.dated("checkout", "-q", "main-line")
+    made.write("docs/b.md", _GUIDE % ("b", 5, "Main."))
+    made.write("docs/c.md", _GUIDE % ("c", 5, "Main."))
+    made.dated("add", "-A")
+    made.dated("commit", "-qm", "docs: main")
+    return made
+
+
+def _diff(project):
+    return project.dated("diff", "--name-only").stdout.split()
+
+
+@pytest.mark.parametrize(
+    ("start", "abort"),
+    [
+        (("merge", "side"), ("merge", "--abort")),
+        (("cherry-pick", "side"), ("cherry-pick", "--abort")),
+        (("rebase", "main-line", "side"), ("rebase", "--abort")),
+    ],
+)
+def test_documents_the_other_side_wrote_keep_their_dates(sides, start, abort):
+    assert sides.dated(*start).returncode, "the guide both sides changed conflicts"
+    assert set(_diff(sides)) == {"docs/c.md"}
+    for args in ((), ("--before", "gate"), ("--before", "commit")):
+        done = sides.refresh(*args)
+        assert "rebuilt docs/" not in done.stdout, done.stdout + done.stderr
+    assert "2020-01-05" in sides.read("docs/a.md")
+    assert set(_diff(sides)) == {"docs/c.md"}
+    done = sides.dated(*abort)
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_document_edited_during_a_merge_is_stamped(sides):
+    sides.dated("merge", "side")
+    sides.write("docs/a.md", sides.read("docs/a.md") + "\nMore.\n")
+    done = sides.refresh()
+    assert "refresh: rebuilt docs/a.md" in done.stdout, done.stderr
+    assert "2020-01-05" in sides.read("docs/new.md")
+
+
+def test_the_other_sides_older_document_is_left_until_the_merge_ends(sides):
+    sides.dated("merge", "side")
+    sides.write("docs/c.md", _GUIDE % ("c", 1, "Other."))
+    sides.dated("checkout", "--theirs", "docs/c.md")
+    sides.dated("add", "docs/c.md")
+    sides.refresh()
+    assert _diff(sides) == []
+    sides.dated("commit", "-qm", "chore: merge")
+    done = sides.refresh("--before", "commit")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_revert_in_progress_is_stamped_as_a_change(sides):
+    sides.dated("revert", "--no-commit", "HEAD")
+    done = sides.refresh()
+    assert "refresh: rebuilt docs/b.md" in done.stdout, done.stderr
 
 
 def test_every_gate_that_judges_a_derived_file_rebuilds_first():

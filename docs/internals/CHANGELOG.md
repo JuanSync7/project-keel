@@ -1328,8 +1328,11 @@ version rather than a bare commit:
   file and in the commit hook `derived-files`, which replaces the hooks `aad-schema`
   and `openapi`. It names each committed file it rebuilt; the hook then stops the
   commit once, for you to add them. With `CI` or `RALPH` set a committed file is only
-  checked. Your own derived files go in `config/project.json` `derived_files`. A
-  rebuild that would drop text a person or a model wrote stops and says which
+  checked. Your own derived files go in `config/project.json` `derived_files`; a stale
+  one fails the gate. A rebuild that would drop text a person or a model wrote, that
+  fails, that runs past `make_targets.refresh_timeout_seconds` or that you stop puts
+  every file back and says which. While a merge is in progress, a document the other
+  side wrote keeps its `updated:` date
   (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
   If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name
   `derived-files`.

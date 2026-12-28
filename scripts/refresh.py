@@ -15,9 +15,9 @@ commit it. The decision is docs/adr/keel/K-0035-a-changed-source-rebuilds-its-de
 """
 
 import argparse
+import hashlib
 import json
 import os
-import subprocess
 import sys
 import sysconfig
 from concurrent.futures import ThreadPoolExecutor
@@ -27,13 +27,16 @@ import check_python_version
 import config_loader
 import git_tree
 import run_date
-from child_env import build_child_env
 from child_env_entry import child_env_errors
 from exit_codes import ExitCode, finish, report
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(ROOT)
+from scripts import resource_limits  # noqa: E402
+
 _KEYS = (
     ("derived_files",),
+    ("make_targets", "refresh_timeout_seconds"),
     ("make_targets", "unattended_vars"),
     ("reference_fragments",),
     ("changelog_fragments", "folder"),
@@ -42,9 +45,6 @@ _KEYS = (
     ("packaged_child_env", "path"),
     ("agent_surface", "schema"),
 )
-# One rebuild can make another file stale (a new table, then its guide's `updated:`),
-# and the last round only confirms. More rounds mean two builders undo each other.
-_ROUNDS = 4
 # Where git may hold a line, the other side of a merge or a rebase included.
 _COMMITS = ("HEAD", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD")
 _STDOUT = ["*"]  # the builder prints each path it wrote
@@ -54,11 +54,8 @@ _FAULTS += (git_tree.GitFailedError, git_tree.NoGitError)
 
 def _built_in(fragments, folder, changelog, guide, copy, schema):
     """keel's derived files, {name: entry}, without those this project lacks."""
-    api, jobs, table = (
-        "api/rest_fastapi/",
-        "scripts/jobs/",
-        "scripts/exit_code_table.py",
-    )
+    api, jobs = "api/rest_fastapi/", "scripts/jobs/"
+    table = "scripts/exit_code_table.py"
     assembled = [s["output"] for s in fragments["sets"]] + [changelog] * bool(folder)
     aad = "scripts/agent_surface/generate_aad_schema.py"
     rows = (
@@ -81,17 +78,24 @@ def _built_in(fragments, folder, changelog, guide, copy, schema):
     return found
 
 
-def _run(argv):
-    """(status, stdout, stderr) of a build or check command run in the project."""
+def _run(argv, limit, lock=()):
+    """(status, stdout, stderr) of a build or check command run in the project; status -1
+    and the reason for one that cannot start, or that is ended at *limit* seconds."""
     argv = ([sys.executable] if argv[0].endswith(".py") else []) + argv
-    done = subprocess.run(argv, cwd=ROOT, env=build_child_env(), capture_output=True)
-    return done.returncode, os.fsdecode(done.stdout), os.fsdecode(done.stderr)
+    source = "config/project.json make_targets.refresh_timeout_seconds"
+    try:
+        done = resource_limits.run_bounded(
+            argv, limit, sys.maxsize, ROOT, timeout_source=source, pass_fds=lock
+        )
+    except (OSError, RuntimeError) as exc:  # noqa: DROP001 -- returned as the reason main prints
+        return -1, "", str(exc)
+    return done.returncode, done.stdout, done.stderr
 
 
-def _texts(entry):
+def _texts(outputs):
     """{path: text} of an entry's outputs, a directory standing for its files."""
     found = {}
-    for full in [os.path.join(ROOT, rel) for rel in entry["outputs"]]:
+    for full in [os.path.join(ROOT, rel) for rel in outputs]:
         under = [os.path.join(d, n) for d, _dirs, names in os.walk(full) for n in names]
         for path in filter(os.path.isfile, [full, *under]):
             with open(path, "rb") as fh:
@@ -99,8 +103,14 @@ def _texts(entry):
     return found
 
 
+def _changed(before, after):
+    """The paths whose text differs between two of `_texts`' answers, sorted."""
+    paths = sorted({**before, **after})
+    return [path for path in paths if before.get(path) != after.get(path)]
+
+
 def _lost(path, before, after, built):
-    """The lines a rebuild dropped that no commit and no earlier build holds: text a
+    """The lines of *before* that *after*, the last build and every commit lack: text a
     person wrote into the generated file."""
     known = set((after + "\n" + built.get(path, "")).split("\n"))
     lost = [line for line in before.split("\n") if line.strip() and line not in known]
@@ -113,59 +123,160 @@ def _lost(path, before, after, built):
     return lost
 
 
-def _build(entry, built):
-    """Run one builder: ([path it rewrote], why it is still stale or "")."""
-    before = _texts(entry)
-    status, out, err = _run(entry["build"])
-    if entry["outputs"] == _STDOUT:
-        return out.split("\n")[:-1], err if status else ""
-    after = _texts(entry)
-    changed = [path for path in after if after[path] != before.get(path)]
-    for path in changed if "check" in entry else ():
-        lost = _lost(path, before.get(path, ""), after[path], built)
-        if lost:
-            whole = os.fsencode(before[path])
-            atomic_write.write_atomic(os.path.join(ROOT, path), whole)
-            return [], (
-                "a rebuild of %s would drop %d line(s) a person wrote, the first `%s`; "
-                "move them to its source or delete them" % (path, len(lost), lost[0])
-            )
-    return changed, err if status else ""
+def _load(path, key):
+    """The JSON object at *path* whose *key* maps names to text, else {}."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            found = json.load(fh)
+        "".join(found[key].values())
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):  # noqa: DROP001 -- {} says it: nothing usable
+        return {}
+    return found
 
 
-def _committed(entries, state, key, judge_only, stuck):
-    """Rebuild the stale committed files, a round at a time until one finds nothing."""
-    rebuilt = set()
-    for _ in range(_ROUNDS):
-        now, wrote = key(), []
-        names = [name for name in entries if name not in stuck]
-        with ThreadPoolExecutor() as pool:
-            checks = pool.map(lambda name: _run(entries[name]["check"]), names)
-        for name, (status, _out, err) in zip(names, checks, strict=True):
-            if status == ExitCode.FAILED and not judge_only:
-                paths, why = _build(entries[name], state["built"])
-                wrote += paths
-                status, err = bool(why or not paths), why or err
-            if status:
-                stuck[name] = err
+class _Run:
+    """What one run knows and did. `saved` is the file that holds an entry's outputs from
+    before its builder starts until the result is accepted or undone."""
+
+    def __init__(self):
+        self.rebuilt, self.quiet, self.stuck, self.own = set(), [], {}, {}
+
+    def keep(self):
+        try:
+            text = json.dumps(self.state, sort_keys=True)
+            atomic_write.write_if_changed(self.path, text)
+        except OSError as exc:  # noqa: DROP001 -- said here; the next run judges every file again
+            sys.stderr.write("refresh: cannot record what is current: %s\n" % exc)
+
+    def undo(self, texts, outputs, aside=None):
+        """Give each output its saved text; return the paths that changed. With *aside*,
+        text found there that nothing else holds is kept in that folder."""
+        now = _texts(outputs)
+        undone = _changed(texts, now)
+        for path in undone:
+            old, raw = texts.get(path), os.fsencode(now.get(path, ""))
+            if aside and _lost(path, now.get(path, ""), old or "", self.state["built"]):
+                kept = os.path.join(aside, hashlib.sha256(raw).hexdigest()[:12])
+                atomic_write.write_atomic(kept, raw)
+                print("refresh: what stood in %s until now is in %s" % (path, kept))
+            if old is None:
+                os.unlink(os.path.join(ROOT, path))
             else:
-                state["built"].update(_texts(entries[name]))
-        rebuilt.update(wrote)
-        if not wrote:
-            state["committed"] = "" if stuck else now
-            break
-    return sorted(rebuilt)
+                atomic_write.write_atomic(os.path.join(ROOT, path), os.fsencode(old))
+        os.unlink(self.saved)
+        return undone
+
+    def recover(self, may_write):
+        """Undo a build that a kill or a power cut stopped, or leave it to a later run."""
+        aside = os.path.join(os.path.dirname(self.path), "keel-refresh-found")
+        saved = _load(self.saved, "texts")
+        if not saved and os.path.lexists(self.saved):
+            raise OSError("%s cannot be read; move it away" % self.saved)
+        for name, outputs in saved.get("entry", {}).items():
+            if not may_write and set(outputs) - git_tree.ignored_among(ROOT, outputs):
+                self.stuck[name] = "a killed run left it half built; run `make refresh`"
+                return
+            for path in self.undo(saved["texts"], outputs, aside):
+                print("refresh: %s: undid a killed run's build of %s" % (name, path))
+
+    def build(self, name, entry, stamped):
+        """Run one builder and return the paths it changed: all it wrote is accepted, or
+        every output is put back and `stuck` says why. The documents in *stamped*, which
+        a `_STDOUT` entry's check named, only lose a date, so they are never put back."""
+        alone = entry["outputs"] == _STDOUT
+        outputs = stamped if alone else entry["outputs"]
+        judged, built = "check" in entry and not alone, self.state["built"]
+        try:
+            before = _texts(outputs)
+            for link in git_tree.through_symlink(ROOT, [*outputs, *before]):
+                raise OSError("%s is a link or under one; name the real file" % link)
+            saved = json.dumps({"entry": {name: outputs}, "texts": before})
+            if not alone:
+                atomic_write.write_atomic(self.saved, saved, mode=0o600)
+        except OSError as exc:  # noqa: DROP001 -- kept in `stuck` as the reason main prints
+            self.stuck[name] = "not rebuilt, its files cannot be saved first: %s" % exc
+            return []
+        faults = ["the run was stopped"]
+        try:
+            # The builder holds the lock too, so the next run waits for a killed one's.
+            status, _out, err = _run(entry["build"], self.limit, [self.lock])
+            after = _texts(outputs)
+            faults = [err.strip() or "its builder exited %d" % status] if status else []
+            for path, text in before.items() if judged else ():
+                lost = _lost(path, text, after.get(path, ""), built)
+                if lost:
+                    told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds, "
+                    told += "the first `%s`; move them to its source or delete them"
+                    faults.append(told % (path, len(lost), lost[0]))
+        finally:
+            try:
+                if faults:
+                    self.stuck[name] = "; ".join(faults)
+                    undone = [] if alone else self.undo(before, outputs)
+                    self.stuck[name] += "; put back " * bool(undone) + ", ".join(undone)
+            finally:
+                changed = _changed(before, _texts(outputs))
+                self.rebuilt.update(changed if "check" in entry else ())
+        if not (faults or alone):
+            built.update(after if judged else {})
+            self.keep()
+            os.unlink(self.saved)
+        return changed
+
+    def committed(self, entries, key, judge_only, pool):
+        """Rebuild the stale committed files, a round at a time until one finds nothing.
+        One rebuild can make another file stale (a new table, then its guide's
+        `updated:`), once per entry at most: past that, builders undo each other."""
+        turns = []
+        for _ in range(len(entries) + 1):
+            now, names = key(), [name for name in entries if name not in self.stuck]
+            ran = pool.map(lambda name: _run(entries[name]["check"], self.limit), names)
+            done = len(turns)
+            for name, (status, out, err) in zip(names, ran, strict=True):
+                why = err.strip() or "its check exited %d" % status
+                if status == ExitCode.FAILED and not judge_only:
+                    if self.build(name, entries[name], out.splitlines()):
+                        turns.append(name)
+                    else:
+                        self.stuck.setdefault(name, why)
+                elif status:
+                    self.stuck[name] = why
+                else:
+                    self.state["built"].update(_texts(entries[name]["outputs"]))
+            if len(turns) == done:
+                return "" if self.stuck else now
+        for name in {name for name in turns if turns.count(name) > 1}:
+            self.stuck[name] = "stale after every round: builders undo each other"
+        return ""
+
+    def ignored(self, entries, now):
+        """Rebuild the git-ignored files that exist, if anything changed since then."""
+        entries = {n: e for n, e in entries.items() if _texts(e["outputs"])}
+
+        def stats():
+            paths = [p for e in entries.values() for p in _texts(e["outputs"])]
+            found = map(os.stat, [os.path.join(ROOT, path) for path in paths])
+            return [now, [[one.st_size, one.st_mtime_ns] for one in found]]
+
+        if self.state.get("ignored") == stats():
+            return
+        for name, entry in entries.items():
+            for path in git_tree.tracked_at_or_under(ROOT, entry["outputs"]):
+                self.stuck[name] = "git tracks %s: it needs a `check`" % path
+            if name not in self.stuck and self.build(name, entry, ()):
+                self.quiet.append(name)
+        self.state["ignored"] = None if self.stuck else stats()
 
 
-def _refresh(before):
-    """Rebuild what is stale: ([committed file], [ignored entry], {name: why not})."""
+def _refresh(before, run):
+    """Rebuild what is stale and record it in *run*."""
     manifest = config_loader.read(ROOT)
     rows = config_loader.rows(*_KEYS)
     found = config_loader.resolve(manifest, rows, config_loader.CONFIG_FILE)
-    own, names, *paths = [found[key] for key in _KEYS]
-    entries = {**_built_in(*paths), **own}
+    run.own, run.limit, names, *paths = [found[key] for key in _KEYS]
+    entries = {**_built_in(*paths), **run.own}
     committed = {n: e for n, e in entries.items() if "check" in e}
-    ignored = {n: e for n, e in entries.items() if "check" not in e and _texts(e)}
+    ignored = {n: e for n, e in entries.items() if n not in committed}
     unattended = any(config_loader.env(name, root=ROOT) for name in names)
     # A build also reads the installed packages and the date.
     today = run_date.today(policy=run_date.policy(manifest), root=ROOT)
@@ -175,76 +286,82 @@ def _refresh(before):
         tree = git_tree.snapshot_digest(git_tree.tree_snapshot(ROOT))
         return "%s %s %s" % (tree, packages, today)
 
-    def views():
-        found = [
-            os.stat(os.path.join(ROOT, p)) for e in ignored.values() for p in _texts(e)
-        ]
-        return [key(), [[one.st_size, one.st_mtime_ns] for one in found]]
-
     path = git_tree.read_only_git(ROOT, "rev-parse", "--git-path", "keel-refresh.json")
-    path = os.path.join(ROOT, path.strip())
-    rebuilt, quiet, stuck = [], [], {}
+    run.path = os.path.join(ROOT, path.strip())
+    run.saved = run.path[: -len(".json")] + "-saved.json"
     # One run at a time: a second waits, then finds nothing left to do.
-    folder = os.open(os.path.dirname(path), os.O_RDONLY)
+    run.lock = os.open(os.path.dirname(run.path), os.O_RDONLY)
     try:
-        atomic_write.lock_folder(folder, wait=True)
         try:
-            with open(path, encoding="utf-8") as fh:
-                state = json.load(fh)
-        except (OSError, ValueError):  # noqa: DROP001 -- with no usable state every file is judged again
-            state = {"built": {}}
-        if before == "commit" or (not unattended and state.get("committed") != key()):
-            rebuilt = _committed(committed, state, key, unattended, stuck)
-        if before != "commit" and state.get("ignored") != views():
-            for name, entry in ignored.items():
-                wrote, why = _build(entry, {})
-                quiet += [name] if wrote else []
-                stuck.update({name: why} if why else {})
-            state["ignored"] = None if stuck else views()
-        atomic_write.write_if_changed(path, json.dumps(state, sort_keys=True))
+            unlocked = atomic_write.lock_folder(run.lock, wait=False)
+        except BlockingIOError:
+            sys.stderr.write("refresh: waiting for another run to end\n")
+            unlocked = atomic_write.lock_folder(run.lock, wait=True)
+        sys.stderr.write("refresh: %s\n" % unlocked if unlocked else "")
+        run.state = _load(run.path, "built") or {"built": {}}
+        run.recover(not unattended and before != "commit")
+        if run.stuck:
+            return
+        owner = resource_limits.shutdown_owner("refresh", _stop)
+        with ThreadPoolExecutor(len(entries) + 1) as pool, owner:
+            # A gate judges keel's own files next, and nothing else judges a project's.
+            if unattended and before == "gate":
+                mine = {n: e for n, e in committed.items() if n in run.own}
+                run.committed(mine, key, unattended, pool)
+            elif before == "commit" or run.state.get("committed") != key():
+                run.state["committed"] = run.committed(committed, key, unattended, pool)
+            if before != "commit":
+                run.ignored(ignored, key())
+        run.keep()
     finally:
-        os.close(folder)
-    return rebuilt, quiet, stuck
+        os.close(run.lock)
+
+
+def _stop(_signum):
+    raise KeyboardInterrupt
 
 
 @child_env_errors
 def main(argv=None):
     """Rebuild each derived file whose source changed, and name it."""
     ap = argparse.ArgumentParser(description=main.__doc__)
-    told = "gate: exit 0, since the gate judges next; commit: exit 1 on any rebuild"
+    told = "gate: exit 0 on what the gate judges next; commit: exit 1 on any rebuild"
     ap.add_argument("--before", choices=("gate", "commit"), help=told)
     before = ap.parse_args(argv).before
     if before == "gate" and check_python_version.fault(ROOT):
         return ExitCode.OK  # the gate's own floor check says it
+    run = _Run()
     try:
-        rebuilt, quiet, stuck = _refresh(before)
+        _refresh(before, run)
+    except KeyboardInterrupt:
+        return report(ExitCode.INTERRUPTED, "refresh", "a signal", "run it again")
     except _FAULTS as exc:
-        if before == "gate":
-            print("refresh: rebuilt nothing (%s)" % exc)
+        if before == "gate" and (not run.own or isinstance(exc, git_tree.NoGitError)):
+            print("refresh: stopped (%s)" % exc)
             return ExitCode.OK
         what, then = "refresh: cannot tell what is stale", "correct it, then run again"
         config = isinstance(exc, config_loader.ConfigError)
-        return report(
-            ExitCode.CONFIG
-            if config and not config_loader.is_conflict(exc)
-            else ExitCode.USAGE,
-            what,
-            str(exc),
-            then,
-        )
-    for path in rebuilt:
-        print("refresh: rebuilt %s; it goes in your commit" % path)
-    if quiet:
-        print("refresh: rebuilt %s (ignored by git)" % " and ".join(quiet))
-    for name in sorted(stuck):
-        sys.stderr.write("refresh: %s: %s\n" % (name, stuck[name].strip()))
-    if before == "gate" or not (stuck or (rebuilt and before)):
+        if config and not config_loader.is_conflict(exc):
+            return report(ExitCode.CONFIG, what, str(exc), then)
+        return report(ExitCode.USAGE, what, str(exc), then)
+    finally:  # however it ended, what it changed and what is still stale
+        for path in sorted(run.rebuilt):
+            done = "rebuilt" if os.path.lexists(os.path.join(ROOT, path)) else "removed"
+            print("refresh: %s %s; it goes in your commit" % (done, path))
+        if run.quiet:
+            print("refresh: rebuilt %s (ignored by git)" % " and ".join(run.quiet))
+        for name in sorted(run.stuck):
+            sys.stderr.write("refresh: %s: %s\n" % (name, run.stuck[name].strip()))
+    stuck, rebuilt = sorted(run.stuck), sorted(run.rebuilt)
+    if before == "gate":
+        stuck, rebuilt = [name for name in stuck if name in run.own], []
+    if not (stuck or (rebuilt and before)):
         return ExitCode.OK
     what, then = "refresh: a derived file is stale", "do what its line above says"
     if not stuck:
         what = "refresh: the commit stopped once, so you see what it rebuilt"
         then = "`git add` them and commit again"
-    return report(ExitCode.FAILED, what, ", ".join(sorted(stuck) or rebuilt), then)
+    return report(ExitCode.FAILED, what, ", ".join(stuck or rebuilt), then)
 
 
 if __name__ == "__main__":

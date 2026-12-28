@@ -910,6 +910,22 @@ def _import_statements(
     return tuple(found)
 
 
+def _in_scripts(name: str) -> str:
+    """`scripts.x` and `scripts/x`, the two spellings `_import_statements` gives an
+    import of scripts/x.py from the project root, as the bare `x`."""
+    return name.removeprefix("scripts.").removeprefix("scripts/")
+
+
+def _names_scripts_modules_only(path: Path) -> bool:
+    """True when every import *path* makes through the name `scripts` is a file of
+    scripts/, so the import is followed like a bare one."""
+    named = []
+    for level, (module, *below) in _import_statements(path.read_text(), str(path)):
+        if level == 0 and module.split(".")[0] == "scripts":
+            named += below if module == "scripts" else [module]
+    return all((_ROOT / "scripts" / (_in_scripts(n) + ".py")).is_file() for n in named)
+
+
 def _local_imports(path: Path) -> list[Path]:
     """Keel modules `path` imports by sibling name from scripts/ — the `import
     child_env` a script reaches through scripts/ on sys.path. An entry in scripts/
@@ -926,7 +942,7 @@ def _local_imports(path: Path) -> list[Path]:
     found = []
     for level, names in _import_statements(path.read_text(), str(path)):
         search_dirs = [path.parent] if level == 1 else dirs
-        for name in names:
+        for name in map(_in_scripts, names):
             if "." in name:
                 continue
             for d in search_dirs:
@@ -1303,6 +1319,8 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     # `from jobs import x` names the folder, which holds the module followed above.
     local = {p.stem for p in siblings}
     local |= {p.parent.name for p in siblings if p.parent != _ROOT / "scripts"}
+    if _ROOT / "scripts" in path.parents and _names_scripts_modules_only(path):
+        local.add("scripts")
     for name, relative, optional in _imported_names(path):
         if relative and name not in local:
             return False

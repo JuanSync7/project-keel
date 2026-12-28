@@ -721,6 +721,7 @@
     "empty_test_selections": {},
     "gate_vars": ["PY"],
     "gate_timeout_seconds": 14400,
+    "refresh_timeout_seconds": 600,
     "gate_stop_grace_seconds": 15
   },
   "evidence": {
