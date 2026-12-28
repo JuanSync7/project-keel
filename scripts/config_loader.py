@@ -1552,6 +1552,14 @@ KEYS = tuple(
                 "to its answers over copier.yml's defaults",
             ),
             _row(
+                ("canary", "python_newest"),
+                "nonempty_str",
+                "3.14",
+                "the newest Python the template's weekly run tests, beside the "
+                "requires-python floor",
+                accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
+            ),
+            _row(
                 ("canary", "scratch_root"),
                 "nonempty_str",
                 ".canary",

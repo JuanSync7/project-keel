@@ -160,6 +160,7 @@ class ToolServer:
         try:
             text = json.dumps(result, sort_keys=True, default=str, allow_nan=False)
             structured = json.loads(text)
+            config_loader.check_json_depth(structured)
         except Exception as exc:  # noqa: BLE001 — `default` runs the value's own __str__
             return _error_result(
                 "%s ran, but its result cannot be written as JSON: %s: %s"

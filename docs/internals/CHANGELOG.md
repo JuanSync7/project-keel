@@ -678,6 +678,10 @@ version rather than a bare commit:
   `config/own-hosts.example.json` are now one sentence each, and what they said
   about a setting is in `docs/reference/settings.md` (#87).
 
+- Keel's own unit tests run every week, and on demand, on the oldest and the newest
+  Python it claims (issue #52): `requires-python`'s floor and `canary.python_newest`,
+  through `scripts/check_toolchain.py versions --python floor|newest`. The job is in
+  the keel-only `.github/workflows/canary.yml`, so no project receives it.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -2339,11 +2343,19 @@ version rather than a bare commit:
   answers with an error. `models.ModelFailed` is the shared class; an adapter you added should
   raise it, or a subclass, instead of `RuntimeError`. An unknown `--model`, or one the settings
   do not allow, is refused with exit 2 before the run starts.
+- A new project whose Python floor is 3.14 or later passes its first `make lint`.
+  ruff takes its target from `requires-python` and from 3.14 on rewrites
+  `except (A, B):`, so 42 files keel ships were reported as unformatted. `make fmt`,
+  `make fmt-check` and the commit hook name `py310`, keel's own floor. Both
+  spellings pass, so a project that already reformatted its files changes nothing.
 - `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
   `models.IncompleteReply` instead of returning it as an answer. In the evals, a recorded
   blank reply for one of them is a case error, not a low score.
 - The agent surface's `/ask` answers 422, not 500, for a question that is `NaN`, past the
   largest float or half a surrogate pair, on any app it is mounted on.
+- Two more readers use keel's own limit of 100 nested JSON containers, so every
+  Python gives one answer: an MCP tool result nested deeper is a tool error, and
+  a `_comment` in a config file nested deeper is named by its line.
 - A question or prompt that holds half a surrogate pair reaches the child process as its
   backslash escape, where it ended in `UnicodeEncodeError`.
 - The agent-surface guide mounts the surface with `health_path="/agent/health"`: mounted at

@@ -309,15 +309,18 @@ lint-fe: ## [local] Lint frontend apps (ESLint) — generic to any FE framework
 		else echo "skip $$app (no node_modules — run 'make fe-install'; verify preflight refuses missing installs)" >&2; fi; \
 	done
 
+# Keel's own floor, whatever the project's is: for 3.14 and later ruff drops the
+# parentheses of `except (A, B):`, which the files keel ships keep. Both forms pass.
+PY_FORMAT := --target-version=py310
 fmt: check-python ## [tree] Format Python (ruff, via the selected interpreter)
-	$(PY) -m ruff format $(PY_ROOTS)
+	$(PY) -m ruff format $(PY_FORMAT) $(PY_ROOTS)
 # The gate half of `fmt`. Formatting is the one readability rule a machine can
 # decide with no judgment at all, so it belongs in `lint` rather than in review;
 # a fix-it command nobody is required to run is decorative (measured: 109 files
 # had drifted while `make verify` stayed green). Read-only ON PURPOSE — a check
 # that writes is not a check, and CI must report drift, not silently repair it.
 fmt-check: check-python ## [local] Check Python formatting without writing (rides `make lint`)
-	$(PY) -m ruff format --check $(PY_ROOTS)
+	$(PY) -m ruff format $(PY_FORMAT) --check $(PY_ROOTS)
 
 # Shell scripts. One adapter, scripts/shell_gate.py, maps each role to the tool
 # config/project.json shell names, so these targets name a role and never a

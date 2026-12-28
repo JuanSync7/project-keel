@@ -1,0 +1,5 @@
+- A new project whose Python floor is 3.14 or later passes its first `make lint`.
+  ruff takes its target from `requires-python` and from 3.14 on rewrites
+  `except (A, B):`, so 42 files keel ships were reported as unformatted. `make fmt`,
+  `make fmt-check` and the commit hook name `py310`, keel's own floor. Both
+  spellings pass, so a project that already reformatted its files changes nothing.

@@ -1105,7 +1105,8 @@ The same `config_loader.check_json_depth` walk checks decoded JSON in these read
 | Reader | Input | Existing malformed-JSON refusal used past `JSON_MAX_DEPTH` |
 |---|---|---|
 | `models/openai_compatible.py` | HTTP response | Sanitized response error naming the endpoint and `RecursionError` |
-| `mcp/protocol.py` | Protocol input | JSON-RPC -32700, null id; the loop keeps serving |
+| `mcp/protocol.py` | Protocol input; a tool's result | JSON-RPC -32700, null id; the loop keeps serving. A result is a tool error (`isError`) |
+| `scripts/check_structure.py` | A config file's `_comment` keys | Each comment is named by its line, not its key path |
 | `scripts/trace_requirements.py` | Matrix schema | `TraceError`, reported at exit 2 (`USAGE`) |
 | `scripts/scan_secrets.py` | Scanner record and findings report | Unreadable record or report, exit 11 (`BACKEND_ABSENT`) |
 | `scripts/long_scripts.py` | Durations | Unreadable durations, exit 2 (`USAGE`) |
