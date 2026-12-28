@@ -2192,6 +2192,9 @@ version rather than a bare commit:
 - Search over the project's index reads words in any script: Cyrillic and Hindi
   text was never found, and `résumé` matched a search for `sum`. Text written
   without spaces, such as Japanese, is found by its whole run only.
+- Two files in one folder with names outside ASCII no longer stop the corpus
+  build with one id for both. The id of such a file now holds its letters; ids
+  of ASCII paths are unchanged.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
