@@ -2231,6 +2231,10 @@ version rather than a bare commit:
 - What an MCP tool handler prints goes to stderr, never into the JSON-RPC answers
   on stdout, and an MCP server refuses to start with two tools of one name: both
   were listed and only the last could be called.
+- `POST /things` answers 422 for a value no JSON answer can hold: `NaN`, a number
+  past the largest float or half a surrogate pair. FastAPI repeats the refused
+  value in its 422, which failed, so the client got a 500 and the log a
+  traceback. `api/rest_fastapi/app.py` covers every route's validation errors.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
