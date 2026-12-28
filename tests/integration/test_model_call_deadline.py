@@ -12,14 +12,23 @@ that never returns is ModelUnavailable; a slow server is a RuntimeError that is 
 The test server stops by itself long after the limit, so a call that waits on each byte
 fails the time check instead of hanging the run. The proxy case rebuilds the URL opener,
 because it reads the proxy variables when it is built.
+
+The last cases hold which cause of a failed connection says that no model is there.
+
+It proves an adapter keel ships, so it stays in the template
+(docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md).
 """
 
+import errno
+import http.client
 import socket
+import ssl
 import sys
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -308,8 +317,9 @@ def test_a_tls_handshake_through_a_proxy_waits_only_the_time_the_tunnel_left(
         elapsed = time.monotonic() - started
     # The message names only the endpoint and the error class; the elapsed
     # bound is what shows the handshake waited the time the tunnel left.
-    assert isinstance(raised.value, ModelUnavailable), raised.value
-    assert str(raised.value) == "https://%s: URLError" % entry, raised.value
+    assert not isinstance(raised.value, ModelUnavailable), raised.value
+    said = "https://%s: URLError (TimeoutError)" % entry
+    assert str(raised.value) == said, raised.value
     assert elapsed < _TLS_LIMIT_S + _SLACK_S, elapsed
 
 
@@ -388,3 +398,78 @@ def test_each_address_of_a_name_waits_only_the_time_left(monkeypatch):
     assert calls == [("127.0.0.2", 443), ("127.0.0.3", 443)], (seen, calls)
     assert seen[1] <= _LIMIT_S - late, seen
     assert elapsed < _LIMIT_S + _SLACK_S, elapsed
+
+
+# --- which failed connection says no model is there -------------------------------
+
+
+_ABSENT = [
+    ConnectionRefusedError(errno.ECONNREFUSED, "canary"),
+    TimeoutError("canary"),
+    OSError(errno.EHOSTUNREACH, "canary"),
+    OSError(errno.ENETUNREACH, "canary"),
+    socket.gaierror(socket.EAI_NONAME, "canary"),
+    socket.gaierror(socket.EAI_AGAIN, "canary"),
+]
+_BROKEN = [
+    ConnectionResetError(errno.ECONNRESET, "canary"),
+    PermissionError(errno.EACCES, "canary"),
+    OSError(errno.EMFILE, "canary"),
+    socket.gaierror(socket.EAI_FAIL, "canary"),
+]
+
+
+def _failure(monkeypatch, step, cause, *, proxied):
+    """What a call says when *step* of its connection raises *cause*."""
+    from models import openai_compatible as mod
+
+    def fail(*args, **kwargs):
+        raise cause
+
+    for name in ("https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    if proxied:
+        monkeypatch.setenv("https_proxy", "http://127.0.0.1:3128")
+    monkeypatch.setattr(mod, "_OPENER", mod._build_opener())
+    monkeypatch.setattr(socket, "create_connection", lambda *a: Mock())
+    owner, name = {
+        "lookup": (mod, "_resolved"),
+        "connect": (socket, "create_connection"),
+        "tunnel": (http.client.HTTPConnection, "_tunnel"),
+        "handshake": (ssl.SSLContext, "wrap_socket"),
+    }[step]
+    monkeypatch.setattr(owner, name, fail)
+    with pytest.raises(RuntimeError) as caught:
+        mod._post_json("https://192.0.2.1/v1/chat/completions", {}, {}, 5.0, 100)
+    assert "canary" not in str(caught.value)
+    return caught.value
+
+
+@pytest.mark.parametrize("cause", _ABSENT + _BROKEN, ids=repr)
+def test_only_a_listed_cause_says_no_model_is_there(monkeypatch, cause):
+    """A tool skips on ModelUnavailable and exits 0, so any other fault read as
+    absence was a broken set-up nobody was told of."""
+    from models import ModelUnavailable
+
+    step = "lookup" if isinstance(cause, socket.gaierror) else "connect"
+    raised = _failure(monkeypatch, step, cause, proxied=False)
+    assert isinstance(raised, ModelUnavailable) is (cause in _ABSENT), raised
+    assert type(cause).__name__ in str(raised)
+
+
+@pytest.mark.parametrize(
+    "step, cause, proxied, says",
+    [
+        ("handshake", ssl.SSLCertVerificationError("canary"), False, "SSLCertVer"),
+        ("handshake", TimeoutError("canary"), False, "TimeoutError"),
+        ("tunnel", OSError("canary: 403"), True, "ProxyFailed"),
+        ("connect", ConnectionRefusedError("canary"), True, "ProxyFailed"),
+    ],
+)
+def test_a_certificate_or_proxy_fault_is_broken_not_absent(
+    monkeypatch, step, cause, proxied, says
+):
+    from models import ModelUnavailable
+
+    raised = _failure(monkeypatch, step, cause, proxied=proxied)
+    assert not isinstance(raised, ModelUnavailable) and says in str(raised), raised

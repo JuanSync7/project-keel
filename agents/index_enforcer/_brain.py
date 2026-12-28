@@ -27,9 +27,9 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import sys
 from dataclasses import dataclass
 
+from agents.gated_edits import run_doer
 from agents.tree_runtime import runtime_for
 from models import (
     IncompleteReply,
@@ -38,6 +38,7 @@ from models import (
     approve_resume,
     approve_same_flags,
     get_model,
+    model_identity,
 )
 from runtimes import (
     END,
@@ -51,7 +52,6 @@ from runtimes import (
 )
 from scripts import config_loader, corpus_level, tool_reports
 from scripts.atomic_write import write_if_changed
-from scripts.resource_limits import run_tool
 
 __all__ = ["enforce", "summarize_gap", "EnforceReport", "SummaryRefused"]
 
@@ -84,17 +84,7 @@ class SummaryRefused(RuntimeError):
         self.parts = (what, on, next_step)
 
 
-def _run(args):
-    """Invoke a repo script via its CLI (tools are consumed as CLIs, never imported).
-
-    Uses the SAME interpreter running this agent (sys.executable), so the tools
-    run under a compatible Python rather than a hardcoded 'python3' on PATH.
-    Bounded by scripts/resource_limits.py run_tool: past config/project.json
-    agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
-    session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
-    """
-    proc = run_tool([sys.executable] + args, cwd=_REPO)
-    return proc.returncode, proc.stdout, proc.stderr
+_run = run_doer
 
 
 def _load_corpus(root):
@@ -222,7 +212,9 @@ def _fillable(corpus, served, root, walks, refused):
 
 def _gate(state):
     """Read-only: capture structure findings; a crash without errors is unreadable."""
-    rc, out, err = _run(["scripts/check_structure.py", "--root", state["root"]])
+    rc, out, err = _run(
+        ["scripts/check_structure.py", "--root", state["root"]], root=state["root"]
+    )
     errors = tuple(ln[6:] for ln in out.splitlines() if ln.startswith("ERROR "))
     if rc != 0 and not errors:
         raise tool_reports.ToolReportUnreadable(
@@ -261,7 +253,8 @@ def _build(state):
             state["root"],
             "--out",
             os.path.join(state["root"], _CORPUS),
-        ]
+        ],
+        root=state["root"],
     )
     _require_ok("scripts/jobs/build_corpus.py", rc, err, state["root"])
     return {}  # no state update -- same empty-update form as _fill_one
@@ -275,7 +268,8 @@ def _link(state):
             "scripts/jobs/link_corpus.py",
             "--corpus",
             os.path.join(state["root"], _CORPUS),
-        ]
+        ],
+        root=state["root"],
     )
     _require_ok("scripts/jobs/link_corpus.py", rc, err, state["root"])
     return {}  # no state update -- same empty-update form as _fill_one
@@ -291,7 +285,8 @@ def _report(state):
     # not a re-implemented predicate here -- read-only, so safe in dry-run too.
     corpus_path = os.path.join(state["root"], _CORPUS)
     rc, ar_out, err = _run(
-        ["scripts/accountability_report.py", "--corpus", corpus_path, "--json"]
+        ["scripts/accountability_report.py", "--corpus", corpus_path, "--json"],
+        root=state["root"],
     )
     if rc != 0:
         raise tool_reports.ToolReportUnreadable(
@@ -538,6 +533,8 @@ def enforce(
     if checkpointer is None and execute and fix_gaps:
         checkpointer = FileCheckpointer(os.path.join(root, _CKPT_DIR))
     init = {"root": root, "model": model, "fix_gaps": fix_gaps, "execute": execute}
+    if execute and fix_gaps:
+        init["model_identity"] = model_identity(model)
     # The request a snapshot is resumed for: a resume under another is refused.
     identity = {"root": root, "execute": execute, "fix_gaps": fix_gaps}
     # Keep walks out of durable state: a resumed invocation must read its own
@@ -567,6 +564,7 @@ def enforce(
                 approve_resume(
                     where=checkpointer.where(run_key),
                     saved_model=left.get("model"),
+                    saved_identity=left.get("model_identity"),
                     model=model,
                     # One fill per gap the run would still make from the saved
                     # corpus, the one in flight at the crash included; a gap

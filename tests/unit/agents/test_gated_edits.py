@@ -23,6 +23,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
 from agents import gated_edits  # noqa: E402
+from models import RunNotApproved, model_identity  # noqa: E402
 from runtimes import (  # noqa: E402
     READ_ONLY,
     FileCheckpointer,
@@ -189,6 +190,42 @@ def test_a_run_in_flight_resumes_at_its_cursor():
     assert state["applied"] == ("old.md", "new.md") and state["cursor"] == 2
     assert checked == [store.where("job")]
     assert store.load("job") is None
+
+
+def test_a_run_records_the_model_it_calls_and_resumes_on_no_other(monkeypatch):
+    """_saved_run records none, as a snapshot from before it was saved: the test
+    above resumes it, judged by its adapter alone."""
+    store = MemoryCheckpointer()
+    plan = gated_edits.loop_plan(
+        "a_loop",
+        (Step("review", READ_ONLY, lambda state: {}),),
+        baseline=lambda state: {"baseline_green": True, "chunks": [1], "cursor": 0},
+        propose=lambda state: 1 / 0,
+        apply=lambda state: pytest.fail("applied"),
+    )
+    init = {"root": "/r", "execute": True, "model": None}
+
+    def run():
+        gated_edits.run_loop(
+            plan,
+            init,
+            identity=_IDENTITY,
+            runtime=None,
+            checkpointer=store,
+            run_key="job",
+            max_model_calls=1,
+            check_saved=lambda saved, where: None,
+        )
+
+    with pytest.raises(ZeroDivisionError):
+        run()
+    now = store.load("job")["state"]["model_identity"]
+    assert now == model_identity(None) and now["model"]
+    monkeypatch.setattr(
+        "models.registry.configured_options", lambda *a: {"model": "dearer"}
+    )
+    with pytest.raises(RunNotApproved, match="dearer"):
+        run()
 
 
 def test_a_saved_run_the_agent_refuses_is_kept_and_runs_no_step():

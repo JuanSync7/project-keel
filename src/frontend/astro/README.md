@@ -10,7 +10,7 @@ tags: [showcase, wiki, docs, frontend]
 summary: Type-strict Astro 5 + Tailwind v4 docs/wiki site that renders the template live from the backend.
 id: src-frontend-astro-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -71,6 +71,9 @@ proxy).
 - `identity.ts` — the project name, read from `config/project.json` at build time; the header, page titles and footer show it.
 - `links.ts` — prefixes internal paths with the site base, so links work at `/` or `/<repo>/`.
 - `md.ts` — renders a Markdown string to sanitized HTML for the wiki node view.
+- `search.ts` — ranks the snapshot for a query in static mode. It must give the live API's
+  hits and order: `search.test.ts` and `tests/unit/backend/test_showcase.py` read the same
+  cases, `tests/fixtures/showcase-search.json`.
 - `requests.ts` — gives each pane its own request sequence so a superseded
   response cannot update that pane; fetching stays in `api.ts`.
 

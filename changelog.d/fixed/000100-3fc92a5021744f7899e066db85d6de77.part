@@ -1,0 +1,3 @@
+- `backend.shared.project_identity` falls back to the directory's name only when there is no
+  manifest, no `name` or an empty one. A manifest that cannot be read or parsed, or a `name`
+  of another type (`0`, `null`, `[]`), raises `IdentityUnreadable`.

@@ -41,7 +41,8 @@ equal.
   origin may read GET answers only when config/project.json
   `transports.rest.cors_origins` lists that origin. A request body over
   `transports.rest.max_request_bytes` (1 MiB) is answered 413, as at the nginx edge.
-- `schemas.py` — Pydantic HTTP DTOs that MIRROR `src/shared/`.
+- `schemas.py` — Pydantic HTTP DTOs of the domain's `Thing`; `value` is held to the 32
+  bits gRPC's `int32` carries, and one past them is a 422.
 - `openapi.json` — checked-in contract snapshot.
 - `export_openapi.py` — regenerates `openapi.json` from the app.
 - `serve.py` — the server entry: caps the process's memory and owns its stop

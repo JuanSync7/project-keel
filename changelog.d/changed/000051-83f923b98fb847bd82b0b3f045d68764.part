@@ -1,0 +1,3 @@
+- `transports.grpc.max_concurrent_calls` (`64`) bounds the gRPC calls held at once, those
+  waiting for a worker included; one past it is answered `RESOURCE_EXHAUSTED`. They queued
+  without bound before.

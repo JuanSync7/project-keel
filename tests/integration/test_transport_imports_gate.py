@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+import optional_deps
+
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration
 
@@ -234,6 +236,7 @@ def test_documented_agent_wiring_in_a_path_loaded_scratch_app(tmp_path, document
 
     if not (_ROOT / "api/rest_fastapi/aad").is_dir():
         pytest.skip("REST adapter not shipped")
+    optional_deps.importorskip("httpx", extra="dev")
     text = (_ROOT / document).read_text(encoding="utf-8")
     wiring = text.split("```python\n", 1)[1].split("```", 1)[0]
     root = tmp_path / "project"
@@ -251,11 +254,12 @@ with _imports["project_imports"](str(_ROOT)):
 class ExampleSurface:
     def card(self): return AgentCard(slug="example", name="Example")
     def ask(self, question): return AgentReply(answer=question)
-    def health(self): return {"status": "ok"}
+    def health(self): return {"status": "down"}
 my_surface = ExampleSurface()
 def do_real_work(question): return question
 """
     source = (_ROOT / "api/rest_fastapi/app.py").read_text(encoding="utf-8")
+    wiring = wiring.replace('"status": "ok"', '"status": "down"')
     (rest / "app.py").write_text(source + setup + wiring, encoding="utf-8")
     code = """
 import os, runpy, sys
@@ -264,6 +268,10 @@ before = sys.path.copy()
 rule = runpy.run_path(sys.argv[1])
 module = rule['load_module'](sys.argv[2], '_keel_documented_wiring')
 assert '/ask' in module.app.openapi()['paths']
+from fastapi.testclient import TestClient
+client = TestClient(module.app)
+health = client.get('/.well-known/aion-agent.json').json()['health']['path']
+assert client.get(health).json() == {'status': 'down'}, health
 assert sys.path == before
 """
     child_env = build_child_env()

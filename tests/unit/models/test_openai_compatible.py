@@ -164,21 +164,6 @@ def test_unexpected_response_shape_raises(monkeypatch):
 # --- absent vs broken over the default (urllib) transport ------------------------
 
 
-def test_an_unreachable_endpoint_is_unavailable(monkeypatch):
-    import urllib.error
-
-    from models import ModelUnavailable
-    from models import openai_compatible as mod
-
-    def refuse(req, timeout):
-        raise urllib.error.URLError("connection refused")
-
-    monkeypatch.setattr(mod, "_urlopen", refuse)
-    with pytest.raises(ModelUnavailable) as caught:
-        mod._post_json("http://localhost:1/v1/chat/completions", {}, {}, 1.0, 1 << 20)
-    assert str(caught.value) == "http://localhost:1: URLError"
-
-
 def test_an_endpoint_that_answers_with_an_error_is_broken_not_absent(monkeypatch):
     """HTTP 500 means the server is there and failing; skipping would hide a defect."""
     import urllib.error
@@ -316,7 +301,7 @@ def test_an_unreachable_endpoint_is_named_without_its_path(monkeypatch):
     from models import openai_compatible as mod
 
     def refuse(req, timeout):
-        raise urllib.error.URLError("connection refused")
+        raise urllib.error.URLError(mod.NoServer())
 
     monkeypatch.setattr(mod, "_urlopen", refuse)
     with pytest.raises(ModelUnavailable) as caught:

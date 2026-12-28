@@ -10,7 +10,7 @@ tags: [api, agent, surface, aad, adapter]
 summary: Thin FastAPI adapter exposing a neutral AgentSurface over the AAD wire format.
 id: api-rest-fastapi-aad-readme
 created: 2026-06-18
-updated: 2026-12-23
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -38,8 +38,11 @@ with _imports["project_imports"](str(_ROOT)):
     from backend.agent_surface import AgentSurface   # the neutral contract
     from api.rest_fastapi.aad import build_aad_router  # this adapter
 
-app.include_router(build_aad_router(my_surface))
+app.include_router(build_aad_router(my_surface, health_path="/agent/health"))
 ```
+
+`app.py` serves `/health` itself, so the surface's health takes another path; the
+descriptor names it.
 
 ## The 4-endpoint contract it serves
 
@@ -48,7 +51,7 @@ app.include_router(build_aad_router(my_surface))
 | `/.well-known/aion-agent.json` | GET | the **AAD descriptor** — card + how to call you (fallback `/aion-agent.json` for servers that can't serve a dot-directory) |
 | `/openapi.json` | GET | FastAPI emits this for free; the descriptor's `ask` binds to an `operationId` in it |
 | `/ask` | POST | `{question}` → `{answer, meta, html, error}` (field names declared in the descriptor's `io` map) |
-| `/health` | GET | liveness |
+| `/health`, or `health_path` | GET | the surface's liveness |
 
 ## Files
 

@@ -16,6 +16,7 @@ result, because it waits its grace period twice.
 import contextlib
 import importlib
 import json
+import json
 import os
 import shlex
 import signal
@@ -44,8 +45,6 @@ _BRAINS = (
     "agents.wiki_navigator._brain",
 )
 _TAKES_STDIN = {"agents.doc_reviewer._brain", "agents.practice_refactor._brain"}
-# Runners that take, by keyword, the root whose config supplies the limits.
-_TAKES_ROOT = _TAKES_STDIN | {"agents.wiki_navigator._brain"}
 _SITES = _BRAINS + ("action_server",)
 
 
@@ -56,12 +55,7 @@ def _runner(site, tmp_path, monkeypatch):
     if site != "action_server":
         # Each brain prefixes the interpreter, so `-c` runs the code.
         # None is this checkout; the patched tool_limits ignores it anyway.
-        rooted = {"root": None} if site in _TAKES_ROOT else {}
-        return lambda code, stdin=None: (
-            module._run(["-c", code], stdin=stdin, **rooted)
-            if stdin is not None
-            else module._run(["-c", code], **rooted)
-        )
+        return lambda code, stdin=None: module._run(["-c", code], stdin, root=None)
     # The doer runs `<python> <doer> --root <root> <args>`: a doer file of
     # the test's own stands in for scripts/jobs/rebuild_index.py.
     counter = [0]
@@ -120,6 +114,32 @@ def test_a_tool_child_gets_the_stdin_its_runner_is_given(
     run = _runner(site, tmp_path, monkeypatch)
     done = run("import sys; print(sys.stdin.read())", stdin="spec")
     assert done[1] == "spec\n"
+
+
+@pytest.mark.parametrize("site", _BRAINS)
+def test_a_tool_child_is_held_to_the_limits_of_the_tree_it_is_run_for(site, tmp_path):
+    """A runner that dropped the root held the child to this checkout's limits."""
+    run = importlib.import_module(site)._run
+    with pytest.raises(TypeError, match="root"):
+        run(["-c", ""])
+    (tmp_path / "config").mkdir()
+    limits = {"agents": {"tool_max_output_bytes": 5}}
+    (tmp_path / "config/project.json").write_text(json.dumps(limits), encoding="utf-8")
+    with pytest.raises(resource_limits.ChildOutputTooLarge):
+        run(["-c", "print('x' * 100)"], root=str(tmp_path))
+
+
+def test_the_index_enforcer_runs_every_tool_under_the_reviewed_root(monkeypatch):
+    _brain = importlib.import_module("agents.index_enforcer._brain")
+
+    roots = []
+    monkeypatch.setattr(
+        _brain, "_run", lambda args, root: roots.append(root) or (0, "[]", "")
+    )
+    monkeypatch.setattr(_brain, "_load_corpus", lambda root: {"nodes": []})
+    for step in (_brain._gate, _brain._build, _brain._link, _brain._report):
+        step({"root": "/reviewed"})
+    assert roots == ["/reviewed"] * 4
 
 
 # A make that ignores SIGTERM, so the gate runner's stop waits out its whole

@@ -1351,6 +1351,8 @@ version rather than a bare commit:
   removes each of these tests you never changed**, keeps and names one you did change,
   and leaves your own tests alone. If you edit one of these agents, the upgrade guide
   shows how to copy its test from the version you run.
+- REST `POST /things` refuses a `value` outside 32 bits with 422, the range the gRPC message
+  carries; it was accepted, and gRPC and a JavaScript client could not carry it.
 - **A test that may be skipped no longer proves an endpoint or a second run.** The endpoint gate
   (`tests/integration/test_e2e_coverage.py`) and `tests/integration/test_idempotence.py` hold
   their tests to the rule `make trace` uses. If one of yours names an endpoint or `@covers` a
@@ -1358,6 +1360,9 @@ version rather than a bare commit:
   endpoint an `e2e.exempt` reason. The helper `_require` is gone: delete its call from your cases.
 - The generated GitLab job is `interruptible`, so a newer pipeline on the same ref cancels the
   running one, as the GitHub workflow already does.
+- `transports.grpc.max_concurrent_calls` (`64`) bounds the gRPC calls held at once, those
+  waiting for a worker included; one past it is answered `RESOURCE_EXHAUSTED`. They queued
+  without bound before.
 - **`make help` in a generated project lists what a project can run.** `new`,
   `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
   end with a refusal in a project. One closing line names them; in the template they
@@ -2323,6 +2328,12 @@ version rather than a bare commit:
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
+- The `openai-compatible` adapter says a model is absent (`ModelUnavailable`, which the
+  doc-review, refactor and on-stop tools skip with exit 0) only when no server is there:
+  unknown host, no route, connection refused, or a lookup or connect that does not end in
+  time. A refused certificate, a proxy that is down or refuses the tunnel (`ProxyFailed`)
+  and a stalled TLS handshake fail the run and name the cause's class. A set-up that was
+  skipped in silence before now fails.
 - A model call that fails ends an agent's command line in one line, never a traceback: a model
   process that exits with an error, runs out of time or writes too much, and an endpoint that
   answers with an error. `models.ModelFailed` is the shared class; an adapter you added should
@@ -2331,10 +2342,30 @@ version rather than a bare commit:
 - `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
   `models.IncompleteReply` instead of returning it as an answer. In the evals, a recorded
   blank reply for one of them is a case error, not a low score.
+- The agent surface's `/ask` answers 422, not 500, for a question that is `NaN`, past the
+  largest float or half a surrogate pair, on any app it is mounted on.
 - A question or prompt that holds half a surrogate pair reaches the child process as its
   backslash escape, where it ended in `UnicodeEncodeError`.
+- The agent-surface guide mounts the surface with `health_path="/agent/health"`: mounted at
+  the default on the shipped app, the descriptor sent consumers to the app's own `/health`,
+  which answered ok for a surface that was down. A project that followed the guide passes
+  the argument; `tests/unit/api/test_rest_app.py` fails until no method and path is
+  registered twice.
+- The static showcase site's search gives the live API's hits and order. It matched parts
+  of words, so `plan` found "Planning" on GitHub Pages and nothing on a served site.
+  `tests/fixtures/showcase-search.json` holds both to the same cases.
 - `scripts/refactor_practice.py --runtime` refuses an engine name it does not know
   with a usage error, exit 2, instead of a traceback.
+- The index enforcer holds its tools to the reviewed `--root`'s `agents.tool_timeout_seconds`
+  and `agents.tool_max_output_bytes`, as the other agents do, not to this checkout's.
+- A saved agent run records the model name and address its adapter was built with, and a
+  resume after `models.options` changed either is refused naming both. A run saved before
+  this is still resumed, judged by its adapter's name alone.
+- `backend.shared.project_identity` falls back to the directory's name only when there is no
+  manifest, no `name` or an empty one. A manifest that cannot be read or parsed, or a `name`
+  of another type (`0`, `null`, `[]`), raises `IdentityUnreadable`.
+- An MCP server's refusal no longer repeats what the caller sent: an unknown tool or method
+  name, a number JSON cannot hold, or the action server's `out`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

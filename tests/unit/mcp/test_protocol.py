@@ -847,3 +847,12 @@ def test_a_request_limit_out_of_bound_is_refused_before_serving(
         p.config_loader.WrongValue, match=r"transports\.mcp\.max_request_bytes"
     ):
         p.run_stdio_server(server, root=str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "method, params",
+    [("canary-1", {}), ("tools/call", {"name": "canary-1"})],
+)
+def test_a_name_the_server_does_not_know_is_not_repeated(server, method, params):
+    msg = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    assert "canary" not in json.dumps(p.handle_message(server, msg))

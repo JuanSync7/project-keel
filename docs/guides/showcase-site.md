@@ -206,10 +206,10 @@ JSON, and the frontend reads those files instead of a live backend.
   runner proves it leaves the tree alone (CONVENTIONS §7).
 - **Frontend** — `src/frontend/astro/src/lib/api.ts` has two modes: *live*
   (default; fetch `/api/*`) and *static* (`PUBLIC_DATA_MODE=static`; read the
-  snapshot under the site base). Search runs client-side over `nodes.json` (a
-  reduced mirror of the API's keyword search — the live API does full corpus-graph
-  ranking). Internal links go through `lib/links.ts` `withBase()` so they work
-  under a project-page base.
+  snapshot under the site base). Search runs client-side over `nodes.json`
+  (`lib/search.ts`) and gives the API's hits and order; both are held to the cases
+  in `tests/fixtures/showcase-search.json`. Internal links go through
+  `lib/links.ts` `withBase()` so they work under a project-page base.
 - **Base path** — a project site serves at `/<repo>/`, so the build needs
   `PUBLIC_BASE_PATH=/<repo>`, and the export's `--base-url` (Makefile `BASE_URL`)
   **must match it** so the `llms.txt` links resolve. The workflow derives both

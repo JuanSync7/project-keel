@@ -61,7 +61,9 @@ def test_filtered_gap_is_reported_once_and_next_gap_fills(
             return "Generated summary."
 
     model = Model()
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
     monkeypatch.setattr("agents.index_enforcer._brain.get_model", lambda *args: model)
     cp = (
         FileCheckpointer(str(tmp_path / "checkpoints"))
@@ -103,7 +105,9 @@ def test_unsendable_gap_is_read_only_once_per_run(tmp_path, monkeypatch):
         return ["confidential" if path == "hidden.md" else "internal"]
 
     monkeypatch.setattr(corpus_level, "stated_now", stated)
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
     monkeypatch.setattr(
         "agents.index_enforcer._brain.get_model", lambda *args: _Seen("Summary.")
     )
@@ -127,7 +131,9 @@ def test_failed_publication_preserves_previous_corpus(tmp_path, monkeypatch):
         {"nodes": [{"node_id": "gap", "path": "node.md", "visibility": "internal"}]}
     ).encode("utf-8")
     target.write_bytes(old)
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
     cp = MemoryCheckpointer()
     monkeypatch.setattr(
         "agents.index_enforcer._brain.get_model", lambda *args: _Seen("Summary.")
@@ -188,7 +194,9 @@ def test_fill_reads_only_through_first_eligible_gap(tmp_path, monkeypatch):
         return ["confidential" if path == "hidden.md" else "internal"]
 
     monkeypatch.setattr(corpus_level, "stated_now", stated)
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
 
     class StopAfterFirst(ModelBackend):
         name = "stop"
@@ -221,7 +229,9 @@ def test_unreadable_fill_chain_is_a_tool_report(tmp_path, monkeypatch, fault):
     )
     (tmp_path / "config").mkdir()
     (tmp_path / "config/project.json").write_text("{}")
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
     if fault == "directory":
         import os
 
@@ -259,7 +269,9 @@ def test_fill_walks_once_per_run(tmp_path, monkeypatch, resume):
         (tmp_path / node["path"]).write_text("---\nvisibility: internal\n---\nbody\n")
     walks = Mock(wraps=corpus_level.chain_walk)
     monkeypatch.setattr(corpus_level, "chain_walk", walks)
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
     model = _Seen("Generated summary.")
     cp = MemoryCheckpointer()
     if resume:
@@ -314,7 +326,9 @@ def test_fill_respects_alias_visibility_and_recorded_exclusions(
     (private / "alias.md").symlink_to(tmp_path / "node.md")
     model = _Seen("Generated summary.")
     monkeypatch.setattr("agents.index_enforcer._brain.get_model", lambda *args: model)
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
     report = enforce(
         root=str(tmp_path),
         execute=True,
@@ -335,7 +349,7 @@ def test_malformed_corpus_counts_are_unknown(tmp_path, monkeypatch, data):
     corpus.write_text(data, "utf-8")
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args[0])
         return 0, "[]", ""
 
@@ -349,7 +363,7 @@ def test_malformed_corpus_counts_are_unknown(tmp_path, monkeypatch, data):
 def test_missing_corpus_is_unknown_before_owner_report(tmp_path, monkeypatch):
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args[0])
         return 0, "[]", ""
 
@@ -384,7 +398,7 @@ def test_corpus_depth_refused_before_truncation(tmp_path, monkeypatch, stage, de
             corpus.write_text(text, "utf-8")
             return "A summary."
 
-    def run(args):
+    def run(args, root):
         if args[0] == "scripts/accountability_report.py":
             return 0, "[]", ""
         return 0, "", ""
@@ -458,7 +472,7 @@ def test_owner_report_uses_the_corpus_under_the_agent_root(tmp_path, monkeypatch
     corpus.write_text('{"nodes": []}', "utf-8")
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args)
         return (
             (0, "[]", "")
@@ -485,7 +499,7 @@ def test_every_tool_uses_the_absolute_agent_root(tmp_path, monkeypatch, relative
     monkeypatch.chdir(tmp_path)
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args)
         return (
             (0, "[]", "")
@@ -522,7 +536,7 @@ def test_unreadable_owner_report_fails_the_run(tmp_path, monkeypatch, execute, o
     corpus.parent.mkdir()
     corpus.write_text('{"nodes": []}', "utf-8")
 
-    def run(args):
+    def run(args, root):
         if args[0] == "scripts/accountability_report.py":
             return 0, out, "owner report diagnostic"
         return 0, "", ""
@@ -540,7 +554,7 @@ def test_unreadable_owner_report_fails_the_run(tmp_path, monkeypatch, execute, o
 def test_absent_corpus_refuses_before_the_owner_tool(tmp_path, monkeypatch, execute):
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args)
         return (
             (0, "[]", "")
@@ -560,7 +574,7 @@ def test_existing_corpus_rejects_a_no_corpus_notice(tmp_path, monkeypatch, execu
     corpus.parent.mkdir()
     corpus.write_text('{"nodes": []}', "utf-8")
 
-    def run(args):
+    def run(args, root):
         if args[0] == "scripts/accountability_report.py":
             return 0, "no corpus at wiki/corpus.json; run build_corpus.py first.\n", ""
         return 0, "", ""
@@ -577,7 +591,7 @@ def test_unreadable_owner_report_with_failed_status_fails_the_run(
     corpus.parent.mkdir()
     corpus.write_text('{"nodes": []}', "utf-8")
 
-    def run(args):
+    def run(args, root):
         if args[0] == "scripts/accountability_report.py":
             return 1, "not JSON", "owner report diagnostic"
         return 0, "", ""

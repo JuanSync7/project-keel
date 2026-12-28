@@ -32,7 +32,7 @@ from .contracts import (
     ModelUnavailable,
 )
 from .redaction import HIDDEN, RedactedText, declared_secrets, redact
-from .registry import ModelChoice, choose_model, get_model, list_models
+from .registry import ModelChoice, choose_model, get_model, list_models, model_identity
 
 __all__ = [
     "HIDDEN",
@@ -60,5 +60,6 @@ __all__ = [
     "declared_secrets",
     "get_model",
     "list_models",
+    "model_identity",
     "redact",
 ]
