@@ -57,6 +57,7 @@ def _run(root: Path, *args: str, fast: bool = True) -> int:
     # In-process pytest retains imports; each scratch project must collect its
     # own modules even when another scenario used the same module basenames.
     with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("PYTEST_ADDOPTS", raising=False)  # -v would cancel -q
         for path in (root / "tests").rglob("*.py"):
             patch.delitem(sys.modules, path.stem, raising=False)
         argv = [
