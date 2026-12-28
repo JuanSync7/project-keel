@@ -241,6 +241,16 @@ def rest_dir(root):
     return os.path.join(root, path)
 
 
+def _served_name(root, rest_dir_path, app):
+    """*app* named from *root*, as serve.py names it (`api.rest_fastapi.app:app`).
+    Under its bare name the transport's app.py is the module `app`, and src/app
+    cannot be imported."""
+    folder = os.path.relpath(str(rest_dir_path), str(root))
+    if folder == os.curdir or folder.startswith(os.pardir):
+        return app
+    return ".".join(folder.split(os.sep)) + "." + app
+
+
 def loopback_opener():
     """A urllib opener with no proxy, so a proxy variable in the environment
     cannot reroute a loopback request."""
@@ -426,7 +436,7 @@ def live_server(
     ready_timeout_s = (
         config["ready_timeout_s"] if ready_timeout_s is None else ready_timeout_s
     )
-    app = config["app"] if app is None else app
+    app = _served_name(root, rest_dir_path, config["app"]) if app is None else app
     env = server_env(root)
     host = config["host"]
     port = free_port(host)
@@ -493,6 +503,8 @@ def _load_app(rest_dir_path, app):
     # find_spec does not execute the named module, but imports its parents:
     # validate each parent before looking up a child that could import it.
     parts = module_name.split(".")
+    # Last, as a server started from this folder has it: a sibling by bare name.
+    sys.path.append(os.path.join(str(rest_dir_path), *parts[:-1]))
     for length in range(1, len(parts) + 1):
         name = ".".join(parts[:length])
         spec = importlib.util.find_spec(name)
@@ -511,8 +523,12 @@ def _require_under(spec, directory, name):
     resolves to that module, not the app's file, and the walk would judge the
     wrong thing."""
     base = os.path.realpath(str(directory))
+    # Of a namespace package, the part searched first: a module found in another
+    # part is refused when its own spec comes here.
     found = (
-        [spec.origin] if spec.origin else list(spec.submodule_search_locations or [])
+        [spec.origin]
+        if spec.origin
+        else list(spec.submodule_search_locations or [])[:1]
     )
     if found and all(
         os.path.realpath(path) == base
@@ -626,7 +642,9 @@ def rest_routes(root, rest_dir_path, timeout_s, app=None):
     """The `_walk_routes` record of the REST app, built in a child process so
     importing the app touches neither this process's modules nor its sys.path.
     *app* defaults to `e2e.server.app`, the object the scenario server loads,."""
-    app = load_server_config(root)["app"] if app is None else app
+    if app is None:
+        app = _served_name(root, rest_dir_path, load_server_config(root)["app"])
+        rest_dir_path = root
     env = server_env(root)
     return app_routes(root, rest_dir_path, app, timeout_s, kind=_REST_KIND, env=env)
 

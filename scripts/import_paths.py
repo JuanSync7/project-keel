@@ -15,11 +15,13 @@ __all__ = ["project_imports", "load_module"]
 
 @contextmanager
 def project_imports(root: str) -> Iterator[None]:
-    """Supply checkout dependencies and restore the caller's search path."""
+    """Supply checkout dependencies and restore the caller's search path. They go
+    first even when the path holds them: an editable install puts src/ after an
+    entry script's own folder, whose app.py would then answer for src/app."""
     before = sys.path[:]
     try:
-        paths = (root, os.path.join(root, "scripts"), os.path.join(root, "src"))
-        sys.path[:0] = [path for path in paths if path not in sys.path]
+        paths = [root, os.path.join(root, "scripts"), os.path.join(root, "src")]
+        sys.path[:] = paths + [path for path in before if path not in paths]
         yield
     finally:
         sys.path[:] = before

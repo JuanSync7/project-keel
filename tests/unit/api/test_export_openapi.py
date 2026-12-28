@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
+sys.path.append(str(_ROOT / "api" / "rest_fastapi"))  # last: it holds an app.py
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import export_openapi as eo  # noqa: E402

@@ -22,11 +22,13 @@ import sys
 import time
 from pathlib import Path
 
+import git_tree
 import pytest
 from scripts.child_env import build_child_env
 
 import live_server
 import optional_deps
+import script_copy
 
 optional_deps.importorskip("uvicorn", extra="transport")
 optional_deps.importorskip("fastapi", extra="transport")
@@ -285,6 +287,75 @@ def test_a_service_that_needs_a_secret_starts_and_answers_its_caller(tmp_path):
     assert len(seen) == 2 and all(len(token) >= 32 for token in seen), seen
     walked = live_server.rest_routes(root, rest, 30)["routes"]
     assert "/mine" in {route["path"] for route in walked}
+
+
+# In place of uvicorn: imports the app serve.py names and runs its startup.
+_STUB_UVICORN = """
+import importlib, sys
+from fastapi.testclient import TestClient
+
+def run(app, **_options):
+    module, _, name = app.partition(":")
+    with TestClient(getattr(importlib.import_module(module), name)) as client:
+        sys.stdout.write(client.get("/greeting").text)
+"""
+
+
+@pytest.fixture
+def own_routes(tmp_path):
+    """A scratch project with the README's project_api.py, which also imports the
+    composition root by its bare name."""
+    text = (_ROOT / "api/rest_fastapi/README.md").read_text(encoding="utf-8")
+    module = text.split("```python\n", 1)[1].split("```", 1)[0]
+    root, stub = tmp_path / "project", tmp_path / "stub"
+    # Shipping one would hand the file to `copier update`.
+    assert not (_ROOT / "api/rest_fastapi/project_api.py").exists()
+    script_copy.copy_transport(root, _ROOT)
+    _service(root, env={"GREETING": "hi"})
+    (root / "api/rest_fastapi/app.py").write_bytes(
+        (_ROOT / "api/rest_fastapi/app.py").read_bytes()
+    )
+    (root / "api/rest_fastapi/project_api.py").write_text(
+        module + "\n\nfrom app import __all__ as composed  # noqa: E402\n",
+        encoding="utf-8",
+    )
+    stub.mkdir()
+    (stub / "uvicorn.py").write_text(_STUB_UVICORN, encoding="utf-8")
+    return root, stub
+
+
+def test_the_projects_own_routes_and_startup_run_in_every_server(own_routes):
+    root, stub = own_routes
+    rest = live_server.rest_dir(str(root))
+    with live_server.live_server(str(root), rest) as server:
+        assert server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+        assert server.json("GET", "/health")[0] == 200
+    walked = live_server.rest_routes(str(root), rest, 30)["routes"]
+    assert "/greeting" in {route["path"] for route in walked}
+    # src/ after serve.py's own folder, where an editable install puts it.
+    path = os.pathsep.join([str(stub), str(root / "src")])
+    served = subprocess.run(
+        [sys.executable, os.path.join(rest, "serve.py"), "--port", "1"],
+        cwd=str(root),
+        env=build_child_env(extra={"PYTHONPATH": path, "GREETING": "hi"}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (served.returncode, served.stdout) == (0, '{"greeting":"hi"}'), served.stderr
+
+
+def test_no_module_puts_the_transport_folder_first_on_the_import_path():
+    """Its app.py would answer `from app import X` in every module loaded later in
+    the same process, a project's own tests of src/app included."""
+    ahead = [
+        rel
+        for rel in git_tree.candidate_files(str(_ROOT))
+        if rel.endswith(".py") and rel != "tests/integration/test_live_server.py"
+        for line in (_ROOT / rel).read_text(encoding="utf-8").splitlines()
+        if "sys.path.insert(0" in line and "rest_fastapi" in line
+    ]
+    assert ahead == []
 
 
 def test_a_route_that_answers_an_undeclared_status_is_named(tmp_path):

@@ -684,6 +684,11 @@ version rather than a bare commit:
   harness makes at random for each server. A scenario reads them from
   `rest_server.env` and sends a header with `request(..., headers=...)`. The
   committed-secret gate judges each of those names, so a value for one is red.
+- **A project's own routes and startup have a file no update touches.**
+  `api/rest_fastapi/app.py` mounts the `router` of `project_api.py` when a project
+  writes that file, and the router's `lifespan` runs at startup. The template ships
+  no `project_api.py`, so `copier update` leaves it alone while it updates `app.py`.
+  A project that added its routes to `app.py` changes nothing.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -2307,6 +2312,16 @@ version rather than a bare commit:
   tests that run the REST app from a scratch directory copy its whole folder, so
   a module beside `app.py` no longer breaks them, and
   `tests/unit/backend/test_showcase.py` passes when it runs alone.
+- **A transport can import `src/app`.** `from app import X` in a transport found
+  `api/rest_fastapi/app.py` when an editable install listed `src/` after the entry
+  script's folder, and always under the end-to-end server. `project_imports` puts
+  the checkout's folders first, and the tests serve the app under the name
+  `serve.py` uses, `api.rest_fastapi.app:app`. Shipped tests put the transport's
+  folder last on the import path, so a test of `src/app` run after them finds the
+  package. A server started as `app:app` from the transport's folder still takes
+  the name. `serve.py` no longer blames the port alone for a failed startup, `make
+  help` says which frontend proxies `/api`, and the README lists each file that
+  replacing the example touches.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

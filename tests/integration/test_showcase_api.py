@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "src"))
-sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
+sys.path.append(str(_ROOT / "api" / "rest_fastapi"))  # last: it holds an app.py
 
 _imports = runpy.run_path(str(_ROOT / "scripts" / "import_paths.py"))
 app = _imports["load_module"](

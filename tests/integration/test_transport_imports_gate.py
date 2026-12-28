@@ -13,12 +13,29 @@ import types
 from pathlib import Path
 
 import pytest
+from scripts.child_env import build_child_env
 
 import live_server
 import script_copy
+from child_read import child_timeout
 
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration
+
+
+def _run(code, *argv, cwd):
+    """Run *code* with only what a server is given: no PYTHONPATH."""
+    child_env = build_child_env(extra=live_server.server_env(_ROOT))
+    child_env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", code, *argv],
+        cwd=cwd,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        timeout=child_timeout(),
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(
@@ -36,9 +53,6 @@ pytestmark = pytest.mark.integration
 def test_import_does_not_change_search_path(entry, tmp_path):
     if not (_ROOT / entry).is_file():
         pytest.skip("entry not shipped")
-    from scripts import config_loader
-    from scripts.child_env import build_child_env
-
     code = """
 import os, runpy, sys, types
 sys.path[:] = [p for p in sys.path if not p or p.startswith(sys.base_prefix + os.sep) or p.startswith(sys.prefix + os.sep)]
@@ -49,22 +63,7 @@ before = sys.path.copy()
 runpy.run_path(sys.argv[1], run_name='keel_import_probe')
 assert sys.path == before, (before, sys.path)
 """
-    child_env = build_child_env()
-    child_env.pop("PYTHONPATH", None)
-    timeout = config_loader.resolve(
-        config_loader.read(str(_ROOT)),
-        config_loader.rows(("tests", "child_timeout_seconds")),
-        config_loader.CONFIG_FILE,
-    )[("tests", "child_timeout_seconds")]
-    result = subprocess.run(
-        [sys.executable, "-B", "-c", code, str(_ROOT / entry)],
-        cwd=tmp_path,
-        env=child_env,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    assert result.returncode == 0, result.stderr
+    _run(code, str(_ROOT / entry), cwd=tmp_path)
 
 
 def name_collisions(root):
@@ -241,17 +240,14 @@ def test_collision_gate_reports_no_declared_transports(tmp_path, capsys):
     assert "no declared transports" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("app_dir", [False, True], ids=["rest-cwd", "elsewhere"])
+@pytest.mark.parametrize("app_dir", [False, True], ids=["root-cwd", "elsewhere"])
 def test_uvicorn_imports_rest_in_a_clean_environment(tmp_path, app_dir):
-    from scripts import config_loader
-    from scripts.child_env import build_child_env
-
     code = """
 import asyncio, json, os, sys
 sys.path[:] = [p for p in sys.path if not p or p == sys.argv[1] or p.startswith(sys.base_prefix + os.sep) or p.startswith(sys.prefix + os.sep)]
 from uvicorn import Config
 before = sys.path.copy()
-config = Config('app:app', workers=2)
+config = Config('api.rest_fastapi.app:app', workers=2)
 config.load()
 assert sys.path == before
 async def request():
@@ -263,7 +259,7 @@ async def request():
     scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1',
              'method': 'GET', 'scheme': 'http', 'path': '/openapi.json',
              'raw_path': b'/openapi.json', 'query_string': b'', 'headers': []}
-    application = sys.modules['app'].app
+    application = sys.modules['api.rest_fastapi.app'].app
     async with application.router.lifespan_context(application):
         await config.loaded_app(scope, receive, send)
     assert messages[0]['status'] == 200
@@ -271,25 +267,9 @@ async def request():
     assert '/health' in document['paths']
 asyncio.run(request())
 """
-    rest = _ROOT / "api/rest_fastapi"
-    # Match uvicorn's CLI app-dir insertion; never supply the checkout root.
+    # Match uvicorn's CLI app-dir insertion; never supply src/ or scripts/.
     code = "import sys\nsys.path.insert(0, sys.argv[1])\n" + code
-    child_env = build_child_env(extra=live_server.server_env(_ROOT))
-    child_env.pop("PYTHONPATH", None)
-    timeout = config_loader.resolve(
-        config_loader.read(str(_ROOT)),
-        config_loader.rows(("tests", "child_timeout_seconds")),
-        config_loader.CONFIG_FILE,
-    )[("tests", "child_timeout_seconds")]
-    result = subprocess.run(
-        [sys.executable, "-B", "-c", code, str(rest) if app_dir else ""],
-        cwd=tmp_path if app_dir else rest,
-        env=child_env,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    assert result.returncode == 0, result.stderr
+    _run(code, str(_ROOT) if app_dir else "", cwd=tmp_path if app_dir else _ROOT)
 
 
 @pytest.mark.parametrize("reason", ["", "  ", 3])
@@ -313,17 +293,18 @@ def test_scoped_path_rule_restores_on_failure(tmp_path):
 def test_path_loaded_rest_ignores_cached_bare_app(monkeypatch, cached):
     if not (_ROOT / "api/rest_fastapi/app.py").is_file():
         pytest.skip("REST not shipped")
-    sentinel = types.ModuleType("app")
-    if cached:
-        monkeypatch.setitem(sys.modules, "app", sentinel)
-    else:
-        monkeypatch.delitem(sys.modules, "app", raising=False)
     rule = runpy.run_path(str(_ROOT / "scripts/import_paths.py"))
+    monkeypatch.delitem(sys.modules, "app", raising=False)
+    # A project's own routes may import src/app, so what is cached is that package.
+    package = _ROOT / "src/app/__init__.py"
+    cached = cached and package.is_file()
+    sentinel = rule["load_module"](str(package), "app") if cached else None
     module = rule["load_module"](
         str(_ROOT / "api/rest_fastapi/app.py"), "_keel_order_test_app"
     )
     assert "/health" in module.app.openapi()["paths"]
-    assert sys.modules.get("app") is (sentinel if cached else None)
+    found = sys.modules.get("app")
+    assert found is sentinel or not cached and Path(found.__file__) == package
 
 
 @pytest.mark.parametrize(
@@ -331,9 +312,6 @@ def test_path_loaded_rest_ignores_cached_bare_app(monkeypatch, cached):
     ["api/rest_fastapi/aad/README.md", "docs/guides/agent-surface.md"],
 )
 def test_documented_agent_wiring_in_a_path_loaded_scratch_app(tmp_path, document):
-    from scripts import config_loader
-    from scripts.child_env import build_child_env
-
     if not (_ROOT / "api/rest_fastapi/aad").is_dir():
         pytest.skip("REST adapter not shipped")
     text = (_ROOT / document).read_text(encoding="utf-8")
@@ -364,29 +342,8 @@ module = rule['load_module'](sys.argv[2], '_keel_documented_wiring')
 assert '/ask' in module.app.openapi()['paths']
 assert sys.path == before
 """
-    child_env = build_child_env()
-    child_env.pop("PYTHONPATH", None)
-    timeout = config_loader.resolve(
-        config_loader.read(str(_ROOT)),
-        config_loader.rows(("tests", "child_timeout_seconds")),
-        config_loader.CONFIG_FILE,
-    )[("tests", "child_timeout_seconds")]
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            "-c",
-            code,
-            str(root / "scripts/import_paths.py"),
-            str(rest / "app.py"),
-        ],
-        cwd=tmp_path,
-        env=child_env,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    assert result.returncode == 0, result.stderr
+    paths = (root / "scripts/import_paths.py", rest / "app.py")
+    _run(code, *map(str, paths), cwd=tmp_path)
 
 
 @pytest.mark.parametrize("cached", [False, True])

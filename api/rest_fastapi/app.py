@@ -123,6 +123,15 @@ if (Path(__file__).resolve().parent / "showcase_api.py").is_file():
         )
         app.include_router(showcase.build_showcase_router(str(_ROOT)))
 
+# The project's own routes and startup. The template updates this file and ships no
+# project_api.py, so a route written there never meets an update (README.md).
+if (Path(__file__).resolve().parent / "project_api.py").is_file():
+    with _imports["project_imports"](str(_ROOT)):
+        own = load_module(
+            str(Path(__file__).with_name("project_api.py")), "_keel_rest_project"
+        )
+        app.include_router(own.router)
+
 
 @app.get("/health")
 def health() -> dict[str, str]:
