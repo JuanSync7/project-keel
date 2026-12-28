@@ -73,7 +73,10 @@ jobs:
       # unexecuted while the run stays green. A bare local clone leaves this unset and
       # still skips gracefully. The vocabulary (and what installs each) is
       # tests/optional_deps.py SURFACES; an unknown name here is an error, not a no-op.
+      # Keel's own repository runs this step in several jobs, in suite-shards.yml,
+      # which no generated project gets; where that file is absent it runs here.
       - run: make test
+        if: hashFiles('.github/workflows/suite-shards.yml') == ''
         env:
           KEEL_REQUIRED_EXTRAS: "template,dev,transport,secrets"
       # Judges every requirement in the specs against the tests that name it and

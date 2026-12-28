@@ -804,6 +804,16 @@ _INVENTORY = {
         "not-source",
         "lists the workflow files of one folder, never a source tree",
     ),
+    "tests/suite_shards.py": (
+        (("main", "Path(args[1]).glob('*.json')"),),
+        "not-source",
+        "lists the records of the suite's shares, never a source tree",
+    ),
+    "tests/integration/test_suite_shards.py": (
+        (("_records", "folder.iterdir()"),),
+        "not-source",
+        "lists the records a run in a scratch directory wrote",
+    ),
     "tests/doc_stamps.py": (
         (("newest_stamp", "check_structure.walk(str(root))"),),
         "reader",
