@@ -6,6 +6,7 @@ summary: The scaffold mirrors source modules, writes a failing test, and refuses
 import runpy
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,20 @@ def test_scaffold_mirrors_a_source_module_and_fails_until_implemented(tmp_path, 
         namespace["test_behavior"]()
     assert "title:" in target.read_text(encoding="utf-8")
     assert "summary:" in target.read_text(encoding="utf-8")
+
+
+def test_scaffold_runs_on_the_floor_where_tomllib_is_not_standard(
+    tmp_path, monkeypatch
+):
+    """Python 3.10 has no tomllib; the `dev` extra brings tomli there."""
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    source = _source(tmp_path)
+    tomli = types.SimpleNamespace(loads=lambda text: {})
+    monkeypatch.setitem(sys.modules, "tomli", tomli)
+    monkeypatch.setitem(sys.modules, "tomllib", None)
+    scaffold = runpy.run_path(str(_ROOT / "scripts" / "new_test.py"))
+    answer = scaffold["main"]([str(source.relative_to(tmp_path))], root=tmp_path)
+    assert answer == ExitCode.OK
 
 
 def test_second_scaffold_refuses_and_leaves_the_tree_unchanged(tmp_path, capsys):

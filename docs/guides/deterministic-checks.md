@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -41,7 +41,7 @@ Wire them once and forget:
 ```bash
 make setup         # the venv, both commit hooks and the pinned secret scanner; a second run changes nothing
 make doctor        # what this machine is missing, one line per item with its fix
-# CI already runs `make check-all` and `make secret-scan` (.github/workflows/ci.yml)
+# CI already runs `make check-all` and `make secret-scan` (the ci_pipeline adapter)
 ```
 
 ## Two interpreters, on purpose
@@ -326,9 +326,12 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   A tracked Python file may carry a file-level `# ruff: noqa: CODE[, CODE...]`
   only when every named code is declared for that path in
   `rulesets.ruff.per_file_ignores`. Bare suppressions and comments outside this
-  comma-separated code grammar are refused. The reader uses
-  `tokenize` comment tokens and `^\s*#\s*ruff:\s*noqa` on comment-only lines;
-  strings and comments after code do not count.
+  comma-separated code grammar are refused, and a `# flake8:` comment is judged
+  the same. A `# ruff: disable[CODE]` at column 0 with no later `# ruff: enable`
+  of the same codes at column 0 runs to the end of the file, so its codes need the
+  same declaration, as do those of `# ruff: file-ignore[CODE]`. The reader uses
+  `tokenize` comment tokens on comment-only lines; strings and comments after code
+  do not count.
   Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
   the components `--strict` expands to, `warn_unreachable` — or of
   `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module,
@@ -2007,7 +2010,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 | `openapi` | `python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent, and how to build `.venv` where there is none) |
 | `aad-schema` | `python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent, and how to build `.venv` where there is none) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (absent config opts out with exit 0 and one stderr line naming the unrun check, why and how to enable it; unreadable or dangling config refuses with exit 2; missing opted-in cdmon refuses with exit 11; tool failure reports failure and keeps its status; `verbose: true` exposes passing opt-out output) |
-| `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
+| `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions are counted, and `make advise` lists them; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
 | `secret-scan` | `python3 scripts/scan_secrets.py --staged-or-history`, running the recorded scanner over the index the commit would carry, or over every commit when `pre-commit run --all-files` stages nothing; pre-commit skips it when a commit adds or changes no file (section 15), and it is exit 11 until `make secrets-install` has run |
 | `not-checked` | nothing: its line in every commit's output says that types and tests are not checked there, and names `make verify` |
@@ -2148,7 +2151,9 @@ with config/project.json `evidence.dir` = `.evidence`.
 **What runs at the same time.** `preflight` runs alone. Once it has passed, `test`
 starts and runs beside the other goals, which still run one after another. Their
 output comes first, as they produce it; the output of `test` follows, whole. It
-goes through a file, so pytest does not colour it. No goal reads the terminal.
+goes through a file, so pytest does not colour it. A goal cannot open `/dev/tty`:
+a prompt in one fails and does not wait. When the gate has a terminal, `PAGER` and
+`GIT_PAGER` are `cat` for its goals.
 
 - **A failing goal stops the run.** `test` and every process in its group are
   ended, SIGTERM first and SIGKILL five seconds later, and the record says
@@ -2156,8 +2161,9 @@ goes through a file, so pytest does not colour it. No goal reads the terminal.
 - **The record does not depend on timing.** It is the record the same goals give
   one after another, and so is the exit code: the first failing goal's, in the
   order above.
-- **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM and SIGHUP end the
-  goals and then the writer itself, and the record stays red.
+- **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM, SIGHUP and
+  SIGQUIT (Ctrl-\) end the goals and then the writer itself, and the record stays red.
+  Ctrl-Z pauses the goals with the writer, and `fg` continues both.
 
 The Makefile's `GATE_ALONGSIDE` names the goals that may do this.
 `make verify GATE_ALONGSIDE=` runs every goal in turn. A name that is not one of
@@ -2281,7 +2287,7 @@ project-jarvis, which ingests the record
 (`docs/adr/keel/K-0017-gate-evidence-record.md`). It is unsigned and sits in a writable directory, so it is evidence, not
 attestation (`docs/guides/limits-and-troubleshooting.md`). CI runs `secrets-install`,
 `secret-scan`, `check-all`, `lint`, `typecheck`, `test`, `trace`, `eval`,
-`test-fe` and `test-sh` as separate steps (`.github/workflows/ci.yml`), so CI writes no
+`test-fe` and `test-sh` as separate steps (config/project.json `ci_pipeline.steps`), so CI writes no
 record.
 
 **How a consumer reads it.**

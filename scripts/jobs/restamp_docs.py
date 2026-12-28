@@ -198,8 +198,17 @@ def _split(out):
 
 
 def _inside_work_tree(root):
+    """True when git answers for *root*. A repository above that ignores the whole
+    of *root* and tracks nothing in it does not: it would list no document, so a
+    project generated there kept the template's dates."""
     out = _git(root, "rev-parse", "--is-inside-work-tree")
-    return out is not None and out.strip() == "true"
+    if out is None or out.strip() != "true":
+        return False
+    try:
+        ignored = git_tree.is_ignored(root, ".")
+    except git_tree.GitFailedError as exc:
+        raise _unreadable_git(exc) from exc
+    return not ignored or bool(_git(root, "ls-files", "-z"))
 
 
 # Why a document is left out of the run; the remedy is the job's own target.
@@ -278,8 +287,8 @@ def worklist(root, today, skipped=None):
     stamp, sorted by path. A document that is conflicted, or whose twin is, is
     left out and, when *skipped* is a list, named in it as (path, reason).
 
-    With no git work tree it is every Markdown file outside WALK_SKIP_DIRS. In a
-    work tree it is what git would commit: the untracked files (not ignored),
+    With no git work tree, or one that ignores *root* whole, it is every Markdown
+    file outside WALK_SKIP_DIRS. In a work tree it is what git would commit: the untracked files (not ignored),
     the files changed against HEAD (or, before the first commit, every tracked
     one), and the ones the judge already finds committed stale — that last set
     is what makes the judge's remedy ("run `make restamp-docs`") true. The
@@ -290,12 +299,13 @@ def worklist(root, today, skipped=None):
     except config_loader.ConfigError as exc:
         raise RestampError("the manifest cannot be used: %s" % exc) from exc
     if not _inside_work_tree(root):
-        rows = [
-            (rel, today)
-            for rel in sorted(
-                set(corpus_level.walk_markdown(root, (".md",), leave_out))
-            )
-        ]
+        try:
+            found = set(corpus_level.walk_markdown(root, (".md",), leave_out))
+        except corpus_level.ChainWalkRefused as exc:
+            raise RestampError(
+                "the directory %s cannot be listed; nothing was written" % exc.directory
+            ) from exc
+        rows = [(rel, today) for rel in sorted(found)]
         return _drop_conflicted(root, rows, skipped)
     paths = set(
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))

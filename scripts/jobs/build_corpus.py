@@ -86,7 +86,12 @@ _SECTION_OWNER_RE = re.compile(r"<!--\s*owner:\s*([A-Za-z0-9._@-]+)\s*-->")
 _SYMBOL_OWNER_RE = re.compile(r"(?m)^\s*owner:\s*([A-Za-z0-9._@-]+)\s*$")
 _HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
 _ACRONYM_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,})\b")  # AXI, DMA, RAG, ...
-_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,}")
+# What scripts/query_corpus.py `_WORD_RE` takes for part of a word, and the words it
+# reads, here of three characters or more.
+_PART = (
+    r"\w\u0300-\u036f\u0591-\u05bd\u05bf-\u05c2\u064b-\u065f\u0900-\u0963\u0966-\u109f"
+)
+_WORD_RE = re.compile(r"[^\W\d_][%s]{2,}" % _PART)
 _STOP = {
     "the",
     "and",
@@ -140,7 +145,8 @@ def _path_id(rel: str) -> str:
     parts = [p for p in rel.replace("\\", "/").split("/") if p]
     return (
         "/".join(
-            re.sub(r"[^a-z0-9_]+", "-", p.lower()).strip("-") or "node" for p in parts
+            re.sub(r"[^%s]+" % _PART, "-", p.lower()).strip("-") or "node"
+            for p in parts
         )
         or "node"
     )

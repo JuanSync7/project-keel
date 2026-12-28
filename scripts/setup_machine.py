@@ -98,9 +98,10 @@ def _install_packages(root, python, extras, index):
     return None if _run(root, argv) == 0 else argv
 
 
-def _make(target, python):
+def _make(target):
     # PY, because this run began under the interpreter that created the venv.
-    return ["make", "--no-print-directory", target, "PY=" + python]
+    # Relative, because the Makefile splits an absolute path that has a space.
+    return ["make", "--no-print-directory", target, "PY=" + doctor.venv_python("")]
 
 
 def _hook_step(root, python):
@@ -139,16 +140,16 @@ def _finish_steps(root, python, apps):
     if doctor.scanner(root).state == doctor.OK:
         _say("secret scanner: already recorded")
     else:
-        step(_make("secrets-install", python))
+        step(_make("secrets-install"))
     if apps:
         if _missing(root, apps, doctor.npm_packages, "npm packages"):
             # Setup never rewrites a committed lockfile.
-            step(_make("fe-install", python) + ["FE_INSTALL_FLAGS=--no-save"])
+            step(_make("fe-install") + ["FE_INSTALL_FLAGS=--no-save"])
         if any(doctor.npm_packages(root, app).state != doctor.OK for app in apps):
             # The browser runner is one of the packages that did not install.
             _say("journey browser: skipped, the npm packages are missing")
         elif _missing(root, apps, doctor.browser, "journey browser"):
-            step(_make("fe-browsers", python))
+            step(_make("fe-browsers"))
     return failed
 
 

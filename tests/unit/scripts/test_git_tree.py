@@ -856,6 +856,24 @@ _ASKS = {
 }
 
 
+@pytest.mark.parametrize("ask", sorted(_ASKS))
+def test_no_question_runs_the_file_watcher_the_repository_names(repo, tmp_path, ask):
+    """`core.fsmonitor` in a repository's own config is a program git starts when
+    it reads the index, so asking about a project would run that project's code."""
+    seen = tmp_path / "ran"
+    hook = tmp_path / "watch.sh"
+    hook.write_text("#!/bin/sh\ntouch '%s'\nexit 1\n" % seen)
+    hook.chmod(0o755)
+    subprocess.run(
+        ["git", "config", "core.fsmonitor", str(hook)], cwd=str(repo), check=True
+    )
+    subprocess.run(["git", "status"], cwd=str(repo), check=True, capture_output=True)
+    assert seen.exists(), "this git starts no watcher, so the test proves nothing"
+    seen.unlink()
+    _ASKS[ask](str(repo))
+    assert not seen.exists()
+
+
 def test_a_git_that_is_not_installed_is_NoGitError(repo, tmp_path, monkeypatch):
     """git_tree hands git the allowlisted environment, PATH included, so a PATH
     that holds no git is the spawn failing: the first of the two "no git"

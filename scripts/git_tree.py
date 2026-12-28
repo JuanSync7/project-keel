@@ -341,6 +341,11 @@ def _bare_or_none(root, env):
     return NO_REPOSITORY
 
 
+# No personal excludes file, and no program the repository's own config names to
+# watch its files: every git command that reads the index starts that one.
+_QUIET = ("-c", "core.excludesFile=" + os.devnull, "-c", "core.fsmonitor=false")
+
+
 def _run(
     root,
     argv,
@@ -362,9 +367,7 @@ def _run(
         env = child_env.build_child_env()
     try:
         return subprocess.run(  # noqa: S603 — argv list, never a shell string
-            command
-            if command is not None
-            else ["git", "-c", "core.excludesFile=" + os.devnull] + list(argv),
+            command if command is not None else ["git", *_QUIET] + list(argv),
             cwd=root,
             input=stdin,
             universal_newlines=False,
@@ -882,6 +885,12 @@ def log_commits(root, options):
         for line in raw.decode("ascii", "replace").split("\n")
         if len(line) in _OBJECT_NAME_LENGTHS and set(line) <= _HEX
     ]
+
+
+def is_shallow(root):
+    """True when the repository holds only the newest part of its history, as a
+    `git clone --depth` leaves it. Raises as log_commits does."""
+    return _git(root, "rev-parse", "--is-shallow-repository").strip() == b"true"
 
 
 def through_symlink(root, paths):

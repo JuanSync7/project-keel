@@ -15,6 +15,7 @@ checked for the shape of a credential before it is cut short; any match hides al
 
 import json
 import os
+import shlex
 import stat
 import sys
 import time
@@ -33,12 +34,17 @@ pytestmark = pytest.mark.unit
 
 
 def _cli(tmp_path, body):
-    """A stand-in for the CLI: an executable Python script running *body*, with
-    its argv in `args`."""
-    path = tmp_path / "claude-stand-in"
+    """A stand-in for the CLI: an executable script running the Python *body*, with
+    its argv in `args`. The shell starts it, because a `#!` line cannot name an
+    interpreter whose path has a space."""
+    path, code = tmp_path / "claude-stand-in", tmp_path / "stand_in.py"
+    code.write_text(
+        "import json, os, sys, time\nargs = sys.argv[1:]\n%s\n" % body,
+        encoding="utf-8",
+    )
     path.write_text(
-        "#!%s\nimport json, os, sys, time\nargs = sys.argv[1:]\n%s\n"
-        % (sys.executable, body),
+        '#!/bin/sh\nexec %s %s "$@"\n'
+        % (shlex.quote(sys.executable), shlex.quote(str(code))),
         encoding="utf-8",
     )
     path.chmod(path.stat().st_mode | stat.S_IXUSR)

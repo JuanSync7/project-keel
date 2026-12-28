@@ -187,6 +187,28 @@ def test_a_corpus_built_before_the_body_field_is_searched_by_its_excerpt(tmp_pat
     assert _ids(tmp_path, corpus, "zebra") == ["old"]
 
 
+@pytest.mark.parametrize(
+    "text, question",
+    [
+        ("Документация проекта", "проекта"),
+        ("हिन्दी में दस्तावेज़", "दस्तावेज़"),
+        ("Un résumé naïve", "naïve"),
+    ],
+)
+def test_a_word_in_any_script_is_found(tmp_path, text, question):
+    corpus = {"nodes": [_node("other", summary="The sum."), _node("it", summary=text)]}
+    assert _ids(tmp_path, corpus, question) == ["it"]
+    # `résumé` holds no word `sum`.
+    assert _ids(tmp_path, corpus, "résumé sum")[0] == "other"
+
+
+def test_a_word_is_read_as_the_showcase_search_reads_it():
+    """tests/unit/backend/test_showcase.py reads the same text."""
+    shown = "résumé Документация दस्तावेज़ snake_case a1b 2nd"
+    words = ["résumé", "документация", "दस्तावेज़", "snake_case", "a1b", "nd"]
+    assert [w.lower() for w in qc._WORD_RE.findall(shown)] == words
+
+
 def test_words_that_only_ask_do_not_rank_a_node(tmp_path):
     prose = _node("prose", summary="What it is, how it does this and where to.")
     corpus = {"nodes": [prose, _node("zebra", summary="The zebra.")]}

@@ -186,7 +186,7 @@ def test_each_proof_stays_beside_a_gate_that_ships(tmp_path):
     _entries_, files, gone = _gone(tmp_path)
     tail = "_proof.py"
     proofs = [f for f in files if f.endswith(tail) and job._left_out(f, [_PROOFS])]
-    assert len(proofs) >= 15, proofs
+    assert len(proofs) >= 17, proofs
     for proof in proofs:
         gate = proof[: -len(tail)] + ".py"
         assert proof in gone, proof

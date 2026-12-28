@@ -334,6 +334,36 @@ def test_an_edited_retired_adapter_is_kept_and_named_with_what_to_do(
         ), r.stderr
 
 
+@pytest.mark.parametrize("staged", [("rm", "-q"), ("add", "-A", "--")])
+def test_a_kept_file_the_person_then_removed_stays_removed(setup, staged):
+    """`git rm` is what the job's own line advises; the next run must not put the
+    file back while the update is still uncommitted."""
+    template, project, env = setup
+    argv = ("--template", str(template), "--from", "v1")
+    assert _guard(project, env, *argv).returncode == 0
+    gone = project / "docs/adr/0002-edited.md"
+    if staged[0] == "add":
+        gone.unlink()
+    _git(project, env, *staged, "docs/adr/0002-edited.md")
+    (project / "docs/ours.md").unlink()
+    r = _guard(project, env, *argv)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not gone.exists() and "0002-edited" not in r.stderr
+    # A deletion git has not been told of is still the update's.
+    assert (project / "docs/ours.md").exists()
+
+
+def test_a_kept_adapter_the_person_then_removed_stays_removed(tmp_path):
+    template, project, env = _retire_setup(tmp_path, _CI + _EDIT, _LAB)
+    (project / "ci.yml").unlink()
+    assert _retire(project, env, template, "hub:ci.yml").returncode == 0
+    _git(project, env, "rm", "-q", "ci.yml")
+    r = _retire(project, env, template, "hub:ci.yml")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (project / "ci.yml").exists()
+    assert exit_line.read(r.stderr).before == ""
+
+
 def test_an_edited_adapter_copier_deleted_is_put_back_and_no_longer_chosen(
     tmp_path,
 ):

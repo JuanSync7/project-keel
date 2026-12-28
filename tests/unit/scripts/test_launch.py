@@ -418,6 +418,13 @@ _SECRET_FORMS = [
     ),
     (["tool", "Bearer " + _VALUE], "tool Bearer <hidden>"),
     (["tool", "Bearer", _VALUE], "tool Bearer <hidden>"),
+    (["tool", "password:" + _VALUE], "tool password:<hidden>"),
+    (["tool", "db.passwd:" + _VALUE, "x"], "tool db.passwd:<hidden> x"),
+    (["curl", "-u", "me:" + _VALUE, "h"], "curl -u me:<hidden> h"),
+    (["curl", "--user", "me@h.org:" + _VALUE], "curl --user me@h.org:<hidden>"),
+    (["curl", "--proxy-user", "me:" + _VALUE], "curl --proxy-user me:<hidden>"),
+    (["sh", "-c", "curl -u 'me:%s' h" % _VALUE], "sh -c curl -u 'me:<hidden>"),
+    (["sh", "-c", "curl --user=me:%s h" % _VALUE], "sh -c curl --user=me:<hidden>"),
 ]
 
 
@@ -444,6 +451,15 @@ def test_script_key_hides_a_value_named_as_a_secret(argv, expected):
         ["tool", "--max-tokens", "10000", "x"],
         ["make", "basic", "tests"],
         ["python3", "-c", "import sys; sys.exit(3)"],
+        ["tool", "localhost:8080", "pkg.app:main"],
+        ["tool", "src/password.py:12", "src/password:12"],
+        ["pytest", "test_password::test_it"],
+        ["python3", "-c", "def f(password:str): pass"],
+        ["docker", "run", "-u", "1000:1000", "img:tag"],
+        ["tool", "-u", "localhost:8080"],
+        ["tool", "-u", "https://h/x"],
+        ["pytest", "-u", "a::b"],
+        ["git", "push", "-u", "origin", "a:b"],
     ],
 )
 def test_script_key_keeps_a_word_that_names_no_secret_value(argv):

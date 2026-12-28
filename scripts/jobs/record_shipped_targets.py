@@ -95,7 +95,8 @@ _PROSE = frozenset(" \n\t`:*()")
 
 
 def _digest(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    # The colon keeps a secret scanner from reading `"secret-scan": "<hex>"` as a key.
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def _read(root, rel):

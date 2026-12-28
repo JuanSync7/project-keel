@@ -1291,6 +1291,12 @@ version rather than a bare commit:
   same goals run in turn. `make verify GATE_ALONGSIDE=` runs them that way.
   Ctrl-C, SIGTERM and SIGHUP now end every process of a running goal, and a goal
   of `make verify` no longer reads the terminal. (issue #74)
+- **Two more gates arrive without the cases that prove them.**
+  `test_config_reads_gate.py` and `test_test_package_imports.py` still judge a
+  project's files. Their planted faults moved to `test_<name>_proof.py`, which stays
+  in the template, so a minimal project loses about 1,020 lines and no gate.
+  **On update**, a project that changed none of the moved cases merges cleanly; the
+  upgrade guide says what an edited one does (issue #74, ADR-K-0033).
 - **Keel's own CI runs its test suite on five machines at once.**
   `.github/workflows/suite-shards.yml` deals the suite out with
   `tests/suite_shards.py`, and its last job, `suite`, fails unless the shares
@@ -2172,6 +2178,51 @@ version rather than a bare commit:
   commit-subject rule; they are `chore:` commits now.
 - `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 - A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.
+- A goal of `make verify` that uses the terminal no longer hangs the gate. Goals
+  ran in a background process group of the terminal's session, so the kernel
+  stopped one that read the terminal or changed its settings, `git log` with its
+  pager included. With a terminal, a goal now gets a session of its own and no
+  terminal to open, and `PAGER` and `GIT_PAGER` are `cat`.
+- check_M also refuses a `# ruff: disable[CODE]` comment that nothing closes, and a `# ruff: file-ignore[CODE]` comment, when a code is not declared for that path in `config/practices.json` `rulesets.ruff.per_file_ignores`. Such a comment hides a rule for the rest of the file, as `# ruff: noqa` does. A project that has one sees a new error naming the file and line: declare the code, or close the range with `# ruff: enable[CODE]`.
+- The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
+- The first `make verify` of a generated project no longer fails its secret scan on `config/shipped-targets.json`. The scanner took the digest of the `secret-scan` target for a key; digests are now written `sha256:<hex>`. A project that already committed the old record keeps the finding in its history: excuse it under `secrets.scanner.exclusions`.
+- `scripts/template_snapshot.py` hides only the lines of a failed git command's output that hold an `@`, where one such line hid all of them.
+- SIGQUIT (Ctrl-\) ends every goal of `make verify`, as Ctrl-C, SIGTERM and
+  SIGHUP do. It ended the evidence writer alone and left the goals running.
+- The two jobs that write document stamps, `stamp_docs.py` and `restamp_docs.py`, now stop with exit 2 and name the folder when one cannot be listed, instead of skipping its documents. Outside a git work tree only for `restamp_docs.py`, which otherwise asks git.
+- `make setup` finishes in a project whose path contains a space. It passed make the absolute path of `.venv/bin/python`, which the recipes split, so the secret scanner and the npm packages were never installed.
+- A project generated in a folder that a repository above it ignores is stamped with the generation day. `scripts/jobs/restamp_docs.py` asked that repository for its worklist, got an empty one and left the template's dates, so the project's first commit was stale.
+- Ctrl-Z pauses the goals of `make verify` together with it, and `fg` continues
+  both. The goals ran on while the gate was paused.
+- A project generated with `backend_python` at `>=3.11` or higher passes its first `make lint`. ruff sorts `tomllib` elsewhere from 3.11, and `scripts/new_test.py` imported it at the top, which also stopped `make new-test` on 3.10.
+- Ctrl-C ends `make canary` at once: queued projects are not started, and the
+  running ones are ended with everything they started. It ran every queued
+  project first. A step past its timeout now ends its gate's goals too, each of
+  which has a process group of its own (keel checkout only).
+- `make secret-scan` refuses a shallow clone with exit 13 and names
+  `git fetch --unshallow`. It called the history clean having seen only the
+  fetched commits. The CI files keel ships already fetch the full history.
+- A commit no longer prints hundreds of `MENTION` lines. The doc-review hook and `make check-docs` count the backticked names that resolve to nothing, and `make advise` lists them.
+- The commit-subject refusal lists the types to choose from, and the endpoint gate prints the `@pytest.mark.endpoint(...)` line a scenario needs. Both named only the rule, so the reader had to search for the words.
+- A file `copier update` kept because you had edited it stays removed once you
+  `git rm` it, as the update's own line advises. The next update step put it
+  back while the update was uncommitted.
+- A file `copier update` puts back keeps the group write permission the umask
+  gives every other file, so a checkout a group shares stays writable.
+- A project whose path contains a space passes its own test suite. 43 tests failed there: they handed make, or a `#!` line, the unquoted path of `.venv/bin/python`.
+- `copier update` resolves a conflict that is only a document's date in a
+  repository with sha256 object names too. The job exited 2 there.
+- The README no longer says `models/` can be deleted. Following its steps left `make typecheck` and the unit tests failing, because agents, evals, `mcp/` and `scripts/` import that package.
+- The `pip install` command that `make check-venv` prints runs as pasted when the path of the project contains a space.
+- The `openai-compatible` model backend accepts a complete reply whose
+  `finish_reason` is `eos`, a value some servers send where others send `stop`.
+- Search over the project's index reads words in any script: Cyrillic and Hindi
+  text was never found, and `résumé` matched a search for `sum`. Text written
+  without spaces, such as Japanese, is found by its whole run only.
+- Two files in one folder with names outside ASCII no longer stop the corpus
+  build with one id for both. The id of such a file now holds its letters; ids
+  of ASCII paths are unchanged.
+- A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -2481,6 +2532,7 @@ version rather than a bare commit:
   version wrote with one is dropped at the next launch. A configured launch key
   that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
   in its place.
+- The launcher's printed and recorded key now also hides a password joined to its name by a colon, and the password in a user option's `name:password` value.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

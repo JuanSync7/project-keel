@@ -1,0 +1,3 @@
+- Two files in one folder with names outside ASCII no longer stop the corpus
+  build with one id for both. The id of such a file now holds its letters; ids
+  of ASCII paths are unchanged.

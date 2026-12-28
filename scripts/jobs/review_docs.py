@@ -731,7 +731,8 @@ def _main(argv=None):
     ap.add_argument(
         "--strict",
         action="store_true",
-        help="exit 1 when there is any finding (gate mode)",
+        help="exit 1 when there is any finding, and count the unresolved mentions "
+        "without listing them (gate mode)",
     )
     ap.add_argument(
         "--today",
@@ -818,7 +819,7 @@ def _main(argv=None):
     else:
         for f in findings:
             print("STALE %s: %s" % (printable(f["path"]), f["reason"]))
-        for p, n, m in mentions:
+        for p, n, m in () if args.strict else mentions:
             print(
                 "MENTION %s:%d: `%s` resolves to nothing (advisory)"
                 % (printable(p), n, m)
@@ -830,11 +831,12 @@ def _main(argv=None):
                 % (printable(p), n, ph)
             )
         print(
-            "review_docs: %d governed document(s), %d stale; %d unresolved mention(s) (advisory); %s"
+            "review_docs: %d governed document(s), %d stale; %d unresolved mention(s) (advisory%s); %s"
             % (
                 len(records),
                 len(findings),
                 len(mentions),
+                "; `make advise` lists them" if args.strict and mentions else "",
                 "change openers unchecked: no config/project.json"
                 if openers is None
                 else "%d change opener(s) (advisory)" % len(openers),

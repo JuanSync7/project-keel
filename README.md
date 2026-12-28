@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -177,19 +177,15 @@ Decline `containers` there to remove template-owned container files and their
 documentation rows; project files and their directory labels stay. When the
 directory stays, restore its line in the layout tree above and its rows in
 `docs/README.md`: the update removes both.
-Rename `src/backend/example_feature/` to your first real package.
+Rename `src/backend/example_feature/` to your first real package, with its test
+and the import in `src/backend/__init__.py`.
 
-`models/` is the exception: `config/project.json` **declares** the adapters that live
-there, so deleting the directory alone leaves the manifest claiming adapters that no
-longer exist and `make check` correctly reports one error per adapter. To drop it, clear
-`models.available`, `models.credential_env` and `models.allowed_hosts` to `{}`
-and set `models.default` to `null` in the same commit (a credential declaration or
-a host list for an adapter that is not available is itself an error).
-Removing a directory whose README `config/project.json` `rosters.readmes` lists
-also means dropping that entry, `models/README.md` here, because check_S errors
-on a listed README that is gone. Then run `make check` once more: it lists every doc that still links into `models/`, by file
-and line, so you can unlink or reword each one. That second step is the same for any
-directory you remove — the gate holds every link to a target that exists. Project
+Keep `models/` even if you call no model: `agents/`, `evals/`, `mcp/` and
+`scripts/` import it, so without it `make typecheck` and the tests fail.
+Before you remove another directory, search the code for imports of it. Then drop
+its README from `config/project.json` `rosters.readmes` if it is listed there,
+and run `make verify`: `make check` names each document that still links into the
+directory, by file and line. Project
 generation is `copier`-based (see [ADR-K-0004](docs/adr/keel/K-0004-project-templating-copier.md)).
 
 ## Updating

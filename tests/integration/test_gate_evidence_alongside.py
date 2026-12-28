@@ -9,12 +9,16 @@ The goals wait for each other's files, never for a length of time, so a test tha
 two goals at once can only pass when they do run at once.
 """
 
+import fcntl
 import json
 import os
+import pty
 import shutil
 import signal
 import subprocess
 import sys
+import termios
+import threading
 import time
 from pathlib import Path
 
@@ -234,6 +238,7 @@ def test_the_record_and_the_exit_are_those_of_the_goals_run_in_turn(
         (signal.SIGINT, 130),
         (signal.SIGTERM, -signal.SIGTERM),
         (signal.SIGHUP, -signal.SIGHUP),
+        (signal.SIGQUIT, -signal.SIGQUIT),
     ],
 )
 @pytest.mark.parametrize("alongside", ["side", ""])
@@ -272,6 +277,109 @@ def test_a_stop_signal_ends_every_goal_and_leaves_a_red_record(
     record = json.loads(gate_record._record_path(repo).read_text("utf-8"))
     assert record["reasons"] == ["incomplete"], record
     assert {t["result"] for t in record["targets"]} == {"not-run"}
+
+
+def _on_a_terminal(made, alongside):
+    """The writer in the foreground of a terminal of its own, and that terminal."""
+    repo, env = made
+    master, slave = pty.openpty()
+    try:
+        proc = subprocess.Popen(
+            _argv(alongside, ("first", "fast", "side")),
+            cwd=str(repo),
+            env=dict(env, TERM="xterm"),
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            start_new_session=True,
+            preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
+        )
+    finally:
+        os.close(slave)
+    return proc, master
+
+
+def _read_out(proc, master):
+    """What was written to the terminal until its last writer closed it. The writer
+    is killed after _HANG_S, which ends the read as well."""
+    text = b""
+    watchdog = threading.Timer(_HANG_S, proc.kill)
+    watchdog.start()
+    try:
+        while True:
+            try:
+                data = os.read(master, 65536)
+            except OSError:  # noqa: DROP001 -- Linux: every writer has closed it
+                break
+            if not data:
+                break
+            text += data
+    finally:
+        watchdog.cancel()
+        os.close(master)
+        proc.wait()
+    return text.decode("utf-8", "replace")
+
+
+@pytest.mark.parametrize("alongside", ["side", ""])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "read key </dev/tty",
+        "stty -echo </dev/tty",
+        "bash -ic true",
+        "git --paginate log --format=the-log",
+    ],
+    ids=["reads", "sets", "interactive-shell", "pager"],
+)
+def test_a_goal_that_uses_the_terminal_does_not_stop_the_gate(made, use, alongside):
+    """The kernel stops a background group that touches its session's terminal,
+    and nothing would continue it."""
+    notes = _script(made[0], side=use + "\necho goal-over; touch side.over\n")
+    text = _read_out(*_on_a_terminal(made, alongside))
+    assert (notes / "side.over").exists(), text
+    assert "goal-over" in text
+    assert ("the-log" in text) == ("the-log" in use), text
+
+
+def test_a_paused_gate_pauses_its_goals_and_continues_them(made):
+    """Ctrl-Z reaches the writer's group alone; each goal is in one of its own."""
+    repo, env = made
+    tick = "while :; do echo >> %s.ticks; sleep 0.05; done\n"
+    notes = _script(repo, fast=tick % "fast", side=tick % "side")
+    ticks = [notes / "fast.ticks", notes / "side.ticks"]
+    proc = subprocess.Popen(
+        _argv("side", ("first", "fast", "side")),
+        cwd=str(repo),
+        env=env,
+        # A group whose parent is in its session: no other can be paused.
+        preexec_fn=os.setpgrp,
+    )
+
+    def sizes():
+        return [t.stat().st_size if t.exists() else 0 for t in ticks]
+
+    def wait_for_more(than):
+        deadline = time.monotonic() + 60
+        while not all(now > was for now, was in zip(sizes(), than, strict=True)):
+            assert proc.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+
+    try:
+        wait_for_more([0, 0])
+        proc.send_signal(signal.SIGTSTP)
+        os.waitid(os.P_PID, proc.pid, os.WSTOPPED)
+        paused = sizes()
+        time.sleep(0.5)
+        assert sizes() == paused
+        proc.send_signal(signal.SIGCONT)
+        wait_for_more(paused)
+        proc.send_signal(signal.SIGINT)
+        assert proc.wait(timeout=60) == 130
+    finally:
+        proc.send_signal(signal.SIGCONT)
+        proc.terminate()
+        proc.wait()
 
 
 @pytest.mark.parametrize("named", ["sidle", "first"])

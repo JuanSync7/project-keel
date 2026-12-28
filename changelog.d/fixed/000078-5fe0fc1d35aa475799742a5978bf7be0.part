@@ -1,0 +1,2 @@
+- `copier update` resolves a conflict that is only a document's date in a
+  repository with sha256 object names too. The job exited 2 there.

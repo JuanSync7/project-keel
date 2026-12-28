@@ -890,6 +890,28 @@ def test_node_carries_how_its_owner_was_resolved():
     assert _sc().node("guide").owner_source is None
 
 
+def test_search_and_the_corpus_read_words_of_any_script():
+    """tests/unit/scripts/test_query_corpus.py reads the same text."""
+    from scripts.jobs import build_corpus
+
+    shown = "résumé Документация दस्तावेज़ snake_case a1b 2nd"
+    words = ["résumé", "документация", "दस्तावेज़", "snake_case", "a1b", "nd"]
+    assert build_corpus._keywords(shown) == words[:-1]
+    corpus = _corpus()
+    corpus["nodes"] = [dict(corpus["nodes"][0], tags=[], title="", summary=shown)]
+    showcase = Showcase(
+        name="demoproj",
+        project=_project(),
+        corpus=corpus,
+        served_visibilities=_SERVED,
+        **_RULES,
+    )
+    # A part of a word finds nothing, so each word was read whole.
+    parts = ["sum", "sumé", "окумент", "दस", "case", "md"]
+    found = [q for q in words + parts if showcase.search(q)]
+    assert found == words
+
+
 def test_search_ranks_by_overlap():
     hits = _sc().search("AXI", limit=5)
     ids = [h.node.node_id for h in hits]

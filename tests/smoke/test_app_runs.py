@@ -9,6 +9,7 @@ A project with `layers.app` null skips it, and so declares `smoke` in
 """
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -37,7 +38,7 @@ def test_make_run_starts_the_composition_root():
     if shutil.which("make") is None:
         pytest.skip("make not installed")
     r = subprocess.run(
-        ["make", "--no-print-directory", "PY=" + sys.executable, "run"],
+        ["make", "--no-print-directory", "PY=" + shlex.quote(sys.executable), "run"],
         cwd=str(_ROOT),
         env=build_child_env(),
         capture_output=True,

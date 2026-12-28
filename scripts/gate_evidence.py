@@ -28,7 +28,7 @@ or `-t` it passes the flag on and writes nothing.
 `--alongside` names goals that may run beside the others (config: the Makefile's
 GATE_ALONGSIDE). The first goal always runs alone. The record is the one the same
 goals give one after another: a goal after the first failing one, in the order
-given, is not-run, even when it had started. SIGTERM and SIGHUP end every goal
+given, is not-run, even when it had started. SIGTERM, SIGHUP and SIGQUIT end every goal
 that is running, then this process.
 """
 
@@ -96,7 +96,7 @@ _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
 _STOP_GRACE_S = 5
 _POLL_S = 0.05
 _STOP_SIGNALS = tuple(
-    getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)
+    getattr(signal, n) for n in ("SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, n)
 )
 
 
@@ -270,10 +270,12 @@ def _stopped_by(number, handler):
 
 
 @contextlib.contextmanager
-def _stop_signals():
-    """While inside, SIGTERM and SIGHUP raise _Stopped, so the goals are ended;
+def _stop_signals(running):
+    """While inside, each of _STOP_SIGNALS raises _Stopped, so the goals are ended;
     the signal is then sent again under the handler it had, and this process
-    ends as it would have. An ignored signal (nohup) stays ignored."""
+    ends as it would have. An ignored signal (nohup) stays ignored. SIGTSTP
+    (Ctrl-Z), which a terminal sends to this process's group alone, pauses the
+    goals in *running* until this process is continued."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -281,11 +283,23 @@ def _stop_signals():
     def stop(number, _frame):
         raise _Stopped(number)
 
+    def pause(number, _frame):
+        for proc in list(running):
+            _signal_goal(proc, signal.SIGSTOP)
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)  # returns once this process is continued
+        signal.signal(number, pause)
+        for proc in list(running):
+            _signal_goal(proc, signal.SIGCONT)
+
     previous = {
         n: signal.signal(n, stop)
         for n in _STOP_SIGNALS
         if signal.getsignal(n) is not signal.SIG_IGN
     }
+    tstp = getattr(signal, "SIGTSTP", None)
+    if tstp and signal.getsignal(tstp) is signal.SIG_DFL:
+        previous[tstp] = signal.signal(tstp, pause)
     try:
         yield
     except _Stopped as exc:
@@ -295,14 +309,28 @@ def _stop_signals():
             signal.signal(n, handler or signal.SIG_DFL)
 
 
+def _has_terminal():
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+    except OSError:  # noqa: DROP001 -- the session has no terminal
+        return False
+    return True
+
+
 def _start(argv, root, added, running, log=None):
     """Start *argv* with the allowlisted environment plus *added* and no input,
     and add it to *running*. It gets a process group of its own, so that ending
-    the goal ends what its recipes started. Not a session of its own:
-    scripts/run_make_target.py ends what is in its session. With *log*, its
-    output goes there."""
-    held, child = None, None
-    if os.name == "posix":
+    the goal ends what its recipes started. With *log*, its output goes there.
+
+    With a terminal it gets a session of its own too: only the group in front may
+    use a session's terminal, and the kernel stops any other for good. Without
+    one it stays in this session, whose rest scripts/run_make_target.py ends."""
+    held, child, own = None, None, os.setpgrp if os.name == "posix" else None
+    if own and _has_terminal():
+        own = os.setsid
+        # A pager would wait for a key.
+        added = {"extra": dict(added.get("extra", {}), GIT_PAGER="cat", PAGER="cat")}
+    if own:
         # Blocked until *running* names the child: a stop that lands between the
         # fork and that line would leave a goal nobody ends.
         held = signal.pthread_sigmask(
@@ -310,7 +338,7 @@ def _start(argv, root, added, running, log=None):
         )
 
         def child():
-            os.setpgid(0, 0)
+            own()
             signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
     try:
@@ -442,7 +470,7 @@ def run_goals(
         return code != 0 and not keep_going
 
     first_bad = len(goals)
-    with _stop_signals(), contextlib.ExitStack() as logs:
+    with _stop_signals(running), contextlib.ExitStack() as logs:
         try:
             for i, goal in enumerate(goals):
                 if i in side:

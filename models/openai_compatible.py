@@ -8,7 +8,7 @@ Absent and broken are different answers. An endpoint that cannot be reached is
 ModelUnavailable. One that answers with an error, a redirect, a body that is not a
 chat completion, or a reply over `models.max_reply_bytes` is a RuntimeError naming
 the endpoint and the class of fault, never the server's own text. A reply cut short,
-by a stated `finish_reason` other than `stop`, is IncompleteReply.
+by a stated `finish_reason` other than `stop` or `eos`, is IncompleteReply.
 
 The credential stays with the host the config admitted. The URL must be https, or
 http to a loopback address literal; the name `localhost` is refused because it
@@ -613,7 +613,8 @@ class OpenAICompatible(ModelBackend):
         try:
             choice = data["choices"][0]
             reason = choice.get("finish_reason")
-            if reason not in ("stop", None):
+            # `eos`: some servers' word for the model ending its own text.
+            if reason not in ("stop", "eos", None):
                 raise IncompleteReply(
                     redact(
                         "completion refused: finish_reason=%s" % _reason(reason),

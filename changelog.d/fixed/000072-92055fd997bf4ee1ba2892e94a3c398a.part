@@ -1,0 +1,2 @@
+- SIGQUIT (Ctrl-\) ends every goal of `make verify`, as Ctrl-C, SIGTERM and
+  SIGHUP do. It ended the evidence writer alone and left the goals running.

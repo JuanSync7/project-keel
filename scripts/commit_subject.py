@@ -49,8 +49,9 @@ def subject_findings(subject, policy):
             return []
     return [
         "commit_subject: %r does not match <type>(<scope>)!: <description>; "
-        "use a declared type, optional scope and !, and a non-empty description "
-        "with no leading or trailing space" % subject
+        "the type is one of %s, the scope and ! are optional, and the description "
+        "is not empty and has no leading or trailing space"
+        % (subject, ", ".join(policy["types"]))
     ]
 
 

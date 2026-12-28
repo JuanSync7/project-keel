@@ -568,6 +568,24 @@ def test_history_options_that_reach_no_commit_judge_nothing(project, capsys, opt
     assert "history_log_opts" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("mode", ["--history", "--staged-or-history"])
+def test_a_shallow_clone_is_no_history_to_call_clean(project, capsys, mode):
+    """Its older commits are not in it, so a scan cannot judge them."""
+    git_dir = project.root / ".git"
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(project.root),
+        env=project.env,
+        check=True,
+        capture_output=True,
+    ).stdout
+    (git_dir / "shallow").write_bytes(head)
+    project.plan(findings=[])
+    assert project.run(mode) == ExitCode.NOTHING_JUDGED
+    assert "git fetch --unshallow" in capsys.readouterr().err
+    assert project.calls() == []
+
+
 def test_a_git_that_ran_and_failed_is_usage_never_a_finding(project, capsys):
     (project.root / ".git" / "HEAD").write_text("garbage\n", encoding="utf-8")
     for mode in ("--history", "--staged"):

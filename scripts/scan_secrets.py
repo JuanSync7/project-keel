@@ -10,9 +10,9 @@ rerun_proof: template-test:tests/unit/scripts/test_scan_secrets.py
 
 FAILED always means a finding. A scanner that gave no verdict is BACKEND_ABSENT: not
 installed, changed since it was recorded, or a report that disagrees with its
-status. Fix that with `make secrets-install`. An empty stage or a history with no
-commit is NOTHING_JUDGED, because a scan over nothing proves nothing. A git command
-that failed is USAGE.
+status. Fix that with `make secrets-install`. An empty stage, a history with no
+commit or a shallow clone's is NOTHING_JUDGED, because a scan of what is not there
+proves nothing. A git command that failed is USAGE.
 
 It runs only the program recorded in `secrets.scanner.record_file`, by its sha256,
 and never one found on PATH. Inline allow comments are ignored, and a scanner config
@@ -403,6 +403,13 @@ def _scan(root, cfg, mode):
                 "the repository has no commit, so no history to scan",
                 root,
                 "git add -A && git commit, then rerun",
+            )
+        if git_tree.is_shallow(root):
+            return report(
+                ExitCode.NOTHING_JUDGED,
+                "this is a shallow clone, so most of the history is not here to scan",
+                root,
+                "git fetch --unshallow, then rerun",
             )
         # A range of zero commits is a scan over nothing, which the scanner
         # reports as clean.

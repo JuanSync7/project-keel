@@ -43,7 +43,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -52,7 +51,7 @@ import time
 import traceback
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
-for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
+for _dir in (os.path.dirname(_SCRIPTS), _SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
@@ -64,6 +63,7 @@ import run_date  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
+from scripts import resource_limits  # noqa: E402
 from template_snapshot import (  # noqa: E402
     SnapshotError,
     scratch_env,
@@ -177,9 +177,18 @@ def previous_tag(text, git, cwd):
     return None
 
 
+# How long an ended step gets between SIGTERM and SIGKILL: more than a project's
+# own gate takes to end its goals (gate_evidence.py `_STOP_GRACE_S`).
+_STOP_GRACE_S = 10
+_POLL_S = 0.2
+# Set by an interrupt, which only the main thread sees.
+_interrupted = threading.Event()
+
+
 def _spawn(argv, cwd, log, extra, timeout):
-    """(status, log) of *argv* at *cwd*, its output appended to *log*; the
-    child's whole process group is killed past *timeout* seconds."""
+    """(status, log) of *argv* at *cwd*, its output appended to *log*. Past
+    *timeout* seconds, or on an interrupt, every process in the child's session
+    is ended; the interrupt is then raised."""
     with open(log, "a", encoding="utf-8") as fh:
         proc = subprocess.Popen(
             argv,
@@ -188,23 +197,30 @@ def _spawn(argv, cwd, log, extra, timeout):
             stdout=fh,
             stderr=subprocess.STDOUT,
             env=child_env.build_child_env(extra=extra),
-            # Its own group, so a timeout kills npm's and make's grandchildren too.
+            # Its own session, so an end reaches a gate's goals too, each of which
+            # has a group of its own.
             start_new_session=True,
         )
+        session = resource_limits.ChildSession(_STOP_GRACE_S)
+        session.proc = proc
+        deadline = time.monotonic() + timeout
         try:
-            status = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
-            fh.write(
-                "\ncanary: killed after %d s (config/project.json "
-                "canary.step_timeout_minutes)\n" % timeout
-            )
-            return proc.returncode, log
+            while session.wait_exit(time.monotonic() + _POLL_S) is None:
+                if _interrupted.is_set():
+                    raise KeyboardInterrupt
+                if time.monotonic() >= deadline:
+                    session.end()
+                    fh.write(
+                        "\ncanary: killed after %d s (config/project.json "
+                        "canary.step_timeout_minutes)\n" % timeout
+                    )
+                    break
         except BaseException:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
+            session.end()
             raise
+        finally:
+            session.release()
+        status = proc.returncode
     return status, log
 
 
@@ -514,6 +530,7 @@ def _parse(argv):
 @child_env_errors
 def main(argv=None, runner=None):
     args = _parse(argv)
+    _interrupted.clear()
     try:
         settings = _settings()
         scratch_var = config_loader.rows(("canary", "scratch_root"))[0].env
@@ -753,7 +770,19 @@ def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
             max_workers=settings["workers"]
         ) as pool:
             futures = [pool.submit(pair) for pair in pairs]
-            results = [future.result() for future in futures]
+            try:
+                results = [future.result() for future in futures]
+            except KeyboardInterrupt:
+                _interrupted.set()
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+    except KeyboardInterrupt:
+        return report(
+            ExitCode.INTERRUPTED,
+            "the canary was interrupted",
+            "its running projects were ended and kept in %s" % run,
+            "run it again; the next run replaces them",
+        )
     except PathEscape as exc:
         return report(
             ExitCode.CONFIG,

@@ -134,15 +134,21 @@ def test_a_repo_with_history_stamps_what_arrives_and_nothing_it_already_had(
     assert review_docs.stale_findings(review_docs.collect(str(repo)), TODAY) == []
 
 
-@pytest.mark.parametrize("shape", ["no-git", "init-no-commit", "inside-a-parent-repo"])
+@pytest.mark.parametrize(
+    "shape",
+    ["no-git", "init-no-commit", "inside-a-parent-repo", "ignored-by-a-parent-repo"],
+)
 def test_a_tree_with_no_committed_history_is_stamped_whole(tmp_path, env, shape):
     outer = tmp_path / "outer"
-    root = outer / "proj" if shape == "inside-a-parent-repo" else outer
+    nested = shape.endswith("a-parent-repo")
+    root = outer / "work" / "proj" if nested else outer
     (root / "docs").mkdir(parents=True)
     if shape == "init-no-commit":
         _git(root, env, "init", "-q")
-    if shape == "inside-a-parent-repo":
+    if nested:
         _git(outer, env, "init", "-q")
+        if shape == "ignored-by-a-parent-repo":
+            (outer / ".gitignore").write_text("work/\n", encoding="utf-8")
         (outer / "README.md").write_text(_doc("2026-01-01"), encoding="utf-8")
         _git(outer, env, "add", "-A")
         _git(outer, env, "commit", "-qm", "parent", date="2026-01-01")
@@ -156,7 +162,7 @@ def test_a_tree_with_no_committed_history_is_stamped_whole(tmp_path, env, shape)
     assert (proc.returncode, proc.stdout) == (0, ""), proc.stdout + proc.stderr
     for rel in ("README.md", "docs/a.md", ".claude/b.md"):
         assert _stamp(root / rel) == TODAY, rel
-    if shape == "inside-a-parent-repo":
+    if nested:
         assert _stamp(outer / "README.md") == "2026-01-01", "escaped --root"
 
 
@@ -178,6 +184,24 @@ def test_a_document_an_enclosing_repo_ignores_is_left_alone(tmp_path, env):
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.split() == ["README.md"]
     assert _stamp(root / "docs" / "a.md") == "2026-01-01"
+
+
+def test_documents_force_added_to_an_ignored_folder_keep_git_as_the_judge(
+    tmp_path, env
+):
+    """An ignored folder that git still tracks files in is part of that repository."""
+    top = tmp_path / "mono"
+    (top / "work").mkdir(parents=True)
+    _git(top, env, "init", "-q")
+    (top / ".gitignore").write_text("work/\n", encoding="utf-8")
+    for name in ("same.md", "edited.md"):
+        (top / "work" / name).write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(top, env, "add", "-Af")
+    _git(top, env, "commit", "-qm", "one", date="2026-01-01")
+    (top / "work" / "edited.md").write_text(_doc("2025-01-01"), encoding="utf-8")
+
+    proc = _restamp(top / "work", env)
+    assert (proc.returncode, proc.stdout.split()) == (0, ["edited.md"]), proc.stderr
 
 
 def test_a_project_inside_a_larger_repo_finds_its_modified_documents(tmp_path, env):
