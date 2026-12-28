@@ -4618,6 +4618,34 @@ def _parses(text):
     return True
 
 
+def _ruff_range(comment):
+    """(action, codes) of a `# ruff: ACTION[CODE, ...]` comment, else None."""
+    name, _, rest = comment[1:].partition(":")
+    action, opened, rest = rest.partition("[")
+    codes, closed, _reason = rest.partition("]")
+    if name.strip() != "ruff" or not opened or not closed:
+        return None
+    return action.strip(), tuple(c.strip() for c in codes.split(",") if c.strip())
+
+
+def _open_ruff_ranges(tokens):
+    """[(line, codes)] of each suppression that runs to the end of the file.
+    Measured with the pinned Ruff: a `disable` at column 0 does unless a later
+    `enable` at column 0 names the same codes; a `file-ignore` always does."""
+    found = []
+    for token in tokens:
+        if token.type != tokenize.COMMENT or token.start[1]:
+            continue
+        action, codes = _ruff_range(token.string) or (None, ())
+        if action in ("disable", "file-ignore"):
+            found.append((token.start[0], action, codes))
+        elif action == "enable":
+            same = [f for f in found if f[1:] == ("disable", codes)]
+            if same:
+                found.remove(same[-1])
+    return [(line, codes) for line, _action, codes in found]
+
+
 def _ruff_source_findings(practices):
     """Refuse alternate Ruff policy and undeclared file-level suppressions."""
     ruff = practices["rulesets"].get("ruff", {})
@@ -4657,10 +4685,21 @@ def _ruff_source_findings(practices):
             if fnmatch.fnmatchcase(path, pattern) and _is_name_list(codes)
             for code in codes
         }
-        if not _RUFF_FILE_DIRECTIVE.search(text) and _parses(text):
+        ranged = "disable" in text or "file-ignore" in text
+        if not (ranged or _RUFF_FILE_DIRECTIVE.search(text)) and _parses(text):
             continue
         try:
-            for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+            for line, codes in _open_ruff_ranges(tokens) if ranged else ():
+                if not allowed.issuperset(codes):
+                    err(
+                        "%s:%d: a Ruff suppression open to the end of the file "
+                        "requires every code declared for this path in "
+                        "config/practices.json rulesets.ruff.per_file_ignores; "
+                        "close it with an equal `# ruff: enable[...]` or remove it"
+                        % (path, line)
+                    )
+            for token in tokens:
                 if (
                     token.type == tokenize.COMMENT
                     and not token.line[: token.start[1]].strip()
@@ -4708,8 +4747,8 @@ def check_M():
     no TOML reader. A per-file ignore with no per_file_ignores declaration is an
     error, a declaration of the wrong type is an error, and so is any
     ruff.toml or .ruff.toml in the tree, a tracked nested pyproject with a
-    tool.ruff table, a tracked file-level suppression without an explicit list
-    of codes all declared for that path, and an
+    tool.ruff table, a tracked file-level suppression (a Ruff range left open
+    included) without an explicit list of codes all declared for that path, and an
     `extend` key in [tool.ruff]:
     ruff would read a configuration this check does not judge. Waivable with
     `# practice-ok`, except those last two."""

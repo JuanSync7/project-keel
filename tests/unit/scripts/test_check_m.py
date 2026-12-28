@@ -766,7 +766,16 @@ def test_other_nested_metadata_is_not_a_ruff_source(bare_repo, name, text):
     assert cs.errors == []
 
 
-@pytest.mark.parametrize("comment", ["# ruff: noqa", "  #ruff:  noqa: B904"])
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# ruff: noqa",
+        "  #ruff:  noqa: B904",
+        "# flake8: noqa",
+        "# ruff : noqa",
+        "# ruff: NOQA: F401",
+    ],
+)
 def test_file_level_noqa_is_refused(bare_repo, comment):
     _declare(bare_repo)
     (bare_repo / "module.py").write_text(comment + "\n", encoding="utf-8")
@@ -792,13 +801,16 @@ def test_noqa_text_and_inline_comments_are_not_file_level(bare_repo, text):
     assert cs.errors == []
 
 
-def test_file_level_noqa_path_must_match_declared_carve_out(bare_repo):
+@pytest.mark.parametrize("reason", ["", "  # reason"])
+def test_file_level_noqa_path_must_match_declared_carve_out(bare_repo, reason):
     _declare(bare_repo)
     (bare_repo / "config/practices.json").write_text(
         '{"rulesets":{"ruff":{"per_file_ignores":{"module.py":["B904"]}}}}',
         encoding="utf-8",
     )
-    (bare_repo / "module.py").write_text("# ruff: noqa: B904\n", encoding="utf-8")
+    (bare_repo / "module.py").write_text(
+        "# ruff: noqa: B904" + reason + "\n", encoding="utf-8"
+    )
     cs.check_M()
     assert cs.errors == []
 
@@ -826,6 +838,54 @@ def test_file_level_noqa_cannot_exceed_declared_codes(bare_repo, comment):
     cs.check_M()
     assert len(cs.errors) == 1, cs.errors
     assert "module.py:1" in cs.errors[0] and "per_file_ignores" in cs.errors[0]
+
+
+@pytest.mark.parametrize(
+    "text,line",
+    [
+        ("# ruff: disable[I001]\n", 1),
+        ("x = 1\n#ruff : disable [ B904, I001 ] reason\n", 2),
+        ("# ruff: disable[I001]\n# ruff: enable[B904]\n", 1),
+        ("# ruff: disable[I001]\nif x:\n    # ruff: enable[I001]\n    y = 1\n", 1),
+        ("# ruff: disable[I001]\n# ruff: disable[I001]\n# ruff: enable[I001]\n", 1),
+        ("# ruff: file-ignore[I001]\n", 1),
+    ],
+)
+def test_a_ruff_range_left_open_needs_its_codes_declared(bare_repo, text, line):
+    """Ruff applies a column-0 `disable` with no equal `enable` to the rest of the
+    file, so it is a file-level suppression."""
+    _declare(bare_repo)
+    (bare_repo / "config/practices.json").write_text(
+        '{"rulesets":{"ruff":{"per_file_ignores":{"module.py":["B904"]}}}}',
+        encoding="utf-8",
+    )
+    (bare_repo / "module.py").write_text(text, encoding="utf-8")
+    cs.check_M()
+    assert len(cs.errors) == 1, cs.errors
+    assert "module.py:%d:" % line in cs.errors[0]
+    assert "per_file_ignores" in cs.errors[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# ruff: disable[B904]\n",
+        "# ruff: disable[I001, B904]\nx = 1\n# ruff: enable[I001,B904]\n",
+        "def f():\n    # ruff: disable[I001]\n    return 1\n",
+        "x = 1  # ruff: disable[I001]\n",
+        'x = """\n# ruff: disable[I001]\n"""\n',
+        "# other: disable[I001]\n# ruff: disable\n# ruff: enable[I001]\n",
+    ],
+)
+def test_a_declared_closed_or_inner_ruff_range_passes(bare_repo, text):
+    _declare(bare_repo)
+    (bare_repo / "config/practices.json").write_text(
+        '{"rulesets":{"ruff":{"per_file_ignores":{"module.py":["B904"]}}}}',
+        encoding="utf-8",
+    )
+    (bare_repo / "module.py").write_text(text, encoding="utf-8")
+    cs.check_M()
+    assert cs.errors == []
 
 
 def test_tracked_ruff_sources_are_checked_even_in_a_walk_ignored_directory(bare_repo):

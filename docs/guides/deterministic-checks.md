@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -326,9 +326,12 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   A tracked Python file may carry a file-level `# ruff: noqa: CODE[, CODE...]`
   only when every named code is declared for that path in
   `rulesets.ruff.per_file_ignores`. Bare suppressions and comments outside this
-  comma-separated code grammar are refused. The reader uses
-  `tokenize` comment tokens and `^\s*#\s*ruff:\s*noqa` on comment-only lines;
-  strings and comments after code do not count.
+  comma-separated code grammar are refused, and a `# flake8:` comment is judged
+  the same. A `# ruff: disable[CODE]` at column 0 with no later `# ruff: enable`
+  of the same codes at column 0 runs to the end of the file, so its codes need the
+  same declaration, as do those of `# ruff: file-ignore[CODE]`. The reader uses
+  `tokenize` comment tokens on comment-only lines; strings and comments after code
+  do not count.
   Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
   the components `--strict` expands to, `warn_unreachable` — or of
   `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module,
