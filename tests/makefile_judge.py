@@ -1682,17 +1682,20 @@ def _full_pytests_on_line(line: list[_ShellToken], command: str) -> int:
                 )
                 if option == "--durations" and "$" in value:
                     # Parsed words carry no quotes, so the path as written is
-                    # read from the command; the raw one counts only when the
-                    # shell reads it as one word.
-                    spelled = [shlex.quote(sys.executable)]
-                    if shlex.split(sys.executable) == [sys.executable]:
-                        spelled.append(sys.executable)
+                    # read from the command, at every binding in it; the raw
+                    # one counts only when the shell needs no quotes for it
+                    # (shlex.quote also quotes a non-ASCII letter).
+                    spelled = {shlex.quote(sys.executable)}
+                    plain = "".join(c if c.isascii() else "x" for c in sys.executable)
+                    if shlex.quote(plain) == plain:
+                        spelled.add(sys.executable)
                     bound = " scripts/config_get.py tests.durations)"
                     word = f"durations=$({sys.executable}{bound}"
                     valid = (
                         valid
                         and entry.before[-2:] == (word, "&&")
-                        and any(f"$({py}{bound}" in command for py in spelled)
+                        and sum(command.count(f"$({py}{bound}") for py in spelled)
+                        == command.count(bound)
                     )
             _require(
                 valid,

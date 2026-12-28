@@ -1339,10 +1339,11 @@ def test_a_non_ascii_interpreter_path_in_an_assignment_is_accepted(
     assert judge.assert_full_pytests(command) == 1
 
 
-def test_an_interpreter_path_with_a_space_counts_only_when_quoted(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("path", ["/opt/my python/bin/python", "/opt/O'Brien/python"])
+def test_an_interpreter_path_the_shell_would_split_counts_only_when_quoted(
+    monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
-    monkeypatch.setattr(sys, "executable", "/opt/my python/bin/python")
+    monkeypatch.setattr(sys, "executable", path)
 
     def command(spelled: str) -> str:
         return (
@@ -1351,9 +1352,13 @@ def test_an_interpreter_path_with_a_space_counts_only_when_quoted(
             '--durations "$durations"'
         )
 
-    assert judge.assert_full_pytests(command(shlex.quote(sys.executable))) == 1
-    with pytest.raises(AssertionError, match="Unjudged pytest option value"):
+    quoted = command(shlex.quote(sys.executable))
+    assert judge.assert_full_pytests(quoted) == 1
+    with pytest.raises(AssertionError):
         judge.assert_full_pytests(command(sys.executable))
+    # A quoted line does not excuse an unquoted one beside it.
+    with pytest.raises(AssertionError):
+        judge.assert_full_pytests(command(sys.executable) + "\n" + quoted)
 
 
 @pytest.mark.parametrize(
