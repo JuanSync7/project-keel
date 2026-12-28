@@ -150,11 +150,11 @@ def _gap_prompt(node):
 
 def summarize_gap(node: dict, *, backend: ModelBackend) -> str:
     """The agent's one model call: a one-sentence summary of a corpus *node*
-    (its title, path and text excerpt) from *backend*, put on
-    one line: a line break in it would start a heading or an entry of its own
-    where the corpus is listed (wiki/llms.txt). The plan's fill step and the eval harness (evals/_doers.py) both call it. A blank
-    reply raises SummaryRefused: stored, it would hide the gap from every
-    report, across rebuilds too."""
+    (its title, path and text excerpt) from *backend*, put on one line: a line
+    break in it would start a heading or an entry of its own where the corpus is
+    listed (wiki/llms.txt). The plan's fill step and the eval harness
+    (evals/_doers.py) both call it. A blank reply raises SummaryRefused: stored,
+    it would hide the gap from every report, across rebuilds too."""
     summary = " ".join(backend.run(_gap_prompt(node)).split())
     if not summary:
         raise SummaryRefused(

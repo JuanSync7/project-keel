@@ -93,8 +93,8 @@ def serve(
 
 def main(root: str | None = None) -> ExitCode:
     """Serve with *root*'s settings (this checkout when None) until a stop
-    signal ends the server; USAGE for a manifest hunk, CONFIG for another refused setting, FAILED for an
-    address it cannot bind."""
+    signal ends the server; USAGE for a manifest hunk, CONFIG for another
+    refused setting, FAILED for an address it cannot bind."""
     try:
         serve(root=root)
     except config_loader.ConfigError as exc:
