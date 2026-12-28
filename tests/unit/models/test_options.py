@@ -18,7 +18,12 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import get_model, openai_compatible, options  # noqa: E402
+from models import (  # noqa: E402
+    get_model,
+    model_identity,
+    openai_compatible,
+    options,
+)
 from scripts import child_env, config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -80,6 +85,14 @@ def test_a_caller_s_argument_wins_and_leaves_the_other_option(project):
 def test_the_cli_adapter_takes_a_configured_model(project):
     project({"claude-code-headless": {"model": "house-model"}})
     assert get_model().model == "house-model"
+
+
+def test_the_identity_of_a_model_is_what_the_config_makes_it(project):
+    project({_HTTP: {"model": "house-model"}})
+    default = "https://api.openai.com/v1"
+    said = {"adapter": _HTTP, "model": "house-model", "base_url": default}
+    assert model_identity(_HTTP) == said
+    assert model_identity("fake") == {"adapter": "fake"}
 
 
 @pytest.mark.parametrize(

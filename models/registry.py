@@ -12,6 +12,7 @@ a caller's own argument wins.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Mapping
 from typing import NamedTuple
 
 from .claude_code_headless import ClaudeCodeHeadless
@@ -20,7 +21,14 @@ from .fake import FakeModel
 from .openai_compatible import OpenAICompatible
 from .options import configured_options
 
-__all__ = ["get_model", "list_models", "choose_model", "ModelChoice", "DEFAULT_MODEL"]
+__all__ = [
+    "get_model",
+    "list_models",
+    "choose_model",
+    "model_identity",
+    "ModelChoice",
+    "DEFAULT_MODEL",
+]
 
 DEFAULT_MODEL = "claude-code-headless"
 
@@ -32,6 +40,8 @@ _REGISTRY = {
     "openai-compatible": OpenAICompatible,  # any OpenAI-style HTTP endpoint
     "fake": FakeModel,  # deterministic, offline (tests/dev)
 }
+
+_IDENTIFYING = ("model", "base_url")
 
 
 def list_models() -> list[str]:
@@ -56,6 +66,23 @@ def choose_model(name: str | None = None) -> ModelChoice:
     return ModelChoice(DEFAULT_MODEL, defaulted=True)
 
 
+def _accepted() -> dict[str, Mapping[str, inspect.Parameter]]:
+    """Every registered adapter's arguments, by adapter name."""
+    return {n: inspect.signature(f).parameters for n, f in _REGISTRY.items()}
+
+
+def model_identity(name: str | None = None) -> dict[str, str]:
+    """Which model and endpoint a run on *name* calls now: the adapter's name, and
+    the `model` and `base_url` get_model would build it with, where it takes them.
+    Two runs on one adapter with another of either call another model."""
+    key = choose_model(name).name
+    accepted = _accepted()
+    said = configured_options(key, accepted)
+    taken = accepted.get(key, {})
+    options = {o: said.get(o, taken[o].default) for o in _IDENTIFYING if o in taken}
+    return {"adapter": key, **options}
+
+
 def get_model(name: str | None = None, **kwargs) -> ModelBackend:
     """Return a model backend by name (defaults to DEFAULT_MODEL), built with
     the config's `models.options` for it and then *kwargs*, which win one by
@@ -63,5 +90,4 @@ def get_model(name: str | None = None, **kwargs) -> ModelBackend:
     key = choose_model(name).name
     if key not in _REGISTRY:
         raise KeyError(f"unknown model {key!r}; have {list_models()}")
-    accepted = {n: inspect.signature(f).parameters for n, f in _REGISTRY.items()}
-    return _REGISTRY[key](**{**configured_options(key, accepted), **kwargs})
+    return _REGISTRY[key](**{**configured_options(key, _accepted()), **kwargs})

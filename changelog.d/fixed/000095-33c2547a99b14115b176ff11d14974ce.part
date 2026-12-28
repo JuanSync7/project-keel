@@ -1,0 +1,2 @@
+- The agent surface's `/ask` answers 422, not 500, for a question that is `NaN`, past the
+  largest float or half a surrogate pair, on any app it is mounted on.

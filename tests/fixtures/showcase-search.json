@@ -1,0 +1,29 @@
+{
+  "nodes": [
+    {"node_id": "planning", "title": "Planning guide", "summary": "How a plan is written", "tags": ["process"]},
+    {"node_id": "mcp", "title": "MCP server", "summary": "Serves tools over stdio.", "tags": ["transport"]},
+    {"node_id": "lower", "title": "notes", "summary": "an mcp note, un résumé, Документация दस्तावेज़", "tags": ["Two Words"]},
+    {"node_id": "Zed", "title": "guide", "summary": "snake_case and a1b", "tags": []},
+    {"node_id": "ångström", "title": "guide", "summary": "last by code point", "tags": []}
+  ],
+  "cases": [
+    {"query": "plan", "limit": 10, "hits": [["planning", 1.0]]},
+    {"query": "a", "limit": 10, "hits": []},
+    {"query": "guide.", "limit": 10, "hits": [["Zed", 1.0], ["planning", 1.0], ["ångström", 1.0]]},
+    {"query": "guide", "limit": 2, "hits": [["Zed", 1.0], ["planning", 1.0]]},
+    {"query": "Planning GUIDE", "limit": 10, "hits": [["planning", 0.6667], ["Zed", 0.3333], ["ångström", 0.3333]]},
+    {"query": "MCP", "limit": 10, "hits": [["mcp", 1.0], ["lower", 0.5]]},
+    {"query": "mcp", "limit": 10, "hits": [["lower", 1.0], ["mcp", 1.0]]},
+    {"query": "rés", "limit": 10, "hits": []},
+    {"query": "RÉSUMÉ", "limit": 10, "hits": [["lower", 1.0]]},
+    {"query": "документация", "limit": 10, "hits": [["lower", 1.0]]},
+    {"query": "दस्तावेज़", "limit": 10, "hits": [["lower", 1.0]]},
+    {"query": "snake", "limit": 10, "hits": []},
+    {"query": "snake_case a1b", "limit": 10, "hits": [["Zed", 1.0]]},
+    {"query": "two words", "limit": 10, "hits": []},
+    {"query": "stdio, tools zebra", "limit": 10, "hits": [["mcp", 0.6667]]},
+    {"query": "  ?! -", "limit": 10, "hits": []},
+    {"query": "", "limit": 10, "hits": []},
+    {"query": "guide absentaa absentab absentac absentad absentae absentaf absentag absentah absentai absentaj absentak absental absentam absentan absentao absentap absentaq absentar absentas absentat absentau absentav absentaw absentax absentay absentaz absentba absentbb absentbc absentbd absentbe", "limit": 10, "hits": [["Zed", 0.0312], ["planning", 0.0312], ["ångström", 0.0312]]}
+  ]
+}

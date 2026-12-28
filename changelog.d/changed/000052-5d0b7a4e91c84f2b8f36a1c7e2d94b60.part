@@ -1,0 +1,3 @@
+- `tests/integration/test_model_call_deadline.py` stays in the template: it proves the time
+  limit of a model adapter keel ships. An update removes it where the project left it
+  as keel wrote it.

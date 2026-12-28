@@ -8,6 +8,7 @@
 // backend payload changes, `astro check` flags the drift.
 
 import { withBase } from './links'
+import { rank } from './search'
 
 export interface Stats {
   readonly docs: number
@@ -218,27 +219,9 @@ export async function search(q: string, limit = 10): Promise<SearchHit[]> {
   if (!STATIC) {
     return getJSON<SearchHit[]>(`${API_BASE}/api/search?q=${encodeURIComponent(q)}&limit=${limit}`)
   }
-  // Static fallback for the backend's ranked keyword search (the full
-  // corpus-graph version lives in src/backend/showcase). Kept deliberately close
-  // to the API: term overlap over the same fields (title + summary + tags),
-  // score rounded the same way, ties broken by node_id, limit clamped to 1..50.
-  // It's a presentation-time filter over shipped data, not a second domain rank.
+  // No server to ask, so the snapshot is ranked here, by the API's own rule.
   const cap = Math.min(Math.max(limit, 1), 50)
-  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (terms.length === 0) return []
-  const hits: SearchHit[] = []
-  for (const n of Object.values(await nodeMap())) {
-    const hay = `${n.title} ${n.summary} ${(n.tags ?? []).join(' ')}`.toLowerCase()
-    const matched = terms.filter((t) => hay.includes(t)).length
-    if (matched === 0) continue
-    const score = Math.round((matched / terms.length) * 1e4) / 1e4
-    hits.push({
-      node: { node_id: n.node_id, kind: n.kind, title: n.title, path: n.path, summary: n.summary },
-      score,
-    })
-  }
-  hits.sort((a, b) => b.score - a.score || a.node.node_id.localeCompare(b.node.node_id))
-  return hits.slice(0, cap)
+  return rank(Object.values(await nodeMap()), q, cap)
 }
 
 export async function ping(): Promise<boolean> {

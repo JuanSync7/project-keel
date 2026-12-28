@@ -71,7 +71,9 @@ def _check_out(tree: str, out: str) -> None:
     path below *tree* is a symlink, which would send the write elsewhere. It
     judges the path at call time; the doer refuses a linked index again."""
     if out != _INDEX:
-        raise ValueError("invalid arguments: out must be %s, got %r" % (_INDEX, out))
+        raise ValueError(
+            "invalid arguments: out must be %s, the one path accepted" % _INDEX
+        )
     entry = os.path.join(os.path.realpath(tree), *_INDEX.split("/"))
     if os.path.realpath(entry) != entry:
         raise ValueError("%s is reached through a symlink; refused" % _INDEX)

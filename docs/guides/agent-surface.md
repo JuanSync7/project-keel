@@ -70,8 +70,17 @@ class MyService(AgentSurface):
     def ask(self, q): return AgentReply(answer=do_real_work(q))
     def health(self): return {"status": "ok"}
 
-app.include_router(build_aad_router(MyService()))   # now discoverable
+app.include_router(  # now discoverable
+    build_aad_router(MyService(), health_path="/agent/health")
+)
 ```
+
+`health_path` is where the descriptor sends consumers for the service's own
+health. `app.py` already serves `/health`, the process's liveness, and of two
+routes on one method and path the first registered answers, so the default would
+report a service that is down as healthy. `tests/unit/api/test_rest_app.py`
+fails an app that registers a method and path twice. On an app with no `/health`
+of its own, leave the default.
 
 ## Versioning
 

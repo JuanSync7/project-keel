@@ -1333,6 +1333,14 @@ version rather than a bare commit:
   (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
   If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name
   `derived-files`.
+- REST `POST /things` refuses a `value` outside 32 bits with 422, the range the gRPC message
+  carries; it was accepted, and gRPC and a JavaScript client could not carry it.
+- `transports.grpc.max_concurrent_calls` (`64`) bounds the gRPC calls held at once, those
+  waiting for a worker included; one past it is answered `RESOURCE_EXHAUSTED`. They queued
+  without bound before.
+- `tests/integration/test_model_call_deadline.py` stays in the template: it proves the time
+  limit of a model adapter keel ships. An update removes it where the project left it
+  as keel wrote it.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2294,6 +2302,32 @@ version rather than a bare commit:
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
+- The `openai-compatible` adapter says a model is absent (`ModelUnavailable`, which the
+  doc-review, refactor and on-stop tools skip with exit 0) only when no server is there:
+  unknown host, no route, connection refused, or a lookup or connect that does not end in
+  time. A refused certificate, a proxy that is down or refuses the tunnel (`ProxyFailed`)
+  and a stalled TLS handshake fail the run and name the cause's class. A set-up that was
+  skipped in silence before now fails.
+- The agent surface's `/ask` answers 422, not 500, for a question that is `NaN`, past the
+  largest float or half a surrogate pair, on any app it is mounted on.
+- The agent-surface guide mounts the surface with `health_path="/agent/health"`: mounted at
+  the default on the shipped app, the descriptor sent consumers to the app's own `/health`,
+  which answered ok for a surface that was down. A project that followed the guide passes
+  the argument; `tests/unit/api/test_rest_app.py` fails until no method and path is
+  registered twice.
+- The static showcase site's search gives the live API's hits and order. It matched parts
+  of words, so `plan` found "Planning" on GitHub Pages and nothing on a served site.
+  `tests/fixtures/showcase-search.json` holds both to the same cases.
+- The index enforcer holds its tools to the reviewed `--root`'s `agents.tool_timeout_seconds`
+  and `agents.tool_max_output_bytes`, as the other agents do, not to this checkout's.
+- A saved agent run records the model name and address its adapter was built with, and a
+  resume after `models.options` changed either is refused naming both. A run saved before
+  this is still resumed, judged by its adapter's name alone.
+- `backend.shared.project_identity` falls back to the directory's name only when there is no
+  manifest, no `name` or an empty one. A manifest that cannot be read or parsed, or a `name`
+  of another type (`0`, `null`, `[]`), raises `IdentityUnreadable`.
+- An MCP server's refusal no longer repeats what the caller sent: an unknown tool or method
+  name, a number JSON cannot hold, or the action server's `out`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

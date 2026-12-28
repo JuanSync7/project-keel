@@ -2815,6 +2815,14 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("transports", "grpc", "max_concurrent_calls"),
+                "int",
+                64,
+                "how many gRPC calls the server holds at once, those waiting for a "
+                "worker included; one past them is answered RESOURCE_EXHAUSTED",
+                accepts=(_at_least_one, "a value >= 1"),
+            ),
+            _row(
                 ("transports", "grpc", "workers"),
                 "int",
                 8,
