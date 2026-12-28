@@ -2315,6 +2315,7 @@ version rather than a bare commit:
   neighbours do.
 - The release canary's fresh path runs the commands of the README Quickstart in the generated project, from a closed list, so a Quickstart that fails for a new user now fails the canary.
 - A structure check that adds a module global which run_checks does not reset fails a test, so no answer from one run reaches the next run in the same process.
+- The canary and the project audit no longer leave a change out of their copy of the template checkout without saying so. A path they cannot read, a pipe, socket or device, and a copy that fails now stop the run with exit 2 and name the path, and an untracked nested repository or a submodule is listed as not checked.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

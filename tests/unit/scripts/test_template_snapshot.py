@@ -50,7 +50,8 @@ def test_children_below_any_nondirectory_ancestor_count_as_deleted(
         (snap / "d").symlink_to("missing")
     monkeypatch.setattr(ts, "_child", lambda *args: "")
     monkeypatch.setattr(ts.review_docs, "modified_paths", lambda root: {rel})
-    monkeypatch.setattr(ts, "_untracked", lambda root: set())
+    monkeypatch.setattr(ts, "_untracked", lambda *_: set())
+    monkeypatch.setattr(ts, "_index", lambda *_: [])
     monkeypatch.setattr(os, "remove", lambda path: pytest.fail("unexpected deletion"))
     monkeypatch.setattr(
         shutil, "rmtree", lambda path: pytest.fail("unexpected removal")
@@ -78,7 +79,8 @@ def test_tracked_children_under_a_replacement_link_are_deleted(
         (path / "a").write_text(text)
     monkeypatch.setattr(ts, "_child", lambda *args: "")
     monkeypatch.setattr(ts.review_docs, "modified_paths", lambda root: {"d", "d/a"})
-    monkeypatch.setattr(ts, "_untracked", lambda root: set())
+    monkeypatch.setattr(ts, "_untracked", lambda *_: set())
+    monkeypatch.setattr(ts, "_index", lambda *_: [])
     monkeypatch.setattr(os, "remove", lambda path: pytest.fail("unexpected deletion"))
     monkeypatch.setattr(
         shutil, "rmtree", lambda path: pytest.fail("unexpected removal")
@@ -100,7 +102,8 @@ def test_destination_parents_are_rechecked_before_each_write(
     (repo / "d" / "b").write_text("second")
     monkeypatch.setattr(ts, "_child", lambda *args: "")
     monkeypatch.setattr(ts.review_docs, "modified_paths", lambda root: {"a", "d/b"})
-    monkeypatch.setattr(ts, "_untracked", lambda root: set())
+    monkeypatch.setattr(ts, "_untracked", lambda *_: set())
+    monkeypatch.setattr(ts, "_index", lambda *_: [])
 
     def copy(src: str, dst: str) -> None:
         assert Path(dst) == snap / "a", "write through a symlinked parent"
@@ -307,7 +310,8 @@ def test_escape_aborts_run_before_any_write(template, tmp_path, monkeypatch):
     monkeypatch.setattr(
         ts.review_docs, "modified_paths", lambda _: {"a.txt", "docs/kept.md"}
     )
-    monkeypatch.setattr(ts, "_untracked", lambda _: set())
+    monkeypatch.setattr(ts, "_untracked", lambda *_: set())
+    monkeypatch.setattr(ts, "_index", lambda *_: [])
     caught = None
     try:
         ts.snapshot_working_tree(str(template), str(scratch), {})
@@ -330,7 +334,8 @@ def test_internal_parent_link_and_missing_target(
         (snap / "docs").symlink_to("actual", target_is_directory=True)
     monkeypatch.setattr(ts, "_child", lambda *args: "")
     monkeypatch.setattr(ts.review_docs, "modified_paths", lambda _: {"docs/kept.md"})
-    monkeypatch.setattr(ts, "_untracked", lambda _: set())
+    monkeypatch.setattr(ts, "_untracked", lambda *_: set())
+    monkeypatch.setattr(ts, "_index", lambda *_: [])
     if linked:
         with pytest.raises(ts.SnapshotError, match="symlinked parent"):
             ts.snapshot_working_tree(str(template), str(scratch), {})
@@ -416,7 +421,8 @@ def test_a_directory_is_removed_before_copying_its_replacement(
 
     monkeypatch.setattr(ts, "_child", lambda *args: "")
     monkeypatch.setattr(ts.review_docs, "modified_paths", lambda _: {"replaced"})
-    monkeypatch.setattr(ts, "_untracked", lambda _: set())
+    monkeypatch.setattr(ts, "_untracked", lambda *_: set())
+    monkeypatch.setattr(ts, "_index", lambda *_: [])
     monkeypatch.setattr(shutil, "rmtree", lambda path: removed.append(path))
     monkeypatch.setattr(shutil, "copy2", copy)
     monkeypatch.setattr(os, "symlink", copy)
@@ -543,3 +549,152 @@ def test_the_supervisors_environment_refusal_is_the_one_entries_report(
     monkeypatch.setattr(ts.resource_limits, "run_bounded", refuse)
     with pytest.raises(ts.child_env.ChildEnvError, match="refused input"):
         ts._child(["git"], str(tmp_path), None, "git clone of the template checkout")
+
+
+def _committed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository holding a.txt and d/k.txt, both committed."""
+    for name, value in hermetic_git.git_env_vars(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    repo = tmp_path / "plain"
+    (repo / "d").mkdir(parents=True)
+    for rel in ("a.txt", "d/k.txt"):
+        (repo / rel).write_text("head\n", encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    return repo
+
+
+def _snapshot(repo: Path, tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    snap, not_checked = ts.snapshot_working_tree(
+        str(repo), str(scratch), ts.scratch_env(str(scratch), _DAY), skip=(".canary",)
+    )
+    return Path(snap), {row["item"]: row["reason"] for row in not_checked}
+
+
+def _change(path: Path, mode: int | None = None) -> None:
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("changed\n", encoding="utf-8")
+    if mode is not None:
+        path.chmod(mode)
+
+
+def _pipe(repo: Path) -> None:
+    (repo / "a.txt").unlink()
+    os.mkfifo(repo / "a.txt")
+
+
+def _closed(folder: str, mode: int, *, staged: bool = False):
+    def mutate(repo: Path) -> None:
+        _change(repo / folder / "k.txt")
+        if staged:
+            _git(repo, "add", "-A")
+        (repo / folder).chmod(mode)
+
+    return mutate
+
+
+def _closed_for_a_file(repo: Path) -> None:
+    (repo / "a.txt").unlink()
+    _closed("a.txt", 0)(repo)
+
+
+_NEEDS_USER = pytest.mark.skipif(
+    os.geteuid() == 0, reason="permission bits do not stop root"
+)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "named"),
+    [
+        pytest.param(_pipe, "a.txt", id="pipe"),
+        pytest.param(
+            lambda repo: _change(repo / "a.txt", 0),
+            "a.txt",
+            id="unreadable-file",
+            marks=_NEEDS_USER,
+        ),
+        pytest.param(_closed("d", 0, staged=True), "d", id="staged", marks=_NEEDS_USER),
+        # git itself reports no change here.
+        pytest.param(_closed("d", 0o400), "d/k.txt", id="unsearch", marks=_NEEDS_USER),
+        pytest.param(_closed("d", 0o100), "d", id="unlistable", marks=_NEEDS_USER),
+        pytest.param(_closed("n", 0), "n", id="untracked-000", marks=_NEEDS_USER),
+        pytest.param(
+            _closed("n", 0o400), "n/k.txt", id="untracked-400", marks=_NEEDS_USER
+        ),
+        pytest.param(_closed_for_a_file, "a.txt", id="for-file", marks=_NEEDS_USER),
+    ],
+)
+def test_a_change_the_snapshot_cannot_include_is_refused_by_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutate, named: str
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    mutate(repo)
+    try:
+        with pytest.raises(ts.SnapshotError) as caught:
+            _snapshot(repo, tmp_path)
+    finally:
+        for path in (repo / "d", repo / "n", repo / "a.txt"):
+            if path.exists():
+                path.chmod(0o700)
+    assert str(caught.value).startswith(named + ": "), caught.value
+    assert "then rerun" in str(caught.value)
+    assert _git(repo, "show", "HEAD:a.txt") == "head\n"
+
+
+@pytest.mark.parametrize("error", [PermissionError, FileNotFoundError])
+def test_a_copy_that_fails_is_a_snapshot_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[OSError]
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    _change(repo / "a.txt")
+
+    def fail(*args: str) -> None:
+        raise error(13, "no copy")
+
+    monkeypatch.setattr(shutil, "copy2", fail)
+    with pytest.raises(ts.SnapshotError, match="a.txt: .*no copy"):
+        _snapshot(repo, tmp_path)
+
+
+@pytest.mark.parametrize("shape", ["empty", "repository"])
+def test_what_is_left_out_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,sub" % head)
+    (repo / "sub").mkdir()
+    _git(repo, "commit", "-q", "-m", "submodule")
+    (repo / "a.txt").unlink()
+    (repo / "a.txt").mkdir()
+    nested = [repo / "n"] + ([repo / "a.txt"] if shape == "repository" else [])
+    for folder in nested:
+        folder.mkdir(exist_ok=True)
+        _git(folder, "init", "-q")
+        _change(folder / "x")
+    (repo / ".canary").mkdir(mode=0)
+    try:
+        snap, left_out = _snapshot(repo, tmp_path)
+    finally:
+        (repo / ".canary").chmod(0o700)
+    assert left_out == {
+        "a.txt": ts._EMPTIED_REASON,
+        "n": ts._NESTED_REASON,
+        "sub": ts._SUBMODULE_REASON,
+    }
+    assert not (snap / "a.txt").exists()
+    assert not (snap / "n").exists()
+
+
+def test_a_removed_submodule_is_still_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "update-index", "--add", "--cacheinfo", "160000,%s,sub" % head)
+    _git(repo, "commit", "-q", "-m", "submodule")
+    _git(repo, "update-index", "--force-remove", "sub")
+    assert _snapshot(repo, tmp_path)[1] == {"sub": ts._SUBMODULE_REASON}

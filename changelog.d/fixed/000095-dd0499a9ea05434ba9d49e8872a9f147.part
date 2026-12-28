@@ -1,0 +1,1 @@
+- The canary and the project audit no longer leave a change out of their copy of the template checkout without saying so. A path they cannot read, a pipe, socket or device, and a copy that fails now stop the run with exit 2 and name the path, and an untracked nested repository or a submodule is listed as not checked.
