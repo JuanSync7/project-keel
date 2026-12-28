@@ -2180,6 +2180,9 @@ version rather than a bare commit:
 - `make secret-scan` refuses a shallow clone with exit 13 and names
   `git fetch --unshallow`. It called the history clean having seen only the
   fetched commits. The CI files keel ships already fetch the full history.
+- A file `copier update` kept because you had edited it stays removed once you
+  `git rm` it, as the update's own line advises. The next update step put it
+  back while the update was uncommitted.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
