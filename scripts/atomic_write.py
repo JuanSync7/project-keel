@@ -96,8 +96,7 @@ def write_atomic(
             read = expected.encode("utf-8") if isinstance(expected, str) else expected
             with open(path, "rb") as now:
                 if now.read() != read:
-                    told = "%s changed after it was read, so it is left; run this again"
-                    raise OSError(told % path)
+                    raise OSError("%s changed after it was read; run this again" % path)
         os.replace(scratch, path)
     except BaseException as exc:
         if created:

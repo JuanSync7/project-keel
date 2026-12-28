@@ -2000,9 +2000,9 @@ output of an entry is put back and named when a rebuild would drop a line that n
 earlier build holds, fails, runs past `make_targets.refresh_timeout_seconds` or is stopped.
 **After a killed run your hand edit may no longer be in the file, and the gate still passes:
 copy it back from the path the next run prints**, in `keel-refresh-found/` in the git
-directory. A hand edit to a git-ignored file goes there too. A builder of yours that writes
-back a file it read must pass what it read as `expected=` to `scripts/atomic_write.py`, or a
-save during the build is lost. `make refresh` runs it alone. The proposed decision is
+directory, where a hand edit to a git-ignored file goes too. A builder of yours that writes
+back a file it read loses a save made meanwhile, unless it passes what it read as `expected=`
+to `scripts/atomic_write.py`. `make refresh` runs it alone. The proposed decision is
 [ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
 
 ## How the hooks are wired

@@ -1000,8 +1000,9 @@ def main(argv=None) -> int:
     try:
         write_if_changed(out, text, expected=old or None)
     except OSError as exc:
-        what = "build_corpus: the corpus was not written"
-        return report(ExitCode.USAGE, what, str(exc), "correct that, then run it again")
+        return report(
+            ExitCode.USAGE, "build_corpus: no write", str(exc), "run it again"
+        )
     gaps = sum(1 for n in corpus["nodes"] if not n["summary_source"])
     unowned = sum(1 for n in corpus["nodes"] if n["owner_source"] == "none")
     defaulted = sum(1 for n in corpus["nodes"] if n["owner_source"] == "default")

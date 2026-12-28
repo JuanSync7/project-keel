@@ -764,6 +764,50 @@ def test_a_second_signal_loses_nothing(slow):
     assert "ONE\nTWO\nhand\n" in slow.read("docs/out.txt") + _found(slow)
 
 
+# Runs refresh.py and sends it one signal just before a file is put back, or, when the
+# build is accepted, before the save is removed.
+_STOPPED = """\
+import os, runpy, signal, sys
+sys.path.insert(0, "scripts")
+import atomic_write
+number = int(sys.argv[1])
+write, unlink, sent = atomic_write.write_atomic, os.unlink, []
+def stop(path, ends):
+    if path.endswith(ends) and not sent:
+        sent.append(path)
+        os.kill(os.getpid(), number)
+        for _ in range(1000):
+            pass
+def put(path, data, **kw):
+    stop(path, "docs/out.txt")
+    write(path, data, **kw)
+def remove(path):
+    stop(path, "-saved.json")
+    unlink(path)
+atomic_write.write_atomic, os.unlink = put, remove
+sys.argv = ["scripts/refresh.py"]
+runpy.run_path("scripts/refresh.py", run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("hand", ["", "hand\n"])
+def test_a_stop_during_an_undo_or_an_acceptance_waits_for_its_end(
+    project, number, hand
+):
+    """An interrupt that fell into the undo left the builder's text in the tree."""
+    project.write("docs/source.txt", "three\n")
+    project.write("docs/out.txt", "ONE\nTWO\n" + hand)
+    argv = [sys.executable, "-c", _STOPPED, str(int(number))]
+    done = subprocess.run(
+        argv, cwd=project.root, env=project.env(), capture_output=True, text=True
+    )
+    assert done.returncode == 130, done.stderr
+    assert project.read("docs/out.txt") == ("ONE\nTWO\nhand\n" if hand else "THREE\n")
+    assert not os.path.exists(project.path(".git/keel-refresh-saved.json"))
+    assert not _found(project)
+
+
 @pytest.mark.parametrize("delay", [0.05, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3])
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGKILL])
 def test_a_signal_at_any_time_loses_no_text(project, number, delay):

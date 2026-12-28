@@ -40,9 +40,8 @@ named a command, and a person ran it. The command needed no judgement and lost n
   project's own in `before-gate`, because no other gate judges it. A git-ignored file is
   still rebuilt. An entry with no `check` whose output git tracks is refused.
 - **A rebuild never drops what it cannot remake.** A line that neither a commit nor the last
-  build holds was written by a person; that a check passed on it proves nothing. A git-ignored
-  file is rebuilt all the same, and a copy is kept when its bytes are not the last build's.
-  The corpus keeps a model-written summary or link while its source text is the same.
+  build holds is a person's, whatever a check says. A git-ignored file is rebuilt all the
+  same, and a copy kept when its bytes are not the last build's; the corpus keeps model text.
 - **A builder that writes back a file it read fails if the file changed since** (`expected=`
   in `scripts/atomic_write.py`); a project's own builder needs the same. Still lost is a save
   between that comparison and the rename, or into a generated part as its builder starts.

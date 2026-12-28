@@ -96,9 +96,7 @@ def _run(argv, limit, lock=()):
 def _paths(outputs):
     """The paths of an entry's outputs, with all that a directory among them holds."""
     walked = [part for rel in outputs for part in os.walk(os.path.join(ROOT, rel))]
-    under = [
-        os.path.join(d, name) for d, dirs, files in walked for name in dirs + files
-    ]
+    under = [os.path.join(d, n) for d, dirs, names in walked for n in dirs + names]
     return [*outputs, *[os.path.relpath(path, ROOT) for path in under]]
 
 
@@ -153,6 +151,12 @@ class _Run:
 
     def __init__(self):
         self.rebuilt, self.quiet, self.stuck, self.own = set(), [], {}, {}
+        self.held = self.stopped = False
+
+    def stop(self, _signum):
+        self.stopped = True
+        if not self.held:  # an undo or an acceptance under way ends first
+            raise KeyboardInterrupt
 
     def keep(self):
         try:
@@ -166,10 +170,8 @@ class _Run:
         if _lost(path, text, held):
             kept = os.path.join(self.found, _digest(text))
             atomic_write.write_atomic(kept, os.fsencode(text), mode=0o600)
-            told = (
-                "refresh: %s may have lost text you wrote, and no gate fails for it; "
-            )
-            print((told + "copy it back from %s") % (path, kept))
+            told = "refresh: %s may have lost text you wrote, and no gate fails for "
+            print((told + "it; copy it back from %s") % (path, kept))
 
     def recover(self):
         """Forget a killed run's build. The tree may have moved on since, so nothing is
@@ -238,8 +240,9 @@ class _Run:
                 failed = _run(entry["check"], self.limit)[0]
                 wrote = {} if failed else after
                 found += ["its check still fails after its builder ran"] * bool(failed)
-            faults = found
+            self.held, faults = True, found
         finally:
+            self.held = True
             try:
                 if faults:
                     self.stuck[name] = "; ".join(faults)
@@ -256,6 +259,9 @@ class _Run:
             built.update(wrote if judged else {p: _digest(after[p]) for p in after})
             self.keep()
             os.unlink(self.saved)
+        self.held = False
+        if self.stopped:
+            raise KeyboardInterrupt
         return changed
 
     def committed(self, entries, key, judge_only, pool):
@@ -323,9 +329,8 @@ def _refresh(before, run):
     path = git_tree.read_only_git(ROOT, "rev-parse", "--git-path", "keel-refresh.json")
     run.path = os.path.join(ROOT, path.strip())
     run.saved = run.path[:-5] + "-saved.json"
-    # Shared by every worktree, so removing one deletes no kept text.
     shared = git_tree.read_only_git(ROOT, "rev-parse", "--git-common-dir").strip()
-    run.found = os.path.join(ROOT, shared, "keel-refresh-found")
+    run.found = os.path.join(ROOT, shared, "keel-refresh-found")  # outlives a worktree
     # One run at a time: a second waits, then finds nothing left to do.
     run.lock = os.open(os.path.dirname(run.path), os.O_RDONLY)
     try:
@@ -337,7 +342,7 @@ def _refresh(before, run):
         sys.stderr.write("refresh: %s\n" % unlocked if unlocked else "")
         run.state = _load(run.path, "built") or {"built": {}}
         run.recover()
-        owner = resource_limits.shutdown_owner("refresh", _stop)
+        owner = resource_limits.shutdown_owner("refresh", run.stop)
         with ThreadPoolExecutor(len(entries) + 1) as pool, owner:
             # A gate judges keel's own files next, and nothing else judges a project's.
             if unattended and before == "gate":
@@ -350,10 +355,6 @@ def _refresh(before, run):
         run.keep()
     finally:
         os.close(run.lock)
-
-
-def _stop(_signum):
-    raise KeyboardInterrupt
 
 
 @child_env_errors
