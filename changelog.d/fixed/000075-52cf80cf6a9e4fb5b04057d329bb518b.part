@@ -1,0 +1,3 @@
+- `make secret-scan` refuses a shallow clone with exit 13 and names
+  `git fetch --unshallow`. It called the history clean having seen only the
+  fetched commits. The CI files keel ships already fetch the full history.

@@ -884,6 +884,12 @@ def log_commits(root, options):
     ]
 
 
+def is_shallow(root):
+    """True when the repository holds only the newest part of its history, as a
+    `git clone --depth` leaves it. Raises as log_commits does."""
+    return _git(root, "rev-parse", "--is-shallow-repository").strip() == b"true"
+
+
 def through_symlink(root, paths):
     """The project-relative POSIX *paths* that do not resolve to themselves
     under *root*: some component, or the path itself, is a symlink, wherever it

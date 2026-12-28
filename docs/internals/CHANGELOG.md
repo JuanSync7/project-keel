@@ -2177,6 +2177,9 @@ version rather than a bare commit:
   running ones are ended with everything they started. It ran every queued
   project first. A step past its timeout now ends its gate's goals too, each of
   which has a process group of its own (keel checkout only).
+- `make secret-scan` refuses a shallow clone with exit 13 and names
+  `git fetch --unshallow`. It called the history clean having seen only the
+  fetched commits. The CI files keel ships already fetch the full history.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
