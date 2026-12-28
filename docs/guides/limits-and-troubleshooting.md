@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -1397,6 +1397,7 @@ for the evidence about the browser runner's settings.
 | `make canary` ends with exit 13 and `there is no answer set to render` | config/project.json `canary.answer_sets` is empty | add a set to `canary.answer_sets`, then run the target again |
 | `make canary` ends with exit 14 and `the canary settings are refused`, `an answer set is not a plain name mapped to an object of answers` or `the run date is refused` | a `canary` key, or `evidence.run_date`, in config/project.json is missing or wrong, or a set name is not one plain segment of letters, digits, `.`, `_` or `-` | fix the key the message names; config/project.json's `canary._comment` says what each key holds |
 | `make canary` ends with exit 14 and `an answer set names a question copier.yml does not ask`, each `<set>.<key>` | a key of a config/project.json `canary.answer_sets` set is not a question copier.yml asks, as with a misspelt name; copier would ignore it and render that question's default | spell the key as copier.yml names its question, or drop it from the set |
+| `make canary` ends with exit 130 and `the canary was interrupted` | Ctrl-C ended it: queued projects were not started, and the running ones were ended and kept | run it again; the next run replaces the kept projects |
 | `make canary` ends with exit 1 and `the template's copier.yml could not be read` | PyYAML, which copier brings, is not installed for the interpreter `make` runs, or copier.yml does not parse to a mapping | install the template extra with `pip install -e '.[template]'`, or fix copier.yml as the message says |
 | `make canary` ends with exit 14 and `a canary run path escapes its scratch root` or `the canary scratch outputs are refused` | a run directory, answer-set output or scratch environment file resolves outside `canary.scratch_root`, loops or has an unreadable ancestor | replace the escaping link or path with a destination inside the configured scratch root, then rerun. |
 | `make canary` ends with exit 14 and `a canary run path is a link or escapes its scratch root` | the canary refuses a link at a project directory or an entry that escapes `canary.scratch_root` while preparing the render pairs | remove the link the message names and keep run entries inside `canary.scratch_root`, then rerun |
