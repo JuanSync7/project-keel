@@ -240,7 +240,13 @@ def test_mentions_never_make_strict_fail(tmp_path, monkeypatch, capsys):
     (tmp_path / "a.md").write_text("`nowhere/x.py`\n", encoding="utf-8")
     monkeypatch.setattr(review_docs, "collect", lambda root: [])
     assert review_docs.main(["--root", str(tmp_path), "--strict"]) == 0
-    assert "unresolved mention" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    # The gate runs on every commit, so it counts the mentions and names the
+    # report that lists them: hundreds of lines hid what a commit must fix.
+    assert "1 unresolved mention" in out and "make advise" in out
+    assert "MENTION" not in out
+    assert review_docs.main(["--root", str(tmp_path)]) == 0
+    assert "MENTION a.md:1: `nowhere/x.py`" in capsys.readouterr().out
 
 
 # --- change openers: advisory, since a participle or "now" is as often a present claim

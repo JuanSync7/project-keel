@@ -1,0 +1,1 @@
+- A commit no longer prints hundreds of `MENTION` lines. The doc-review hook and `make check-docs` count the backticked names that resolve to nothing, and `make advise` lists them.

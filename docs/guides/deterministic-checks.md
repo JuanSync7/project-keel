@@ -2010,7 +2010,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 | `openapi` | `python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent, and how to build `.venv` where there is none) |
 | `aad-schema` | `python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent, and how to build `.venv` where there is none) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (absent config opts out with exit 0 and one stderr line naming the unrun check, why and how to enable it; unreadable or dangling config refuses with exit 2; missing opted-in cdmon refuses with exit 11; tool failure reports failure and keeps its status; `verbose: true` exposes passing opt-out output) |
-| `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
+| `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions are counted, and `make advise` lists them; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
 | `secret-scan` | `python3 scripts/scan_secrets.py --staged-or-history`, running the recorded scanner over the index the commit would carry, or over every commit when `pre-commit run --all-files` stages nothing; pre-commit skips it when a commit adds or changes no file (section 15), and it is exit 11 until `make secrets-install` has run |
 | `not-checked` | nothing: its line in every commit's output says that types and tests are not checked there, and names `make verify` |

@@ -2177,12 +2177,16 @@ version rather than a bare commit:
   terminal to open, and `PAGER` and `GIT_PAGER` are `cat`.
 - check_M also refuses a `# ruff: disable[CODE]` comment that nothing closes, and a `# ruff: file-ignore[CODE]` comment, when a code is not declared for that path in `config/practices.json` `rulesets.ruff.per_file_ignores`. Such a comment hides a rule for the rest of the file, as `# ruff: noqa` does. A project that has one sees a new error naming the file and line: declare the code, or close the range with `# ruff: enable[CODE]`.
 - The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
+- The first `make verify` of a generated project no longer fails its secret scan on `config/shipped-targets.json`. The scanner took the digest of the `secret-scan` target for a key; digests are now written `sha256:<hex>`. A project that already committed the old record keeps the finding in its history: excuse it under `secrets.scanner.exclusions`.
 - `scripts/template_snapshot.py` hides only the lines of a failed git command's output that hold an `@`, where one such line hid all of them.
 - SIGQUIT (Ctrl-\) ends every goal of `make verify`, as Ctrl-C, SIGTERM and
   SIGHUP do. It ended the evidence writer alone and left the goals running.
 - The two jobs that write document stamps, `stamp_docs.py` and `restamp_docs.py`, now stop with exit 2 and name the folder when one cannot be listed, instead of skipping its documents. Outside a git work tree only for `restamp_docs.py`, which otherwise asks git.
+- `make setup` finishes in a project whose path contains a space. It passed make the absolute path of `.venv/bin/python`, which the recipes split, so the secret scanner and the npm packages were never installed.
+- A project generated in a folder that a repository above it ignores is stamped with the generation day. `scripts/jobs/restamp_docs.py` asked that repository for its worklist, got an empty one and left the template's dates, so the project's first commit was stale.
 - Ctrl-Z pauses the goals of `make verify` together with it, and `fg` continues
   both. The goals ran on while the gate was paused.
+- A project generated with `backend_python` at `>=3.11` or higher passes its first `make lint`. ruff sorts `tomllib` elsewhere from 3.11, and `scripts/new_test.py` imported it at the top, which also stopped `make new-test` on 3.10.
 - Ctrl-C ends `make canary` at once: queued projects are not started, and the
   running ones are ended with everything they started. It ran every queued
   project first. A step past its timeout now ends its gate's goals too, each of
@@ -2190,13 +2194,18 @@ version rather than a bare commit:
 - `make secret-scan` refuses a shallow clone with exit 13 and names
   `git fetch --unshallow`. It called the history clean having seen only the
   fetched commits. The CI files keel ships already fetch the full history.
+- A commit no longer prints hundreds of `MENTION` lines. The doc-review hook and `make check-docs` count the backticked names that resolve to nothing, and `make advise` lists them.
+- The commit-subject refusal lists the types to choose from, and the endpoint gate prints the `@pytest.mark.endpoint(...)` line a scenario needs. Both named only the rule, so the reader had to search for the words.
 - A file `copier update` kept because you had edited it stays removed once you
   `git rm` it, as the update's own line advises. The next update step put it
   back while the update was uncommitted.
 - A file `copier update` puts back keeps the group write permission the umask
   gives every other file, so a checkout a group shares stays writable.
+- A project whose path contains a space passes its own test suite. 43 tests failed there: they handed make, or a `#!` line, the unquoted path of `.venv/bin/python`.
 - `copier update` resolves a conflict that is only a document's date in a
   repository with sha256 object names too. The job exited 2 there.
+- The README no longer says `models/` can be deleted. Following its steps left `make typecheck` and the unit tests failing, because agents, evals, `mcp/` and `scripts/` import that package.
+- The `pip install` command that `make check-venv` prints runs as pasted when the path of the project contains a space.
 - The `openai-compatible` model backend accepts a complete reply whose
   `finish_reason` is `eos`, a value some servers send where others send `stop`.
 - Search over the project's index reads words in any script: Cyrillic and Hindi

@@ -785,7 +785,10 @@ def _left_out(path, entries):
     parts = path.split("/")
     for entry in entries:
         wanted = entry.split("/")
-        if len(wanted) <= len(parts) and all(map(fnmatch.fnmatchcase, parts, wanted)):
+        if len(wanted) <= len(parts) and all(
+            fnmatch.fnmatchcase(part, wanted[i])
+            for i, part in enumerate(parts[: len(wanted)])
+        ):
             return True
     return False
 

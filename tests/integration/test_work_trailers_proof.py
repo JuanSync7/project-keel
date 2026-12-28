@@ -408,6 +408,9 @@ def test_subject_cli(toy, interpreter, message, expected):
     assert proc.returncode == expected, proc.stderr
     if expected == 1:
         assert "commit_subject" in proc.stderr and "wip" in proc.stderr
+        # The words to choose from, so nobody has to open the manifest.
+        types = json.loads((root / "config/project.json").read_text())
+        assert ", ".join(types["commit_subject"]["types"]) in proc.stderr
     if expected == 2:
         assert "cannot read message" in proc.stderr
 
