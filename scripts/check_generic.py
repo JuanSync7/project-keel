@@ -371,7 +371,7 @@ def _picked(cell, keys, bindings):
         table = dict(enumerate(getattr(node, "elts", [])))
     if None in keys or not keys <= set(table):
         return [cell]
-    return [table[key] for key in keys]
+    return [value for key, value in table.items() if key in keys]
 
 
 def _expected_cells(definition, bindings):
