@@ -1,0 +1,1 @@
+| `GH_TOKEN` | string | unset; the workflow gives it the run's own token | a GitHub token that may read workflow runs | `.github/workflows/suite-shards.yml` | Lets a push's run ask whether a pull request's run is testing the same commit. | anything outside that workflow's `plan` job | keel maintainers only |
