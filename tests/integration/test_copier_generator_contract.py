@@ -911,7 +911,7 @@ def test_each_update_command_is_one_its_script_accepts(command, monkeypatch):
         raise _Parsed
 
     script = _ROOT / command[0]
-    monkeypatch.syspath_prepend(str(script.parent))
+    monkeypatch.syspath_prepend(str(_ROOT / "scripts" / "jobs"))
     monkeypatch.setattr(argparse.ArgumentParser, "parse_args", parsed)
     with pytest.raises(_Parsed):
         importlib.import_module(script.stem).main(command[1:])
