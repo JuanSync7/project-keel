@@ -1188,7 +1188,8 @@ def _claims_the_old_interpreter():
     that says it of another file enrols its own file too: word that differently."""
     found = [
         path
-        for path in sorted((_ROOT / "scripts").rglob("*.py"))
+        for dirpath, _dirs, files in cs.walk(str(_ROOT / "scripts"))
+        for path in [Path(dirpath, name) for name in files if name.endswith(".py")]
         if "3.6-safe" in path.read_text(encoding="utf-8")
     ]
     assert found, "no script says it is 3.6-safe -- zero items"

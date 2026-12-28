@@ -11,7 +11,6 @@ that cannot be read exits 1 and writes nothing.
 """
 
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -128,7 +127,7 @@ def test_no_digest_in_the_record_is_shaped_like_a_key(tmp_path):
     digests = list(record["shared"])
     digests += list(record["programs"].values()) + list(record["targets"].values())
     assert len(digests) > 99
-    assert [d for d in digests if re.search(r"[\w.=+/-]{10}", d)] == []
+    assert [d for d in digests if max(map(len, d.split(":"))) >= 10] == []
     assert len(set(record["targets"].values())) == len(record["targets"])
 
 

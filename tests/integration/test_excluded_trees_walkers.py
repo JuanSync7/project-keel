@@ -1149,6 +1149,7 @@ _INVENTORY = {
     ),
     "tests/integration/test_gate_scope.py": (
         (
+            ("_claims_the_old_interpreter", "cs.walk(str(_ROOT / 'scripts'))"),
             ("_third_party_imports", "cs.walk(str(root))"),
             (
                 "test_every_shipped_description_of_the_gate_names_the_real_check_range",
