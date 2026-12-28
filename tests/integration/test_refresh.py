@@ -366,10 +366,14 @@ def test_a_stopped_run_puts_the_files_back_and_ends_the_builder(slow, number):
     assert not os.path.exists(slow.path("docs/late.txt"))
 
 
+def _kept(project):
+    folder = project.root / ".git" / "keel-refresh-found"
+    return list(folder.glob("*"))
+
+
 def _found(project):
     """The texts in keel-refresh-found/, joined."""
-    folder = project.root / ".git" / "keel-refresh-found"
-    return "".join(p.read_text() for p in folder.glob("*"))
+    return "".join(path.read_text() for path in _kept(project))
 
 
 def _kill(project, body=_SLOW, outputs=("docs/out.txt",)):
@@ -642,8 +646,7 @@ def test_every_file_that_holds_text_is_private(project):
     held = [project.root / ".git" / "keel-refresh-saved.json"]
     assert [stat.S_IMODE(path.stat().st_mode) for path in held] == [0o600]
     project.refresh()
-    held = [project.root / ".git" / "keel-refresh.json"]
-    held += (project.root / ".git" / "keel-refresh-found").iterdir()
+    held = [project.root / ".git" / "keel-refresh.json", *_kept(project)]
     assert len(held) > 1
     assert {stat.S_IMODE(path.stat().st_mode) for path in held} == {0o600}
 
