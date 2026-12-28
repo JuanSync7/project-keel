@@ -92,7 +92,7 @@ everything and therefore expect the project interpreter.
 | Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy` |
 | Derived files | `scripts/refresh.py` | report | ≥3.10 | Runs before a gate and in the commit hook, and judges nothing a gate judges: it rebuilds each derived file whose source changed and names it. "Derived files rebuild themselves" below says when it only checks and when it stops |
 | Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
-| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. A failed git stops the gate with its status; a repository discovery mismatch stops it naming both directories. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
+| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. A failed git stops the gate with its status; a repository discovery mismatch stops it naming both directories. A gate a person runs, or a commit, writes the date first (`scripts/jobs/restamp_docs.py`) |
 | Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
 | Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — never fails the build (see [coding-practices](coding-practices.md)) |
 
@@ -926,7 +926,7 @@ the real owner there repairs every node under it. Another line counts, and
 lists, the nodes that name no owner source (missing, null, or outside the
 CONVENTIONS §12 set): their owner is unknown, which is not `none`. build_corpus
 writes that where a `README.md` above the node cannot be read, so the line
-says to repair that `README.md`, or state an owner on the node, then rebuild. A last line counts the nodes with a real owner. `--json` lists the unowned nodes only, the shape
+says to repair that `README.md`, or state an owner on the node. A last line counts the nodes with a real owner. `--json` lists the unowned nodes only, the shape
 `agents/index_enforcer` reads as its owner gaps. Does not fail the build.
 
 **Run.** `python scripts/accountability_report.py`
@@ -1996,13 +1996,12 @@ the check exits 1 when the file is stale, and leaving it out declares a git-igno
 | `CI` or `RALPH` set (`make_targets.unattended_vars`) | rebuilt | never written; a stale one fails its check |
 
 It builds no git-ignored file that is absent, and nothing when no source changed. Every
-output of an entry is put back and named when a rebuild would drop a line that no commit
-and no earlier build of a committed file holds, when the builder fails or runs past
-`make_targets.refresh_timeout_seconds`, and when you stop the run. The next run undoes one
-that was killed, and keeps what stood there until then in `keel-refresh-found/` in the git
-directory. It keeps the generated text of `wiki/corpus.json` wherever the source text is
-the same, and stops when it cannot read that file. `make refresh` runs it alone. The
-proposed decision is [ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
+output of an entry is put back and named when a rebuild would drop a line that no commit or
+earlier build holds, fails, runs past `make_targets.refresh_timeout_seconds` or is stopped.
+After a killed run nothing is put back. Text that either took out of a file is kept in
+`keel-refresh-found/` in the git directory, and the run prints where. `make refresh` runs it
+alone. The proposed decision is
+[ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
 
 ## How the hooks are wired
 
@@ -2157,12 +2156,12 @@ recipe runs `scripts/gate_evidence.py`, which runs each goal (`preflight`, `chec
 writes the record to `<evidence.dir>/<gate>.json`: `.evidence/verify.json`,
 with config/project.json `evidence.dir` = `.evidence`.
 
-**What runs at the same time.** `preflight` runs alone. Once it has passed, `test`
-starts and runs beside the other goals, which still run one after another. Their
-output comes first, as they produce it; the output of `test` follows, whole. It
-goes through a file, so pytest does not colour it. A goal cannot open `/dev/tty`:
-a prompt in one fails and does not wait. When the gate has a terminal, `PAGER` and
-`GIT_PAGER` are `cat` for its goals.
+**What runs at the same time.** `before-gate` runs first and may rebuild files; the record
+describes the tree it left, and is red when it fails. `preflight` then runs alone. Once it
+has passed, `test` starts and runs beside the other goals, which still run one after another.
+Their output comes first, as they produce it; the output of `test` follows, whole and
+uncoloured. A goal cannot open `/dev/tty`: a prompt in one fails and does not wait. When the
+gate has a terminal, `PAGER` and `GIT_PAGER` are `cat` for its goals.
 
 - **A failing goal stops the run.** `test` and every process in its group are
   ended, SIGTERM first and SIGKILL five seconds later, and the record says
@@ -2278,13 +2277,11 @@ real gate twice and compares them.
   - the tree changed during the run
   - the checks could not run
   - the writer itself crashed
-- **An interrupted run.** A red placeholder (`incomplete`) is written before
-  the first goal, so an interrupted run never leaves an earlier green record
-  standing. If initial publication fails, the writer removes the previous
-  record before retrying publication, including when there are no goals.
-  It reports a red record only after publishing one; an unwritable record is
-  reported as a publication failure with exit 1 (`FAILED`). If the directory
-  also refuses removal, the earlier record can remain and the run fails.
+- **An interrupted run.** A red placeholder (`incomplete`) is written before `before-gate`,
+  so no interrupted run leaves an earlier green record standing. If that write fails, the
+  writer removes the previous record and tries again, also when there are no goals. A record
+  it cannot write is exit 1 (`FAILED`); if the directory also refuses the removal, the
+  earlier record can remain.
 
 An unknown value is `null`, never `0`. Outside git, `commit`, `dirty` and
 `tree_digest` are null, and the goals alone decide the result. Under

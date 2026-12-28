@@ -161,15 +161,14 @@ canary: ## [read] Render each configured answer set fresh and as an update from 
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/canary.py $(CANARY_FLAGS)
 
-# A person's gate first rebuilds what their change made stale. `[local]` still says what
-# the gate itself does: scripts/refresh.py writes no file git lists while CI or RALPH is
-# set, a sub-make skips it, and a failed rebuild is the gate's to judge
+# `[local]`, though a person's gate first rebuilds what their change made stale: while CI
+# or RALPH is set scripts/refresh.py writes no file git lists
 # (docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
 .PHONY: refresh before-gate
 refresh: check-python ## [tree] Rebuild every derived file whose source changed; the gates and the commit hook do it by themselves
 	$(PY) scripts/refresh.py
 before-gate: ## [local] What a gate runs first: rebuild stale git-ignored files and, unless CI or a gate runner calls, committed ones, naming each
-	@[ "$(MAKELEVEL)" != 0 ] || $(PY) scripts/refresh.py --before gate
+	@$(PY) scripts/refresh.py --before gate
 
 check: ## [local] Validate structure + frontmatter (3.6-safe)
 	$(PY) scripts/check_structure.py
@@ -196,7 +195,7 @@ check-fragments: check-python before-gate ## [local] Fail stale reference tables
 check-docs: before-gate check check-fragments ## [local] The structure gate + strict doc freshness: what every doc-review edit is gated on
 	$(PY) scripts/jobs/review_docs.py --strict
 
-restamp-docs: ## [tree] Set a stale `updated:` to today on every changed, new or committed-stale doc (the fix check-docs names)
+restamp-docs: ## [tree] Set a stale `updated:` to today on every changed, new or committed-stale doc; the gates and the commit hook do it by themselves
 	$(PY) scripts/jobs/restamp_docs.py
 
 doc-review: check-python ## [local] Review the docs (dry-run: findings, rules, baseline; no model, writes nothing)
@@ -216,20 +215,17 @@ check-generic: advise ## [local] Alias for `advise` (the generic-solution + prac
 long-scripts: ## [local] Propose the scripts whose last run recorded by scripts/launch.py took longer than config/project.json launcher.long_after_seconds and that launcher.long_scripts does not list
 	$(PY) scripts/long_scripts.py
 
-# The goals sit on the driver's `$(MAKE)` line, not on the prerequisite list: make
-# stops at a failed prerequisite and never runs the recipe, so a red gate would
-# leave an earlier green record standing. scripts/gate_evidence.py runs each goal,
+# No prerequisites, before-gate included: make stops at a failed one and never runs the
+# recipe, so an earlier green record would stand. scripts/gate_evidence.py runs each goal,
 # passes the first failing code through and writes the record to config/project.json
-# evidence.dir (an ignored path, so [local] stays true). check_W reads the goals of
-# this `$(MAKE)` line, so the label still closes over all ten. make runs a
-# `$(MAKE)` line even under -n; the driver reads -n/-q/-t from MAKEFLAGS and writes
-# nothing then. -j reaches each goal's own make, never the list of goals: the driver
-# runs them in this order, but starts each goal GATE_ALONGSIDE names right after the
-# first one and lets it run beside the rest. `test` is last, so any goal that fails
-# ends the test run early. `make verify GATE_ALONGSIDE=` runs them all in turn.
+# evidence.dir (an ignored path, so [local] stays true). check_W reads the goals of this
+# `$(MAKE)` line, which make runs even under -n: the driver reads -n/-q/-t from MAKEFLAGS
+# and writes nothing then. -j reaches each goal's own make, never the list of goals.
+# GATE_ALONGSIDE names what runs beside the rest once the first goal has passed; `test`
+# is last, so any goal that fails ends it early.
 GATE_ALONGSIDE ?= test
-verify: before-gate ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + traceability + evals + frontend tests + shell tests + tests) and write their evidence record to config/project.json evidence.dir
-	$(PY) scripts/gate_evidence.py --gate $@ --alongside "$(GATE_ALONGSIDE)" -- $(MAKE) preflight check-all secret-scan lint typecheck trace eval test-fe test-sh test
+verify: ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + traceability + evals + frontend tests + shell tests + tests) and write their evidence record to config/project.json evidence.dir
+	$(PY) scripts/gate_evidence.py --gate $@ --rebuild before-gate --alongside "$(GATE_ALONGSIDE)" -- $(MAKE) preflight check-all secret-scan lint typecheck trace eval test-fe test-sh test
 
 # JUNIT_XML is empty unless scripts/gate_evidence.py sets it per goal: pytest then
 # writes its own junit report, the only source of the evidence record's test

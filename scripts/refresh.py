@@ -148,36 +148,46 @@ class _Run:
         except OSError as exc:  # noqa: DROP001 -- said here; the next run judges every file again
             sys.stderr.write("refresh: cannot record what is current: %s\n" % exc)
 
-    def undo(self, texts, outputs, aside=None):
-        """Give each output its saved text; return the paths that changed. With *aside*,
-        text found there that nothing else holds is kept in that folder."""
-        now = _texts(outputs)
-        undone = _changed(texts, now)
-        for path in undone:
-            old, raw = texts.get(path), os.fsencode(now.get(path, ""))
-            if aside and _lost(path, now.get(path, ""), old or "", self.state["built"]):
-                kept = os.path.join(aside, hashlib.sha256(raw).hexdigest()[:12])
-                atomic_write.write_atomic(kept, raw)
-                print("refresh: what stood in %s until now is in %s" % (path, kept))
-            if old is None:
-                os.unlink(os.path.join(ROOT, path))
-            else:
-                atomic_write.write_atomic(os.path.join(ROOT, path), os.fsencode(old))
-        os.unlink(self.saved)
-        return undone
+    def aside(self, path, text, held=""):
+        """Keep *text*, once in *path*, if a line of it is not in *held*, git or a build."""
+        if _lost(path, text, held, self.state["built"]):
+            raw = os.fsencode(text)
+            kept = os.path.join(self.found, hashlib.sha256(raw).hexdigest()[:12])
+            atomic_write.write_atomic(kept, raw, mode=0o600)
+            told = "refresh: text of %s that no commit or build holds is in %s"
+            print(told % (path, kept))
 
-    def recover(self, may_write):
-        """Undo a build that a kill or a power cut stopped, or leave it to a later run."""
-        aside = os.path.join(os.path.dirname(self.path), "keel-refresh-found")
+    def recover(self):
+        """Forget a killed run's build. The tree may have moved on since, so nothing is
+        written there: of each file that differs from the save, both texts are kept."""
         saved = _load(self.saved, "texts")
         if not saved and os.path.lexists(self.saved):
             raise OSError("%s cannot be read; move it away" % self.saved)
-        for name, outputs in saved.get("entry", {}).items():
-            if not may_write and set(outputs) - git_tree.ignored_among(ROOT, outputs):
-                self.stuck[name] = "a killed run left it half built; run `make refresh`"
-                return
-            for path in self.undo(saved["texts"], outputs, aside):
-                print("refresh: %s: undid a killed run's build of %s" % (name, path))
+        self.cut = saved.get("outputs", [])
+        now = _texts(self.cut)
+        for path in _changed(saved.get("texts", {}), now):
+            self.aside(path, saved["texts"].get(path, ""))
+            self.aside(path, now.get(path, ""))
+            self.state["built"][path] = now.get(path, "")  # kept, so it may be dropped
+        if saved:
+            self.keep()
+            os.unlink(self.saved)
+
+    def undo(self, before, modes, outputs, wrote):
+        """Put *before* back and return the paths that changed. Only *wrote* is surely
+        the builder's own text, so any other is kept aside."""
+        now = _texts(outputs)
+        undone = _changed(before, now)
+        for path in undone:
+            full, old = os.path.join(ROOT, path), before.get(path)
+            if now.get(path) != wrote.get(path):
+                self.aside(path, now.get(path, ""), old or "")
+            if old is None:
+                os.unlink(full)
+            else:
+                atomic_write.write_atomic(full, os.fsencode(old), mode=modes[path])
+        os.unlink(self.saved)
+        return undone
 
     def build(self, name, entry, stamped):
         """Run one builder and return the paths it changed: all it wrote is accepted, or
@@ -190,35 +200,42 @@ class _Run:
             before = _texts(outputs)
             for link in git_tree.through_symlink(ROOT, [*outputs, *before]):
                 raise OSError("%s is a link or under one; name the real file" % link)
-            saved = json.dumps({"entry": {name: outputs}, "texts": before})
+            modes = {p: os.stat(os.path.join(ROOT, p)).st_mode & 0o7777 for p in before}
+            saved = json.dumps({"outputs": outputs, "texts": before})
             if not alone:
                 atomic_write.write_atomic(self.saved, saved, mode=0o600)
         except OSError as exc:  # noqa: DROP001 -- kept in `stuck` as the reason main prints
             self.stuck[name] = "not rebuilt, its files cannot be saved first: %s" % exc
             return []
-        faults = ["the run was stopped"]
+        faults, wrote = ["the run was stopped"], {}
         try:
             # The builder holds the lock too, so the next run waits for a killed one's.
             status, _out, err = _run(entry["build"], self.limit, [self.lock])
+            found = [err.strip() or "its builder exited %d" % status] if status else []
             after = _texts(outputs)
-            faults = [err.strip() or "its builder exited %d" % status] if status else []
             for path, text in before.items() if judged else ():
                 lost = _lost(path, text, after.get(path, ""), built)
                 if lost:
                     told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds, "
                     told += "the first `%s`; move them to its source or delete them"
-                    faults.append(told % (path, len(lost), lost[0]))
+                    found.append(told % (path, len(lost), lost[0]))
+            if judged and not status:
+                # Only a passing check proves that nobody else wrote there meanwhile.
+                failed = _run(entry["check"], self.limit)[0]
+                wrote = {} if failed else after
+                found += ["its check still fails after its builder ran"] * bool(failed)
+            faults = found
         finally:
             try:
                 if faults:
                     self.stuck[name] = "; ".join(faults)
-                    undone = [] if alone else self.undo(before, outputs)
+                    undone = [] if alone else self.undo(before, modes, outputs, wrote)
                     self.stuck[name] += "; put back " * bool(undone) + ", ".join(undone)
             finally:
                 changed = _changed(before, _texts(outputs))
                 self.rebuilt.update(changed if "check" in entry else ())
         if not (faults or alone):
-            built.update(after if judged else {})
+            built.update(wrote)
             self.keep()
             os.unlink(self.saved)
         return changed
@@ -230,9 +247,10 @@ class _Run:
         turns = []
         for _ in range(len(entries) + 1):
             now, names = key(), [name for name in entries if name not in self.stuck]
+            texts = [_texts(entries[name]["outputs"]) for name in names]
             ran = pool.map(lambda name: _run(entries[name]["check"], self.limit), names)
             done = len(turns)
-            for name, (status, out, err) in zip(names, ran, strict=True):
+            for name, text, (status, out, err) in zip(names, texts, ran, strict=True):
                 why = err.strip() or "its check exited %d" % status
                 if status == ExitCode.FAILED and not judge_only:
                     if self.build(name, entries[name], out.splitlines()):
@@ -242,7 +260,7 @@ class _Run:
                 elif status:
                     self.stuck[name] = why
                 else:
-                    self.state["built"].update(_texts(entries[name]["outputs"]))
+                    self.state["built"].update(text)
             if len(turns) == done:
                 return "" if self.stuck else now
         for name in {name for name in turns if turns.count(name) > 1}:
@@ -251,7 +269,8 @@ class _Run:
 
     def ignored(self, entries, now):
         """Rebuild the git-ignored files that exist, if anything changed since then."""
-        entries = {n: e for n, e in entries.items() if _texts(e["outputs"])}
+        here = [*filter(_texts, [e["outputs"] for e in entries.values()]), self.cut]
+        entries = {n: e for n, e in entries.items() if e["outputs"] in here}
 
         def stats():
             paths = [p for e in entries.values() for p in _texts(e["outputs"])]
@@ -288,7 +307,7 @@ def _refresh(before, run):
 
     path = git_tree.read_only_git(ROOT, "rev-parse", "--git-path", "keel-refresh.json")
     run.path = os.path.join(ROOT, path.strip())
-    run.saved = run.path[: -len(".json")] + "-saved.json"
+    run.saved, run.found = [run.path[:-5] + end for end in ("-saved.json", "-found")]
     # One run at a time: a second waits, then finds nothing left to do.
     run.lock = os.open(os.path.dirname(run.path), os.O_RDONLY)
     try:
@@ -299,9 +318,7 @@ def _refresh(before, run):
             unlocked = atomic_write.lock_folder(run.lock, wait=True)
         sys.stderr.write("refresh: %s\n" % unlocked if unlocked else "")
         run.state = _load(run.path, "built") or {"built": {}}
-        run.recover(not unattended and before != "commit")
-        if run.stuck:
-            return
+        run.recover()
         owner = resource_limits.shutdown_owner("refresh", _stop)
         with ThreadPoolExecutor(len(entries) + 1) as pool, owner:
             # A gate judges keel's own files next, and nothing else judges a project's.

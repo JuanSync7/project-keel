@@ -1347,6 +1347,11 @@ _INVENTORY = {
         "not-source",
         "snapshots a temporary tree and its fragment files",
     ),
+    "tests/integration/test_refresh.py": (
+        (("_found", "folder.glob('*')"),),
+        "not-source",
+        "lists the texts a run kept in a scratch project's git directory",
+    ),
     "tests/integration/test_requirement_traceability.py": (
         (
             (

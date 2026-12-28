@@ -1,0 +1,1 @@
+| `scripts/gate_evidence.py --rebuild` | string | — | a make target | `scripts/gate_evidence.py` | Runs this goal before the others, alone; the record describes the tree it left. `make verify` names `before-gate`, so a rebuild that fails leaves a red record. | a goal that only checks: the words after `-- <make>` | always |
