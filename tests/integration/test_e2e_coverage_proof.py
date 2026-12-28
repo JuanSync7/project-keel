@@ -134,6 +134,7 @@ def test_a_planted_route_with_no_scenario_is_exactly_one_more_finding(
     added = sorted(set(after) - set(baseline))
     assert len(after) == len(baseline) + 1, after
     assert len(added) == 1 and "`rest GET /__planted__`" in added[0], added
+    assert '@pytest.mark.endpoint("rest GET /__planted__")' in added[0], added
 
 
 def test_a_stale_exemption_is_red(collect_rule):

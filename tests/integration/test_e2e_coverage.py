@@ -791,7 +791,8 @@ def unnamed(endpoints, named, exempt):
     """Each endpoint no scenario names and no reasoned exemption covers."""
     return sorted(
         "unnamed endpoint `%s`: no e2e scenario names it and %s `%s` does not "
-        "exempt it with a reason" % (e, _MANIFEST, EXEMPT_KEY)
+        'exempt it with a reason; mark the scenario `@pytest.mark.endpoint("%s")`'
+        % (e, _MANIFEST, EXEMPT_KEY, e)
         for e in endpoints
         if e not in named and not (e in exempt and _reason_ok(exempt[e]))
     )
