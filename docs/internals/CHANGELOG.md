@@ -1396,6 +1396,13 @@ version rather than a bare commit:
   quote the Makefile's line, and `tests/integration/test_gate_evidence_record.py`
   fails a row that does not carry that line word for word and any other
   quote of the recipe line that differs from it.
+- **Each script that says it is 3.6-safe is held to it.** The old-interpreter
+  test read only the pre-commit hooks, the bottom import layer and what they
+  import, so `scripts/jobs/keep_edited_retired.py` called `str.removesuffix`,
+  which needs Python 3.9, under a header that says 3.6. `copier update` runs
+  that job on Python 3.10 or newer and never met it; a run by hand on an older
+  `python3` did. `tests/integration/test_gate_scope.py` now also reads every
+  script whose own text makes the claim.
 - **The exit-code docs say what make leaves of a code.** GNU make exits 2 for
   every failing recipe, so codes 10 to 14 reach a caller by number only when it
   runs the script itself. `scripts/exit_codes.py`,
@@ -1405,6 +1412,13 @@ version rather than a bare commit:
   under `make verify` that is the goal's own make line, before the outer
   make's `Error 2`. `tests/integration/test_exit_codes_through_make.py` runs
   every member through real make and through keel's real verify driver.
+- **The record of shipped make targets no longer looks like a leaked key.**
+  `scripts/jobs/record_shipped_targets.py` wrote sixteen unbroken hex digits
+  beside each target's name, and beside `secret-scan` the secret scanner can
+  report them as an API key, which turns a generated project's CI red. A digest
+  is now four groups of four. The next `copier update` rewrites the record. A
+  project that has already committed a reported one excuses it once in
+  `secrets.scanner.exclusions`, because `make secret-scan` reads history.
 - **A bounded child ends with whatever stops its caller.**
   `scripts/run_make_target.py` now runs make on `scripts/resource_limits.py`'s
   child supervisor, the one `run_bounded` uses, so its zombie, ignored-SIGCHLD
@@ -1415,10 +1429,20 @@ version rather than a bare commit:
   their limit. `run_bounded` now ends what its child left in its session and
   names each process by pid and program in a log warning, and names, without
   signalling, a process outside the session still holding its output.
+- **A project can fill a map keel ships empty.**
+  `tests/integration/test_reference_drift.py` refused an entry under
+  `secrets.scanner.exclusions`, `launcher.credentials` or another map shipped as
+  `{}`, because the settings reference describes such an entry in the map's own
+  row. In a generated project that row now covers what the map holds.
 - **A model call's time limit covers name resolution.** `openai-compatible`
   resolves a host name within the time left, refusing a lookup that does not
   finish as ModelUnavailable naming the host, and gives each address of a
   name only the time left.
+- **The test isolation guard lets a test open a `file:` URI database in its own
+  folder.** `tests/isolation_guard.py` also judged the URI as a literal file name
+  in the working directory and refused it, which is how coverage 7.18 names its
+  data file. It now judges the literal name only where the folder it names exists,
+  because sqlite creates no folder and could not open it otherwise.
 - **The spend-cap scan sees a module loaded through importlib.**
   `tests/unit/scripts/test_agent_spend_cap.py` names a module
   `importlib.import_module`, `__import__`, `runpy` or a file-path loader
