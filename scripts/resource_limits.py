@@ -757,7 +757,7 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
         signal.signal(signal.SIGINT, lambda signum, _f: session.deferred.append(signum))
     tstp = getattr(signal, "SIGTSTP", None)
     old_tstp = None if tstp is None else signal.getsignal(tstp)
-    if callable(old_tstp):
+    if tstp is not None and callable(old_tstp):
         signal.signal(tstp, lambda signum, _f: session.deferred.append(signum))
     session.starting = True
     try:
@@ -766,7 +766,7 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
         session.starting = False
         if old_int is not signal.SIG_IGN:
             signal.signal(signal.SIGINT, signal.SIG_DFL if old_int is None else old_int)
-        if callable(old_tstp):
+        if tstp is not None and callable(old_tstp):
             signal.signal(tstp, old_tstp)
         pending, session.deferred = session.deferred, []
         for signum in dict.fromkeys(pending):
