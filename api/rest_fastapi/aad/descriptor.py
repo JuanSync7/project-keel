@@ -8,7 +8,7 @@ summary: AAD-specific wire model + renderer that serializes a neutral AgentCard 
 from __future__ import annotations
 
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -164,7 +164,7 @@ def card_to_aad(
     spec_url: str = "/openapi.json",
     health_path: str = "/health",
     auth_kind: str = "none",
-) -> dict:
+) -> dict[str, Any]:
     """Render a neutral ``AgentCard`` into an AAD v1 descriptor dict.
 
     Every AAD-specific shape — the ``aad_version`` envelope, the OpenAPI
