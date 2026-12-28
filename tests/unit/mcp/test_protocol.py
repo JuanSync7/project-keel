@@ -871,3 +871,23 @@ def test_a_client_gone_before_its_answer_ends_the_session_quietly():
     child.stderr.close()
     assert child.wait(timeout=30) == 0, err
     assert "Traceback" not in err and "BrokenPipe" not in err, err
+
+
+# --- what is not JSON is never answered in kind --------------------------------
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
+@pytest.mark.parametrize("where", ["id", "argument"])
+def test_a_number_json_cannot_hold_is_a_parse_error(number, where):
+    """Python reads and writes NaN and Infinity, and JSON has neither: an id
+    echoed as `NaN` was a line no other client can parse."""
+    seen = []
+    tool = p.Tool("t", "records", {"type": "object"}, seen.append)
+    line = '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":%s}' % (
+        ("%s" % number, '{"name":"t"}')
+        if where == "id"
+        else ("1", '{"name":"t","arguments":{"x":%s}}' % number)
+    )
+    (reply,) = _replies(p.ToolServer("probe", (tool,)), _wire(line))
+    assert (reply["id"], reply["error"]["code"]) == (None, -32700)
+    assert seen == []

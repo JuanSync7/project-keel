@@ -2225,6 +2225,9 @@ version rather than a bare commit:
 - An MCP server whose client goes away before its answer is written now ends the
   session and exits 0, as it does when stdin closes, instead of failing with a
   traceback.
+- An MCP request that holds `NaN`, `Infinity` or a number past the largest float
+  is answered with a parse error, -32700. An id of that kind used to be echoed,
+  which made the answer a line other JSON parsers refuse.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

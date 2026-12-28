@@ -6,7 +6,7 @@ summary: The MCP protocol with no dependency: a Tool and ToolServer model, and t
 
 Arguments are checked against the tool's schema before its handler runs, and a
 schema with an unknown keyword is refused at registration. A line that is too long,
-not UTF-8 or not JSON is answered with -32700 and the loop goes on. A result JSON
+not UTF-8 or not JSON (NaN and Infinity are not) is answered with -32700 and the loop goes on. A result JSON
 cannot hold is a tool error, never the end of the server. A stop signal during a
 request takes effect after its response.
 """
@@ -14,6 +14,7 @@ request takes effect after its response.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -390,6 +391,15 @@ def _read_line(rx: BinaryIO, max_bytes: int) -> Optional[bytes]:
     return None
 
 
+def _finite(text: str) -> float:
+    """The number *text* writes; ValueError for NaN, an infinity or a number
+    past the largest float, which no JSON answer could hold."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("%s is no number JSON can hold" % text)
+    return value
+
+
 def _answer(server: ToolServer, line: Optional[bytes]) -> Optional[dict]:
     """The response to one line of the wire; None, a line past the limit, is a
     parse error like any other line that yields no request."""
@@ -401,7 +411,9 @@ def _answer(server: ToolServer, line: Optional[bytes]) -> Optional[dict]:
             % ".".join(_MAX_REQUEST),
         )
     try:
-        msg = json.loads(line.decode("utf-8"))
+        msg = json.loads(
+            line.decode("utf-8"), parse_float=_finite, parse_constant=_finite
+        )
         config_loader.check_json_depth(msg)
     except (ValueError, RecursionError) as exc:
         # JSON-RPC 2.0 answers a line it cannot parse with a null id, since
