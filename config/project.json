@@ -986,6 +986,8 @@
     "server": {
       "host": "127.0.0.1",
       "app": "app:app",
+      "env": {},
+      "secret_env": [],
       "probe_path": "/health",
       "ready_timeout_s": 30,
       "probe_interval_s": 0.1,

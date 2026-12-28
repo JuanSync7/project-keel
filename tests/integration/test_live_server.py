@@ -14,6 +14,7 @@ extra.
 import contextlib
 import json
 import os
+import runpy
 import signal
 import socket
 import subprocess
@@ -232,3 +233,85 @@ def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
             str(_ROOT), str(app_dir), module + ":app", timeout, kind="fastapi-openapi"
         )
     assert not sentinel.exists(), "external module executed before refusal"
+
+
+_NEEDS_A_TOKEN = """
+import os
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Header, HTTPException
+
+@asynccontextmanager
+async def startup(app):
+    app.state.told = os.environ["GREETING"], os.environ["API_TOKEN"]
+    yield
+
+app = FastAPI(lifespan=startup)
+
+@app.get("/health")
+def health():
+    return {}
+
+@app.get("/mine")
+def mine(authorization: str = Header("")):
+    if authorization != "Bearer " + app.state.told[1]:
+        raise HTTPException(401)
+    return {"greeting": app.state.told[0]}
+"""
+
+
+def _service(root, **server):
+    """A scratch project whose REST app reads two variables when it starts."""
+    data = json.loads((_ROOT / "config/project.json").read_text(encoding="utf-8"))
+    data["e2e"]["server"].update(server)
+    rest = root / data["transports"]["available"]["rest"]
+    rest.mkdir(parents=True, exist_ok=True)
+    (rest / "app.py").write_text(_NEEDS_A_TOKEN, encoding="utf-8")
+    (root / "config").mkdir(exist_ok=True)
+    (root / "config/project.json").write_text(json.dumps(data), encoding="utf-8")
+    return str(root), str(rest)
+
+
+def test_a_service_that_needs_a_secret_starts_and_answers_its_caller(tmp_path):
+    root, rest = _service(tmp_path, env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
+    seen = set()
+    for _run in range(2):
+        with live_server.live_server(root, rest) as server:
+            token = server.env["API_TOKEN"]
+            assert server.request("GET", "/mine")[0] == 401
+            headers = {"Authorization": "Bearer " + token}
+            answer = server.json("GET", "/mine", headers=headers)
+            assert answer == (200, {"greeting": "hi"})
+            seen.add(token)
+    assert len(seen) == 2 and all(len(token) >= 32 for token in seen), seen
+    walked = live_server.rest_routes(root, rest, 30)["routes"]
+    assert "/mine" in {route["path"] for route in walked}
+
+
+def test_a_route_that_answers_an_undeclared_status_is_named(tmp_path):
+    rule = runpy.run_path(str(_ROOT / "tests/e2e/test_rest_over_socket.py"))
+    root, rest = _service(tmp_path, env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
+    app = Path(rest) / "app.py"
+    for source, wrong in (
+        (_NEEDS_A_TOKEN, [("/mine", 401, "application/json")]),
+        (_NEEDS_A_TOKEN.replace('"/mine"', '"/mine", responses={401: {}}'), []),
+        (_NEEDS_A_TOKEN.replace("401", "500"), [("/mine", 500, "application/json")]),
+    ):
+        app.write_text(source, encoding="utf-8")
+        with live_server.live_server(root, rest) as server:
+            assert rule["_undeclared"](server) == wrong
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        {"env": []},
+        {"secret_env": "API_TOKEN"},
+    ],
+    ids=["not-a-map", "not-a-list"],
+)
+def test_a_server_variable_the_harness_cannot_give_is_refused(tmp_path, server):
+    root, _rest = _service(tmp_path, **server)
+    with pytest.raises(
+        live_server.LiveServerError, match=r"e2e\.server\.(secret_)?env"
+    ):
+        live_server.server_env(root)

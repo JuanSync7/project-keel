@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import optional_deps
-from script_copy import copy_with_imports
+from script_copy import copy_transport
 
 optional_deps.importorskip("fastapi", extra="transport")
 optional_deps.importorskip("httpx", extra="dev")
@@ -28,12 +28,6 @@ from scripts import config_loader  # noqa: E402
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[3]
-# app.py loads the last two by path, which the helper does not follow.
-_COPIED = [
-    "api/rest_fastapi/app.py",
-    "api/rest_fastapi/schemas.py",
-    "scripts/import_paths.py",
-]
 _DEV = "http://localhost:4321"
 _ALLOW = "access-control-allow-origin"
 
@@ -48,7 +42,7 @@ def client(tmp_path, monkeypatch):
 
     def build(transports):
         api = tmp_path / "api" / "rest_fastapi"
-        copy_with_imports(tmp_path, _ROOT, _COPIED)
+        copy_transport(tmp_path, _ROOT)
         (tmp_path / "config").mkdir()
         (tmp_path / config_loader.CONFIG_FILE).write_text(
             json.dumps({"name": "cors-test", "transports": transports}),

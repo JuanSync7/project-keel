@@ -678,6 +678,12 @@ version rather than a bare commit:
   `config/own-hosts.example.json` are now one sentence each, and what they said
   about a setting is in `docs/reference/settings.md` (#87).
 
+- **A service that needs a secret to start passes the shipped tests.**
+  config/project.json `e2e.server.env` gives each REST server a test starts its
+  plain variables, and `e2e.server.secret_env` names the ones whose value the
+  harness makes at random for each server. A scenario reads them from
+  `rest_server.env` and sends a header with `request(..., headers=...)`. The
+  committed-secret gate judges each of those names, so a value for one is red.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -2294,6 +2300,13 @@ version rather than a bare commit:
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
+- **A project's own GET route may ask for a token.** The showcase's contract test
+  judged every route of the app and failed one that answers 401. It judges the
+  showcase's routes, still at 200 alone, and `tests/e2e/test_rest_over_socket.py`
+  holds every GET route to a status and media type its contract declares. The
+  tests that run the REST app from a scratch directory copy its whole folder, so
+  a module beside `app.py` no longer breaks them, and
+  `tests/unit/backend/test_showcase.py` passes when it runs alone.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

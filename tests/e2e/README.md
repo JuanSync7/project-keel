@@ -8,7 +8,7 @@ owner: TBD
 summary: Full-system user journeys end to end.
 id: tests-e2e-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -42,9 +42,12 @@ on a helper, a nested function, a `pytest.param`, or under an `if`.
 
 - `rest_server` starts the REST app under uvicorn on a loopback port the OS
   picks, once per session, and stops its process group on the way out, a
-  failing scenario and a SIGTERM or SIGHUP to the test run included. `.request(method, path, body)` returns the status,
+  failing scenario and a SIGTERM or SIGHUP to the test run included. `.request(method, path, body, headers)` returns the status,
   the headers and the body; `.json(...)` returns the status and the parsed
-  body. It skips, naming the `transport` extra, without uvicorn or FastAPI.
+  body. An app that needs a setting to start gets it from config/project.json
+  `e2e.server.env`, and a secret from a name in `e2e.server.secret_env`: the value
+  is random and in `rest_server.env`, so a scenario sends
+  `headers={"Authorization": "Bearer " + rest_server.env["API_TOKEN"]}`. It skips, naming the `transport` extra, without uvicorn or FastAPI.
 - `mcp_session` returns a callable that starts one MCP server, writes JSON-RPC
   messages to its stdio and returns its replies, with `e2e.mcp_env` added to
   its environment and `e2e.list_timeout_s` bounding it.

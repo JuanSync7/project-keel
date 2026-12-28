@@ -1680,6 +1680,18 @@ KEYS = tuple(
                 "derives endpoints for, by name",
             ),
             _row(
+                ("e2e", "server", "env"),
+                "object",
+                {},
+                "the plain variables a REST server under test starts with",
+            ),
+            _row(
+                ("e2e", "server", "secret_env"),
+                "list_of_str",
+                [],
+                "the variables a REST server under test starts with a random value for",
+            ),
+            _row(
                 ("import_layers",),
                 "object",
                 NONE,

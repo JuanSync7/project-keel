@@ -14,6 +14,9 @@ from pathlib import Path
 
 import pytest
 
+import live_server
+import script_copy
+
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration
 
@@ -271,7 +274,7 @@ asyncio.run(request())
     rest = _ROOT / "api/rest_fastapi"
     # Match uvicorn's CLI app-dir insertion; never supply the checkout root.
     code = "import sys\nsys.path.insert(0, sys.argv[1])\n" + code
-    child_env = build_child_env()
+    child_env = build_child_env(extra=live_server.server_env(_ROOT))
     child_env.pop("PYTHONPATH", None)
     timeout = config_loader.resolve(
         config_loader.read(str(_ROOT)),
@@ -337,13 +340,9 @@ def test_documented_agent_wiring_in_a_path_loaded_scratch_app(tmp_path, document
     wiring = text.split("```python\n", 1)[1].split("```", 1)[0]
     root = tmp_path / "project"
     rest = root / "api/rest_fastapi"
-    rest.mkdir(parents=True)
-    for name in ("src", "scripts"):
-        (root / name).symlink_to(_ROOT / name, target_is_directory=True)
+    script_copy.copy_transport(root, _ROOT)
     (root / "config").mkdir()
     shutil.copyfile(_ROOT / "config/project.json", root / "config/project.json")
-    shutil.copyfile(_ROOT / "api/rest_fastapi/schemas.py", rest / "schemas.py")
-    (rest / "aad").symlink_to(_ROOT / "api/rest_fastapi/aad", target_is_directory=True)
     setup = """
 with _imports["project_imports"](str(_ROOT)):
     from backend.agent_surface import AgentCard, AgentReply
