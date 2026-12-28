@@ -1,0 +1,1 @@
+- The slice plan check and the documentation reviewer read a Markdown table as GitHub renders it. A row without outer pipes, an indented table and a table inside a quote are read. A line that starts with a pipe outside a table is no longer taken for a table row, and a table whose delimiter row and header differ in width declares no slice and no roster member.

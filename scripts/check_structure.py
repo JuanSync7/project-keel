@@ -5966,7 +5966,6 @@ _CHECK_ALL = "check-all"
 _GATE_TIERS = ("error", "error*", "report")
 _BACKTICKED = re.compile(r"`([^`]+)`")
 _PY_SCRIPT = re.compile(r"(?<![\w./-])([\w./-]+\.py)\b")
-_TABLE_RULE = re.compile(r"^\|\s*:?-+")
 _HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
 
 
@@ -12475,31 +12474,10 @@ def _work_shown(policy, n, m=None):
     return "%s <n>=%d <m>=%d" % (template, n, m)
 
 
-def _cells(line):
-    return [c.strip() for c in line.strip().strip("|").split("|")]
-
-
-def _slice_tables(lines, column):
-    """[(header index, [row indexes])] for every pipe table in *lines* whose
-    first header cell is *column*."""
-    found, i = [], 0
-    while i < len(lines):
-        line = lines[i]
-        if (
-            line.startswith("|")
-            and i + 1 < len(lines)
-            and _TABLE_RULE.match(lines[i + 1])
-        ):
-            rows, j = [], i + 2
-            while j < len(lines) and lines[j].startswith("|"):
-                rows.append(j)
-                j += 1
-            if _cells(line)[0] == column:
-                found.append((i, rows))
-            i = j
-            continue
-        i += 1
-    return found
+def _slice_tables(text, column):
+    """The GFM tables of *text*, as _text_tables returns them, whose first
+    header cell is *column*."""
+    return [t for t in _text_tables(text) if _pipe_cells(t[0][1])[0] == column]
 
 
 def _mentions(lines, grammar, own_name):
@@ -12542,17 +12520,15 @@ def parse_plan(text, policy, own_name):
     grammar = id_grammar(policy)
     lines = _unfenced_lines(text)
     prose = _prose_lines(text)
-    tables = _slice_tables(lines, policy["slice_column"])
-    declaring = set()
-    for _header, rows in tables:
-        declaring.update(rows)
-    for i in declaring:
-        first = prose[i].find("|")
-        second = prose[i].find("|", first + 1)
-        if first >= 0 and second > first:
-            prose[i] = (
-                prose[i][: first + 1] + " " * (second - first - 1) + prose[i][second:]
-            )
+    tables = _slice_tables(text, policy["slice_column"])
+    for table in tables:
+        for at, row in table[2:]:
+            # A row of one bare pipe has no cell. The source is a slice of the
+            # line, and code blanking keeps offsets, so it masks prose in place.
+            source = (_row_cells(row)[1] or [""])[0].strip()
+            start = lines[at - 1].find(source)
+            line, end = prose[at - 1], start + len(source)
+            prose[at - 1] = line[:start] + " " * len(source) + line[end:]
     headings = {}
     for i, line in enumerate(lines):
         if _ATX_HEADING.fullmatch(line):
@@ -12569,7 +12545,8 @@ def parse_plan(text, policy, own_name):
     stack = []
     heading_lines = sorted(headings)
     hpos = 0
-    for header, rows in tables:
+    for table in tables:
+        header, rows = table[0][0] - 1, table[2:]
         while hpos < len(heading_lines) and heading_lines[hpos] < header:
             idx = heading_lines[hpos]
             level, campaigns = headings[idx]
@@ -12583,12 +12560,12 @@ def parse_plan(text, policy, own_name):
                 scope = {"line": idx + 1, "campaigns": campaigns}
                 break
         out_rows = []
-        for r in rows:
-            cell = _cells(lines[r])[0]
+        for at, row in rows:
+            cell = (_pipe_cells(row) or [""])[0]
             m = grammar["slice"].match(cell)
             out_rows.append(
                 {
-                    "line": r + 1,
+                    "line": at,
                     "cell": cell,
                     "n": int(m.group("n")) if m else None,
                     "m": int(m.group("m")) if m else None,
@@ -12778,7 +12755,7 @@ def check_Z():
             path
             for path, text in texts
             if _frontmatter_kind(text) in _WORK_PLAN_KINDS_FALLBACK
-            and _slice_tables(_unfenced_lines(text), _WORK_SLICE_COLUMN_FALLBACK)
+            and _slice_tables(text, _WORK_SLICE_COLUMN_FALLBACK)
         ]
         if plans:
             err(

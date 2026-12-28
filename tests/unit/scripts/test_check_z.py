@@ -579,3 +579,31 @@ def test_a_table_under_an_empty_heading_has_no_campaign_scope():
     # the campaign above it, so the table below it has no scope.
     plan = "## CMP-1\n\n##\n\n| Slice |\n|---|\n| CMP-1.S1 |\n"
     assert cs.parse_plan(plan, _BLOCK, "demo")["tables"][0]["scope"] is None
+
+
+@pytest.mark.parametrize(
+    "table, cells",
+    [
+        ("Slice|Gap\n-|-\nCMP-1.S1|see CMP-9.S9", ["CMP-1.S1"]),
+        (" |Slice|Gap|\n |-|-|\n |CMP-1.S1|CMP-9.S9|", ["CMP-1.S1"]),
+        ("|Slice|Gap|\n|-|-|\nCMP-1.S1|CMP-9.S9\n|", ["CMP-1.S1", ""]),
+        ("> |Slice|Gap|\n> |-|-|\n> |CMP-1.S1|CMP-9.S9|", ["CMP-1.S1"]),
+        ("|Slice|Gap|\n|-|\n|CMP-1.S1|CMP-9.S9|", []),
+        ("|Name|Gap|\n|-|-|\n|CMP-1.S1|CMP-9.S9|", []),
+    ],
+    ids=[
+        "borderless",
+        "indented",
+        "edgeless-and-empty-rows",
+        "quoted",
+        "bad-width",
+        "other-table",
+    ],
+)
+def test_a_plan_table_is_read_as_a_rendered_table(table, cells):
+    """A row's first cell declares its slice; every other cell is prose."""
+    parsed = cs.parse_plan("## CMP-1\n\n" + table + "\n", _BLOCK, "demo")
+    assert [r["cell"] for t in parsed["tables"] for r in t["rows"]] == cells
+    mentioned = [m[1] for m in parsed["mentions"]]
+    assert "CMP-9.S9" in mentioned
+    assert ("CMP-1.S1" in mentioned) is not bool(cells), mentioned
