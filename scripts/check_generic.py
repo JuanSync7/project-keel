@@ -347,15 +347,45 @@ def _elements(node, bindings):
     return getattr(_resolve(node, bindings), "elts", [])
 
 
+def _read_fields(node):
+    """(name, key) for each name an operand reads: the literal subscript taken
+    straight from the name, or None when the whole value may be read."""
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+        yield node.value.id, getattr(node.slice, "value", None)
+    elif isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
+        yield from _read_fields(node.value)
+    else:
+        for name in _root_names(node):
+            yield name, None
+
+
+def _picked(cell, keys, bindings):
+    """The parts of a case *cell* under *keys*, or all of it when one key cannot
+    be found in it."""
+    node = _resolve(cell, bindings)
+    # Beside unpacking or a computed key, what a key or position holds is unknown.
+    if isinstance(node, ast.Dict):
+        hidden = not all(isinstance(k, ast.Constant) for k in node.keys)
+        table = {
+            getattr(k, "value", None): node.values[i] for i, k in enumerate(node.keys)
+        }
+    else:
+        elts = getattr(node, "elts", [])
+        hidden = any(isinstance(e, ast.Starred) for e in elts)
+        table = dict(enumerate(elts))
+    if hidden or None in keys or not keys <= set(table):
+        return [cell]
+    return [value for key, value in table.items() if key in keys]
+
+
 def _expected_cells(definition, bindings):
     """The parametrize case values bound to a parameter that `definition` (a test
     function or class) compares as an expected value; the rest are inputs."""
-    used = {
-        name
-        for node in ast.walk(definition)
-        for operand in _stated_operands(node)
-        for name in _root_names(operand)
-    }
+    used = {}
+    for node in ast.walk(definition):
+        for operand in _stated_operands(node):
+            for name, key in _read_fields(operand):
+                used.setdefault(name, set()).add(key)
     for dec in definition.decorator_list:
         if not isinstance(dec, ast.Call):
             continue
@@ -385,7 +415,7 @@ def _expected_cells(definition, bindings):
                 cells = _elements(case, bindings) if packed else [case]
             for index, name in enumerate(names[: len(cells)]):
                 if name in used:
-                    yield cells[index]
+                    yield from _picked(cells[index], used[name], bindings)
 
 
 def _parsed_files(base, counts):

@@ -185,39 +185,58 @@ def _items(value):
     return value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
 
 
+def _added(value):
+    """The growth that adds each mark of *value*: what a name or a call holds
+    cannot be read."""
+    readable = isinstance(value, (ast.List, ast.Tuple))
+    return (None, value.elts) if readable else (_UNREADABLE, [])
+
+
 def _mark_items(stmt):
     return _items(stmt.value)
 
 
+# Stands for a change to `pytestmark` whose result cannot be read from source.
+_UNREADABLE = ast.Constant(value="unreadable pytestmark")
+
+
 def _pytestmark_growth(stmt):
-    """(position, items) when *stmt* adds to the list `pytestmark` holds, by
-    `+=`, `.append`, `.extend` or `.insert`; None for any other statement.
-    *position* is the literal index `.insert` names, None for the end."""
+    """(position, items) when *stmt* changes the list `pytestmark` holds in place;
+    None for any other statement. *position* is the literal index `.insert` names,
+    None for the end, or _UNREADABLE when the resulting order cannot be read."""
+    for target in getattr(stmt, "targets", ()):
+        if (
+            isinstance(target, ast.Subscript)
+            and getattr(target.value, "id", None) == "pytestmark"
+        ):
+            return _UNREADABLE, []
     if isinstance(stmt, ast.AugAssign):
         named = isinstance(stmt.target, ast.Name) and stmt.target.id == "pytestmark"
-        return (
-            (None, _items(stmt.value))
-            if named and isinstance(stmt.op, ast.Add)
-            else None
-        )
+        return _added(stmt.value) if named and isinstance(stmt.op, ast.Add) else None
     call = stmt.value if isinstance(stmt, ast.Expr) else None
     if not (
         isinstance(call, ast.Call)
         and isinstance(call.func, ast.Attribute)
         and isinstance(call.func.value, ast.Name)
         and call.func.value.id == "pytestmark"
-        and not call.keywords
     ):
         return None
-    method, args = call.func.attr, call.args
+    args = call.args
+    # A keyword or an unpacked argument hides what the call adds or moves.
+    hidden = call.keywords or any(isinstance(a, ast.Starred) for a in args)
+    method = None if hidden else call.func.attr
     if method == "append" and len(args) == 1:
         return None, [args[0]]
     if method == "extend" and len(args) == 1:
-        return None, _items(args[0])
+        return _added(args[0])
     if method == "insert" and len(args) == 2:
-        index = args[0].value if isinstance(args[0], ast.Constant) else None
-        return index if isinstance(index, int) else None, [args[1]]
-    return None
+        # Read by shape: evaluating an odd literal can raise.
+        node, sign = args[0], 1
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            node, sign = node.operand, -1 if isinstance(node.op, ast.USub) else 1
+        index = getattr(node, "value", None)
+        return sign * index if type(index) is int else _UNREADABLE, [args[1]]
+    return None if method in ("count", "index", "copy") else (_UNREADABLE, [])
 
 
 def attached_markers(tree, marker, rule):
@@ -517,6 +536,10 @@ def _scope_marks(body, decorators=()):
             marks = _mark_items(stmt)
         elif growth:
             position, items = growth
+            if position is _UNREADABLE or any(
+                isinstance(i, ast.Starred) for i in items
+            ):
+                items, position = items + [_UNREADABLE], None
             at = len(marks) if position is None else position
             marks = marks[:at] + items + marks[at:]
         elif "pytestmark" in _bound(stmt):
@@ -602,6 +625,8 @@ def _literal_skipif(node: ast.AST) -> bool:
 def _nonrunning_marks(marks, resolve):
     xfail_decided = False
     for node in marks:
+        if node is _UNREADABLE:
+            return True
         name = resolve(node)
         if name == "pytest.mark.skip" or (
             name == "pytest.mark.skipif" and _literal_skipif(node)
@@ -692,7 +717,10 @@ def nonrunning_tests(tree, rule):
     aliases. Read unconditional skips and literal skipif/skipIf/skipUnless,
     and the first applicable unconditional or literal-true conditional xfail
     with a false literal run, literal parameter lists (including empty lists),
-    pytestmark grown by +=, .append, .extend or .insert, module-level pytest.skip and unittest.skip. Class-level
+    pytestmark grown by +=, .append, .extend or .insert, module-level pytest.skip
+    and unittest.skip. A test under a pytestmark whose order cannot be read
+    (another in-place change, a keyword or unpacked argument, or a computed index)
+    is reported. Class-level
     unittest skips apply only to TestCase subclasses. Same-file bases must be
     earlier direct definitions with no rebinding; unresolved bases provide no
     inherited tests, while a class retains its own methods. Dynamic marks and

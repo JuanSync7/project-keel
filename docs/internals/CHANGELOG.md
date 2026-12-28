@@ -2323,11 +2323,13 @@ version rather than a bare commit:
   neighbours do.
 - The release canary's fresh path runs the commands of the README Quickstart in the generated project, from a closed list, so a Quickstart that fails for a new user now fails the canary.
 - A structure check that adds a module global which run_checks does not reset fails a test, so no answer from one run reaches the next run in the same process.
+- Keel's own checks no longer pass or flag code wrongly in several cases: a `pytestmark` change whose order cannot be read now counts as not running, gate scope follows every import form and ignores a hook's trailing comment, aliased `closing` and `dataclass` imports are recognised, only the compared fields of a dictionary case count as expected answers, a FIFO at the refactor journal lock path is refused without blocking, and the generate-and-upgrade guide in a new project states which Python `scripts/` is held to.
 - A gate goal that runs beside the others and leaves a process writing without
   end is now reported and that process ended. On a Python without `os.waitid`
   (macOS before Python 3.13), Ctrl-C now also ends what a goal started and
   that ignores the interrupt; the gate can take up to twice
   `make_targets.gate_stop_grace_seconds` to stop there.
+- Keel's checks no longer pass or miss code in several odd cases: a `pytestmark` change with a keyword, an unpacked argument or a named list, or an odd `insert` index, reads as not running instead of counting or crashing; a test case with unpacking or a computed key is taken whole as expected values; an alias of `closing` or `dataclass` counts only when nothing else in the file binds that name; the refactor journal lock follows no symlink and never blocks on a FIFO; and gate scope reads hook comments by YAML's rule and resolves no import from above the repository.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

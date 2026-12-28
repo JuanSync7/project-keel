@@ -44,11 +44,13 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import errno
 import fcntl
 import fnmatch
 import hashlib
 import json
 import os
+import stat
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -690,19 +692,20 @@ def _validate_journal_path(root: str, path: Path) -> None:
         if not ancestor.is_dir() or not os.access(ancestor, os.W_OK | os.X_OK):
             raise ValueError("journal directory is not usable")
     except (ValueError, OSError, git_tree.NoGitError, git_tree.GitFailedError) as exc:
-        raise config_loader.WrongValue(
-            config_loader.CONFIG_FILE,
-            [
-                "refactor.journal_path: %s; choose an ignored, untracked writable path"
-                % exc
-            ],
-        ) from exc
+        raise _unusable(exc) from exc
+
+
+def _unusable(why: object) -> config_loader.WrongValue:
+    return config_loader.WrongValue(
+        config_loader.CONFIG_FILE,
+        ["refactor.journal_path: %s; choose an ignored, untracked writable path" % why],
+    )
 
 
 @contextmanager
 def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
     lock = Path(str(path) + ".lock")
-    if dry and not lock.exists():
+    if dry and not os.path.lexists(lock):
         yield
         return
     if not dry:
@@ -714,7 +717,18 @@ def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
         for parent in reversed(missing):
             parent.mkdir()
             _fsync_dir(parent.parent)
-    with open(lock, "rb" if dry else "a+b") as stream:
+    # The path may change after it was validated, so the descriptor is judged:
+    # no symlink is followed, and opening a FIFO does not block.
+    flags = os.O_RDONLY if dry else os.O_RDWR | os.O_CREAT
+    try:
+        stream = os.open(lock, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise _unusable("journal and lock must be regular files") from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(stream).st_mode):
+            raise _unusable("journal and lock must be regular files")
         try:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
@@ -725,6 +739,8 @@ def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
             yield
         finally:
             fcntl.flock(stream, fcntl.LOCK_UN)
+    finally:
+        os.close(stream)
 
 
 def _save(path: Path, journal: dict[str, Any]) -> None:

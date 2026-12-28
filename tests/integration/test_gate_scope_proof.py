@@ -673,3 +673,59 @@ def test_the_hook_rev_is_read_from_the_ruff_repository(tmp_path, monkeypatch, en
     )
     monkeypatch.setattr(gate, "_ROOT", tmp_path)
     assert _ruff_hook_revs() == ["1.0"]
+
+
+@pytest.mark.parametrize(
+    "statement, module",
+    [
+        ("from . import newer", "jobs/newer.py"),
+        ("from .. import newer", "newer.py"),
+        ("from ..pkg import newer", "pkg/newer.py"),
+        ("import pkg.newer", "pkg/newer.py"),
+        ("from pkg import newer", "pkg/__init__.py"),
+        ("from pkg.newer import name", "pkg/newer.py"),
+        ("import scripts.newer", "newer.py"),
+    ],
+)
+def test_every_import_form_reaches_the_module_it_loads(
+    tmp_path, monkeypatch, statement, module
+):
+    target = tmp_path / "scripts" / module
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("", encoding="utf-8")
+    entry = tmp_path / "scripts/jobs/entry.py"
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text(statement + "\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert target in gate._local_imports(entry)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "      entry: ./lint # replaces python3\n",
+        "  - id: lint  # entry: python3 was here\n",
+        '      entry: ./lint # "python3" was used\n',
+        "      entry: ./lint\t# replaces python3\n",
+    ],
+)
+def test_a_comment_does_not_make_a_python_hook(text):
+    assert _python3_hook_commands(text) == []
+
+
+@pytest.mark.parametrize(
+    "entry", ["sh -c 'echo \" #\"; python3 x.py'", '"a \\" #b"; python3 x.py']
+)
+def test_a_hash_inside_quotes_hides_no_python3(entry):
+    with pytest.raises(AssertionError, match="on one line"):
+        _python3_hook_commands("      entry: %s\n" % entry)
+
+
+@pytest.mark.parametrize("dots", [4, 100])
+def test_an_import_from_above_the_root_reaches_nothing(tmp_path, monkeypatch, dots):
+    (tmp_path / "newer.py").write_text("", encoding="utf-8")
+    entry = tmp_path / "root/scripts/jobs/entry.py"
+    entry.parent.mkdir(parents=True)
+    entry.write_text("from %s import newer\n" % ("." * dots), encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path / "root")
+    assert gate._local_imports(entry) == []

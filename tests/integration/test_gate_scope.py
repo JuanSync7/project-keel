@@ -860,13 +860,30 @@ def _value_lines(lines, at):
     return [lines[at], *carries_on]
 
 
+def _uncommented(line):
+    """*line* without its comment, by YAML's rule: a `#` after a space or tab,
+    outside quotes."""
+    quote, escaped = "", False
+    for at, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif quote:
+            escaped = quote == '"' and char == "\\"
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == "#" and line[:at].endswith((" ", "\t")):
+            return line[:at]
+    return line
+
+
 def _python3_hook_commands(text):
     """The words of each `entry: python3 <script> [args]` line of *text*, from
     `python3` on. It reads that one form and fails every other `entry` naming
     python3: a script behind a quote, a list, a block or a second line would
     otherwise go unjudged."""
     lines = [
-        line
+        _uncommented(line)
         for line in text.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
@@ -878,7 +895,7 @@ def _python3_hook_commands(text):
         words = [word.strip("\"'[]{},") for part in value for word in part.split()]
         if "python3" not in words:
             continue
-        code = line.split(" #", 1)[0].split()
+        code = line.split()
         assert (
             code[:2] == ["entry:", "python3"] and len(code) > 2 and len(value) == 1
         ), (
@@ -1137,15 +1154,20 @@ def _import_statements(
     found = []
     for node in ast.walk(ast.parse(text, filename)):
         if isinstance(node, ast.Import):
-            found.append((0, tuple(a.name for a in node.names)))
-        elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
-            below = tuple("%s/%s" % (node.module, a.name) for a in node.names)
-            found.append((node.level, (node.module, *below)))
+            level, modules = 0, [a.name.split(".") for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module.split(".") if node.module else []
+            level, modules = node.level, [base + [a.name] for a in node.names]
+        else:
+            continue
+        # A dotted name loads every package on the way to it.
+        names = {"/".join(m[:end]) for m in modules for end in range(1, len(m) + 1)}
+        found.append((level, tuple(sorted(names))))
     return tuple(found)
 
 
 def _local_imports(path: Path) -> list[Path]:
-    """Keel modules `path` imports by sibling name from scripts/ — the `import
+    """Keel modules `path` imports from scripts/ — the `import
     child_env` a script reaches through scripts/ on sys.path. An entry in scripts/
     resolves against its own directory and scripts/, and `from jobs import x`
     against the folder scripts/jobs/; one elsewhere (api/) reaches
@@ -1159,14 +1181,20 @@ def _local_imports(path: Path) -> list[Path]:
         return []
     found = []
     for level, names in _import_statements(path.read_text(), str(path)):
-        search_dirs = [path.parent] if level == 1 else dirs
+        search_dirs = dirs + [_ROOT]
+        if level:
+            # An import from above the repository reaches no module of ours.
+            search_dirs = [
+                above
+                for above in list(path.parents)[level - 1 : level]
+                if above == _ROOT or _ROOT in above.parents
+            ]
         for name in names:
-            if "." in name:
-                continue
             for d in search_dirs:
-                sibling = d / (name + ".py")
-                if sibling.is_file() and sibling != path:
-                    found.append(sibling)
+                files = (d / (name + ".py"), d / name / "__init__.py")
+                loaded = [f for f in files if f.is_file() and f != path]
+                if loaded:
+                    found += loaded
                     break
     return sorted(set(found))
 

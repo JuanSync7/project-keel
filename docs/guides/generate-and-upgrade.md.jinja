@@ -51,6 +51,11 @@ optional transports (`grpc`, `edge_nginx`), the optional surfaces
 copier copy --trust --vcs-ref HEAD --defaults --data project_name=my_service --data frontend_stack=none gh:JuanSync7/project-keel my-project
 ```
 
+With a floor of 3.14 or newer, ruff holds every Python file under `scripts/`,
+your own included, to `py313` syntax and formatting (`pyproject.toml`,
+`tool.ruff.per-file-target-version`); a script that needs newer syntax goes
+elsewhere, for example under `src/`.
+
 `--trust` is required. The template runs a task as it renders: it stamps
 every document's `updated:` with the generation day, so the project passes its
 own freshness gate on its first commit, and copier refuses a template that runs

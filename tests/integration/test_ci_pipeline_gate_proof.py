@@ -1193,11 +1193,16 @@ def test_an_env_prefix_ends_only_at_a_space_or_a_tab(tmp_path, space, faults):
     ids=["date", "huge-int", "bool-tag", "timestamp-tag", "not-utf-8"],
 )
 def test_a_file_the_loader_cannot_load_is_a_fault_never_an_exception(
-    tmp_path: Path, content: bytes
+    tmp_path: Path, content: bytes, request: pytest.FixtureRequest
 ) -> None:
     optional_deps.importorskip("yaml", "dev")
-    if content.startswith(b"a: 999") and not hasattr(sys, "set_int_max_str_digits"):
-        pytest.skip("this interpreter converts an integer of any length")
+    if content.startswith(b"a: 999"):
+        if not hasattr(sys, "set_int_max_str_digits"):
+            pytest.skip("this interpreter converts an integer of any length")
+        # The limit is a process setting: pin it, so the file is too long here.
+        limit = sys.get_int_max_str_digits()
+        request.addfinalizer(lambda: sys.set_int_max_str_digits(limit))
+        sys.set_int_max_str_digits(4300)
     path = tmp_path / "ci.yml"
     path.write_bytes(content)
 
