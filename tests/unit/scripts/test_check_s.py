@@ -64,6 +64,7 @@ _QUOTED = {
     "quote": "> ",
     "quote and tab": ">\t",
     "tab in a nested quote": "> >\t",
+    "tab and spaces in a nested quote": "> >\t  ",
 }
 
 
@@ -93,6 +94,16 @@ def test_a_header_pipe_splits_after_an_even_run_of_backslashes(slashes):
     assert len(header) == len(rows[0]) == columns
     assert header[0] == "member"
     assert ("not for" in header) == (slashes == 2)
+
+
+def test_a_row_deeper_than_its_header_in_a_list_item_is_a_row():
+    """The header's line carries no list marker, so only its own indent says
+    how deep the list item is."""
+    row = "| `link_corpus.py` |"
+    text = _README.replace("\n|", "\n  |").replace("\n  |", "\n- Roster\n\n  |", 1)
+    text = text.replace("  " + row, "    " + row)
+    assert "\n    " + row in text
+    assert _find(text) == []
 
 
 def test_a_line_indented_as_code_ends_the_roster():

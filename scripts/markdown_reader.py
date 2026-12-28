@@ -3,8 +3,8 @@ title: markdown_reader — how the gates read a Markdown document
 summary: Reads a Markdown document by CommonMark's containers and GitHub's anchors, for every gate that judges prose: lines with code and comments blanked, headings, anchors, numbered sections and links. It opens no file and reports no finding.
 
 scripts/jobs/review_docs.py reads prose through it and not through check_structure,
-whose file reads would join a copier job's conflict guard. It finds where a GFM
-table's lines are; splitting a row into cells, tool-spec sections and `§N` citations
+whose file reads would join a copier job's conflict guard. It finds a GFM table's
+lines and splits a row into cells; what a table must hold, tool-spec sections and `§N` citations
 are check_structure's own.
 """
 
@@ -696,7 +696,7 @@ def _contained(lines):
     """(lines without their quote and list markers, each line's containers)."""
     body, containers = [], []
     for line in lines:
-        stack, column = [], 0
+        stack, column, seen = [], 0, 0
         # A heading belongs to its container's content column, after every
         # quote or list marker, rather than to the document's first column.
         while True:
@@ -706,15 +706,16 @@ def _contained(lines):
             quote = marker.group(1).startswith(">")
             column = 0 if quote else column + marker.end()
             stack.append((quote, column))
-            end, line = marker.end(), line[marker.end() :]
+            # Columns of the source line up to the text after this mark.
+            taken = " " * seen + marker.group()
+            seen, line = len(taken.expandtabs(_TAB_STOP)), line[marker.end() :]
             if marker.group(1) == ">" and line.startswith("\t"):
-                # A tab reaches the next stop, counted from where this mark's
-                # match begins, and one column of it is the mark's own space.
+                # A tab reaches the source line's next stop, and one column of
+                # it is the mark's own space.
                 text = line.lstrip(" \t")
-                lead = (marker.group() + line[: len(line) - len(text)]).expandtabs(
-                    _TAB_STOP
-                )
-                line = " " * (len(lead) - end - 1) + text
+                lead = taken + line[: len(line) - len(text)]
+                seen += 1
+                line = " " * (len(lead.expandtabs(_TAB_STOP)) - seen) + text
         body.append(line)
         containers.append(stack)
     return body, containers
@@ -748,14 +749,15 @@ def _tables(lines, body, containers):
     # table; later rows need no pipe.
     rows = [_row_cells(line) for line in body]
     in_table, found = False, []
-    table_stack = []
+    table_stack, table_indent = [], 0
     for i, _line in enumerate(body):
         if in_table:
             matched, rest, column = _continued(
                 lines[i].expandtabs(_TAB_STOP), table_stack
             )
-            content, _indent, inside = _block_start(rest, column)
-            # A line indented past the block limit is code, not a row.
+            # A line indented past the block limit is code, not a row. The
+            # header's own indent may be a list item's that opened above it.
+            content, _indent, inside = _block_start(rest, column + table_indent)
             in_table = (
                 bool(content)
                 and matched == len(table_stack)
@@ -781,16 +783,18 @@ def _tables(lines, body, containers):
                 lines[i].expandtabs(_TAB_STOP), containers[i - 1]
             )
             _content, _indent, inside = _block_start(rest, column)
-            header_line = body[i - 1].expandtabs(_TAB_STOP)
+            _text, indent, header_inside = _block_start(
+                body[i - 1].expandtabs(_TAB_STOP), 0
+            )
             header = rows[i - 1][1]
             in_table = (
                 len(header) == len(cells)
                 and matched == len(containers[i - 1])
                 and inside
-                and len(header_line) - len(header_line.lstrip(" ")) <= _BLOCK_INDENT
+                and header_inside
             )
             if in_table:
-                table_stack = containers[i - 1]
+                table_stack, table_indent = containers[i - 1], indent
                 found.append([i - 1, i])
     return found
 
