@@ -36,8 +36,8 @@ no model.
 A readable `[]` keeps an empty dry-run preview; an execute run raises
 `ContextRefused` before building a backend.
 A nonzero query status raises plain `RuntimeError` before stdout is decoded.
-`tests/unit/agents/test_wiki_navigator_step.py` and
-`tests/integration/test_mcp_servers.py` check these refusals and served citations.
+`tests/integration/test_mcp_servers.py` and the template's
+`tests/unit/agents/test_wiki_navigator_step.py` check these refusals and served citations.
 
 It is thin: policy + prompt only. The entry point is `answer(...)`,
 returning an `Answer` whose `citations` carry each source's `summary_source`

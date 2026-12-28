@@ -207,7 +207,7 @@ Every rule here exists because one of those was found and measured:
   `check_D` gives tests no exception for private submodules:
   `_private_submodule_findings` in `scripts/check_structure.py` excuses a
   `from pkg import _sub` only inside that package's directory.
-  `tests/unit/scripts/test_check_d.py` proves the boundary and the public-module
+  The template's `tests/unit/scripts/test_check_d.py` proves the boundary and the public-module
   private-function case that this submodule check does not judge.
 - **A configured value comes through the loader.** Read config/project.json,
   config/practices.json or a variable they declare through
@@ -219,7 +219,7 @@ Every rule here exists because one of those was found and measured:
   `report(ExitCode.CONFIG, ...)`. (Gated:
   `tests/integration/test_config_reads_gate.py` fails a direct read that
   config/project.json `config_reads.allowed` does not excuse;
-  `tests/unit/scripts/test_config_loader.py` holds the loader to its lines.)
+  the template's `tests/unit/scripts/test_config_loader.py` holds the loader to its lines.)
 
 For a script wrapping an external tool (an EDA flow, a license query, a farm
 submission), assume the tool **will** misbehave: check the return code, check

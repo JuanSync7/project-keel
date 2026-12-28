@@ -36,6 +36,8 @@ _HEADER = (
 _NAMES = ("db", "client")
 _STOPS = (
     "pytest.skip('off')",
+    "s = pytest.skip; s('off')",
+    "if off := pytest.skip: off('off')",
     "if OFF: pytest.skip('off')",
     "off('off')",
     "pt.importorskip('nope_nope')",

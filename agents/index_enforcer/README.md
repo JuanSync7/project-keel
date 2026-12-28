@@ -10,7 +10,7 @@ tags: [agent, enforcer, index, corpus]
 summary: Enforces conventions and builds/maintains the accountable wiki corpus.
 id: agents-index-enforcer-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -45,7 +45,7 @@ serves. It also resumes only under the `root` it was started for (that root, the
 flags and the run's state are one request), else `runtimes.ResumeRefused` names
 the differing field before any step with the snapshot kept, which matters when a
 caller's own checkpointer holds one snapshot per run key whatever the root;
-`tests/integration/test_index_enforcer_durability.py` holds each case. The fill
+the template's `tests/integration/test_index_enforcer_durability.py` holds each case. The fill
 sends only gaps that `scripts/config_loader.py` `is_served_now` serves: the
 stricter of the corpus level and the level the gap's file states on disk now,
 read by `scripts/corpus_level.py` `stated_now`, must be in `config/project.json`
@@ -79,7 +79,7 @@ prints one still reads as a tree that is not clean and stops build and fill.
 A missing corpus raises `ToolReportUnreadable` before the owner tool runs.
 An unreadable or malformed corpus raises the same refusal before counting.
 Node and gap counts are unknown, so no successful zero-count report is returned.
-`tests/integration/test_index_enforcer_durability.py` holds these cases.
+The template's `tests/integration/test_index_enforcer_durability.py` holds these cases.
 
 An `IncompleteReply`, including a send-policy filter, records the node id and
 file once in `EnforceReport.declined`, leaves its summary gap unfilled, and
@@ -87,4 +87,4 @@ continues with the next gap. The checkpoint keeps these declines, so a resume
 excludes them from selection and from its remaining-call approval count. A new
 run may try them again. Visibility-refused gaps are remembered for one invocation
 and checked afresh on resume; eligible gaps are checked again before each send
-and at commit. `tests/unit/agents/test_index_enforcer_step.py` holds both cases.
+and at commit. The template's `tests/unit/agents/test_index_enforcer_step.py` holds both cases.

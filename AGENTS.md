@@ -60,7 +60,7 @@ of truth for labeling and the directory taxonomy. Each directory's own
   `git commit`, rebuild a stale one and name it; with `CI` or `RALPH` set they only
   check a committed one. A message about a stale file names no build command. Only a
   rebuild that would drop authored or model-written text stops and asks.
-  `docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md` is the decision.
+  `docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md` is the proposed decision.
 - **Label every make target with its effect.** A `## `-annotated target
   opens its help with `[local]`, `[tree]`, `[read]`, `[cost]` or `[write]`
   (comma-joined in that order; `local` alone), covering what its prerequisites

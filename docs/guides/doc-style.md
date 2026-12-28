@@ -160,7 +160,7 @@ container loss ends every HTML block. Type-6 tag names are fixed grammar data
 in `scripts/markdown_html_data.py`, not project policy (CONVENTIONS §18).
 Complete inline comments are blanked within one paragraph, while comments inside
 fences stay code. These rules are pinned by
-`tests/unit/scripts/test_check_structure_fences.py` and the check-name cases in
+the template's `tests/unit/scripts/test_check_structure_fences.py` and the check-name cases in
 `tests/integration/test_doc_drift_proof.py`
 (`test_check_citations_follow_shared_fence_boundaries`).
 A `<!--` inside a code span still opens a comment for this grammar, although
@@ -238,7 +238,7 @@ After generation changes the output, run `scripts/jobs/restamp_docs.py` before
 the freshness gate: no gate runs it for you. Generation followed by restamping and a
 byte comparison must converge without another edit.
 `scripts/assemble_fragments.py` `_render` follows this rule even when the body
-changes; `tests/integration/test_reference_fragments.py`
+changes; the template's `tests/integration/test_reference_fragments.py`
 `test_two_independent_entries_survive_assembly` covers a changed body followed
 by restamping and a read-only assembly check.
 
@@ -275,7 +275,7 @@ edit that leaves the decision untouched, and that edit restamps `updated:`.
 | Frontmatter present, `schema` stamp of a known family and version, vocabularies valid, `superseded_by` when replaced | `check_A` | gate |
 | Every `##`-annotated make target is in `make help` | `check_P` | gate |
 | Every link and `§N` resolves | `check_Q` | gate |
-| Every shipped Markdown document is reachable from the root README through Markdown links in READMEs and `form: index` documents; twins count once, conditional absence is allowed, and zero documents, indexes or edges fail | `tests/integration/test_doc_index.py` | gate |
+| Every shipped Markdown document is reachable from the root README through Markdown links in READMEs and `form: index` documents; twins count once, conditional absence is allowed, and zero documents, indexes or edges fail | the template's `tests/integration/test_doc_index.py` | gate |
 | The check catalogue and the triggers agree | `check_R` | gate |
 | A roster names every member, nothing else, with a `Not for` cell | `check_S` | gate |
 | A tool spec's seven sections, effect word, `- NOT` line | `check_F` | gate |
@@ -288,7 +288,7 @@ edit that leaves the decision untouched, and that edit restamps `updated:`.
 | The README and `docs/README.md` link directly to each document `doc_drift.one_hop` names; the README layout tree lists every top-level directory that ships | `tests/integration/test_doc_drift.py` (`doc_drift.one_hop`, `layout_heading`) | gate |
 | Every guide roster row names its audiences from `doc_drift.audiences`, in that order | `tests/integration/test_doc_drift.py` (`doc_drift.roster`, `audiences`) | gate |
 | The limits guide names every waiver the checkers, the child-process allowlist and the drift test grant, and every exit code of a script `make verify` runs | `tests/integration/test_doc_drift.py` (`doc_drift.limits_guide`, `gate_target`) | gate |
-| The upgrade guide gives every copier task and migration its own row in copier's order, names every exclusion, states the copier version floor, and gives each script's exit codes (template only) | `tests/integration/test_doc_drift_proof.py` (`doc_drift.upgrade_guide`) | gate |
+| The upgrade guide gives every copier task and migration its own row in copier's order, names every exclusion, states the copier version floor, and gives each script's exit codes (template only) | the template's `tests/integration/test_doc_drift_proof.py` (`doc_drift.upgrade_guide`) | gate |
 | The settings reference has one row for each JSON key path, copier question, make variable, environment variable and command-line flag the code reads, and states each literal default as the code holds it | `tests/integration/test_reference_drift.py` (`doc_drift.settings_reference`) | gate |
 | The feature catalogue has one row for each feature of a shape the tree declares, each make target's row carries its effect label, and every row states its limits | `tests/integration/test_reference_drift.py` (`doc_drift.features_reference`) | gate |
 | A tool card's `## Args` table has one row for each flag its script declares, and states each literal default as the script holds it | `tests/integration/test_tool_card_drift.py` | gate |

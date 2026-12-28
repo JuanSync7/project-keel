@@ -89,9 +89,10 @@ def test_the_cli_adapter_takes_a_configured_model(project):
 
 def test_the_identity_of_a_model_is_what_the_config_makes_it(project):
     project({_HTTP: {"model": "house-model"}})
-    default = "https://api.openai.com/v1"
-    said = {"adapter": _HTTP, "model": "house-model", "base_url": default}
-    assert model_identity(_HTTP) == said
+    said = model_identity(_HTTP)
+    assert len(said.pop("base_url_sha256")) == 64
+    origin = "https://api.openai.com"
+    assert said == {"adapter": _HTTP, "model": "house-model", "base_url": origin}
     assert model_identity("fake") == {"adapter": "fake"}
 
 

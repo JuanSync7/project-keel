@@ -11,9 +11,13 @@ a caller's own argument wins.
 
 from __future__ import annotations
 
+import hashlib
 import inspect
+import urllib.parse
 from collections.abc import Mapping
 from typing import NamedTuple
+
+from scripts.child_env import canonical_host_entry
 
 from .claude_code_headless import ClaudeCodeHeadless
 from .contracts import ModelBackend
@@ -42,6 +46,7 @@ _REGISTRY = {
 }
 
 _IDENTIFYING = ("model", "base_url")
+_DEFAULT_PORT = {"http": ":80", "https": ":443"}
 
 
 def list_models() -> list[str]:
@@ -71,15 +76,33 @@ def _accepted() -> dict[str, Mapping[str, inspect.Parameter]]:
     return {n: inspect.signature(f).parameters for n, f in _REGISTRY.items()}
 
 
+def _address(url: str) -> dict[str, str]:
+    """*url*'s scheme, host and port, and a digest of the whole of it: the path a
+    gateway issues can be a key, so no snapshot or message holds it."""
+    whole, shown = url.rstrip("/"), "an address with no readable host"
+    try:
+        parts = urllib.parse.urlsplit(whole)
+        host = canonical_host_entry(parts.netloc.rpartition("@")[2])
+        host = host.removesuffix(_DEFAULT_PORT.get(parts.scheme, ""))
+        whole = parts._replace(netloc=host).geturl()
+        shown = "%s://%s" % (parts.scheme, host)
+    except ValueError:  # noqa: DROP001 -- the adapter refuses the address itself
+        pass
+    digest = hashlib.sha256(whole.encode("utf-8", "backslashreplace")).hexdigest()
+    return {"base_url": shown, "base_url_sha256": digest}
+
+
 def model_identity(name: str | None = None) -> dict[str, str]:
     """Which model and endpoint a run on *name* calls now: the adapter's name, and
-    the `model` and `base_url` get_model would build it with, where it takes them.
+    the `model` and address get_model would build it with, where it takes them.
     Two runs on one adapter with another of either call another model."""
     key = choose_model(name).name
     accepted = _accepted()
     said = configured_options(key, accepted)
     taken = accepted.get(key, {})
     options = {o: said.get(o, taken[o].default) for o in _IDENTIFYING if o in taken}
+    if "base_url" in options:
+        options.update(_address(options["base_url"]))
     return {"adapter": key, **options}
 
 

@@ -11,7 +11,7 @@ rerun_proof: template-test:tests/integration/test_refresh.py
 `_built_in` and config/project.json `derived_files` list the files. One git ignores is
 rebuilt when it exists. A committed one is rebuilt when its `check` exits 1, and never
 while a `make_targets.unattended_vars` variable (CI, RALPH) is set: nobody is there to
-commit it. The decision is docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md.
+commit it. The proposed decision is docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md.
 """
 
 import argparse

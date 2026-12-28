@@ -83,7 +83,7 @@ everything and therefore expect the project interpreter.
 | Reference and changelog fragments | `scripts/assemble_fragments.py --check` | error | project | Unreleased equals its configured category entries. Dated history stays byte-identical. Every configured reference equals its head, sorted per-table entry files and fixed tail. Assembly retains the output's `updated:` stamp. Malformed, misnamed or duplicate entries and unregistered folders fail. Every mode refuses complete entry line runs already in the newest dated section, naming the files and version. Delete those already released entries before assembling again. Keel configures both sets. Generated projects list none and edit references by hand. |
 | Structure & frontmatter | `scripts/check_structure.py` | error | 3.6-safe | Labels, taxonomy, package boundaries, tool/agent governance, project facts, agent-rules imports, owned-exception & frozen-config boundaries, naked-tensor domain warn, lint/type ruleset parity, template twin parity, Makefile help parity, cross-reference resolution, changelog heading grammar, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environment, ADR number spaces, work naming (checks A–Z), then the project's own checks (`structure.project_checks`) |
 | Interpreter floor | `scripts/check_python_version.py` | error | any | `$(PY)` satisfies `pyproject.toml`'s `requires-python`, said plainly before a newer-syntax check fails with a traceback — runs first in every target whose recipe needs the project interpreter, as a prerequisite or, in `audit-project`, as the recipe line after its usage checks; `tests/integration/test_gate_scope.py` derives which targets need it from the recipes and fails one that does not reach it. `PY` defaults to `.venv/bin/python` when it exists, else `python3`. The test exempts an optional import only when its `ImportError` or `ModuleNotFoundError` handler contains inert fallbacks: `pass`, assignments of names or constants to names, constant or bare returns, or recursively guarded imports with the same fallback grammar and no `else` or `finally`. A handler that raises, exits or calls a function does not excuse the floor |
-| Venv holds the declared packages | `scripts/check_venv.py` | error | >=3.8 | every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows, judged from installed metadata with no network — the first prerequisite of `make check-all`, which is `make verify`'s first goal, so a venv older than `pyproject.toml` fails with the pip command before a gate fails late or a test skips; `tests/unit/scripts/test_check_venv.py` |
+| Venv holds the declared packages | `scripts/check_venv.py` | error | >=3.8 | every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows, judged from installed metadata with no network — the first prerequisite of `make check-all`, which is `make verify`'s first goal, so a venv older than `pyproject.toml` fails with the pip command before a gate fails late or a test skips; the template's `tests/unit/scripts/test_check_venv.py` |
 | Corpus integrity | `scripts/jobs/check_corpus.py` | error | ≥3.7 | the fresh build is a valid, acyclic, reproducible graph whose edge kinds are from the closed set (`keyword`, `link`, `citation`, `mention`, `semantic`) **and** the local `wiki/corpus.json` (what agents query) is current when present — absent is a loud pass, stale is an error (ADR-K-0008) |
 | OpenAPI drift | `api/rest_fastapi/export_openapi.py --check` | error | FastAPI | Committed `openapi.json` matches the live routes |
 | AAD schema drift | `scripts/agent_surface/generate_aad_schema.py --check` | error | pydantic | Committed AAD JSON Schema matches the model |
@@ -355,7 +355,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   non-templated line the plain file has lost (the drift that shipped a weaker
   gate to every descendant), and no divergence twin has quietly stopped
   diverging. The byte-exact rendered comparison stays in
-  `tests/integration/test_copier_generation.py`, where jinja2 exists. Silent in a
+  the template's `tests/integration/test_copier_generation.py`, where jinja2 exists. Silent in a
   generated project, which has no twins.
 
 - **O. Module header contract** — every code-root module docstring carries
@@ -1215,14 +1215,14 @@ some other ending. It does not see a held name spelled in pieces (`r""c`,
 it first, as one in a function body can, or that a compound command piped
 on (`{ rc=$?; } | cat`) runs outside the main shell. The hand-written
 table below the generated region is compared with nothing.
-`tests/root_config_cli.py` finds the scripts whose parsed `--root` reaches the config loader, so `tests/integration/test_exit_codes_cli.py` holds each one to a refusal of a root that is not a directory.
-Discovery refuses reader calls it cannot follow from a lambda, class or nested def, even when another path reads the root.
-Its callable grammar also refuses calls on call results, calls through lambda bindings, and calls to functions returning a lambda or nested def, without requiring a known reader behind them.
-`config/project.json` `tests.root_config.excused` maps an excused scope (`<file>:<function>`, or `<file>:<module>`) to exactly `{reason, sites}`.
-The non-blank reason explains why the call cannot be followed and how the parsed root is honoured.
-The positive integer `sites` is the exact number of distinct unfollowed source calls in that scope; reaching one call through several script entries counts it once.
-`derive` fails a count that is too low or too high, including a stale entry with no refused call.
-The config loader refuses malformed entries, including string-only excuses and boolean counts.
+`tests/root_config_cli.py` finds the scripts whose parsed `--root` reaches the config loader,
+so the template's `tests/integration/test_exit_codes_cli.py` holds each one to a refusal of a
+root that is not a directory. Discovery refuses reader calls it cannot follow from a lambda,
+class or nested def, even when another path reads the root. Its callable grammar also refuses
+calls on call results, calls through lambda bindings, and calls to functions returning a lambda
+or nested def, without requiring a known reader behind them. `config/project.json`
+`tests.root_config.excused` maps an excused scope (`<file>:<function>`, or `<file>:<module>`)
+to exactly `{reason, sites}`. The non-blank reason explains why the call cannot be followed and how the parsed root is honoured. The positive integer `sites` is the exact number of distinct unfollowed source calls in that scope; reaching one call through several script entries counts it once. `derive` fails a count that is too low or too high, including a stale entry with no refused call. The config loader refuses malformed entries, including string-only excuses and boolean counts.
 
 **Run.** `make check-exit-codes` · `pytest tests/integration/test_exit_gate.py`
 
@@ -1622,7 +1622,7 @@ vendor's checksums file for `secrets.scanner.rev`. The archive stays beside the
 program, so a second run proves the program from bytes whose sha256 is the
 pin: it fetches nothing and rewrites nothing only when the kept archive's
 sha256 is the pinned one and the program is that archive's member, byte for
-byte, and otherwise installs again (`tests/unit/scripts/test_install_scanner.py`).
+byte, and otherwise installs again (the template's `tests/unit/scripts/test_install_scanner.py`).
 A `secrets.scanner.rev` or `secrets.scanner.name` that is not one path part,
 and a program path a link leads into the checkout, are exit 14 before any
 fetch; a local file the installer cannot read or write is exit 2 naming it.
@@ -1654,7 +1654,7 @@ codes and each message's fix.
 **What each layer does not catch.** Each row but the one marked "not tried"
 and the two marked "unit-tested" was tried in a generated project against the
 real scanner (gitleaks v8.30.1), and is caught, refused, or not caught and
-accepted; the two are tried by `tests/unit/scripts/test_install_scanner.py`
+accepted; the two are tried by the template's `tests/unit/scripts/test_install_scanner.py`
 against a fixture archive:
 
 | Way past | Outcome |
@@ -1686,7 +1686,7 @@ pins fetch nothing. The history scan of a project's own history takes seconds. T
 is not in the catalogue table above, and `make check-all` does not run it,
 because it needs the recorded build, which a fresh clone does not have.
 
-**Run.** `make secrets-install` · `make secret-scan` · `pytest tests/integration/test_committed_secrets_gate.py tests/integration/test_secret_scan.py`
+**Run.** `make secrets-install` · `make secret-scan` · `pytest tests/integration/test_committed_secrets_gate.py` · in the template, `pytest tests/integration/test_secret_scan.py`
 
 ---
 
@@ -1786,7 +1786,7 @@ last rule below, and the line ends `<cut to N characters>`. The next step is
 chosen from the whole diagnostic, not the cut one. A registry or proxy writes
 this text, so every redaction pattern bounds a character run unless a literal
 fixes where it starts or it is the whole pattern;
-`tests/unit/scripts/test_audit_dependencies.py` fails when redacting a
+the template's `tests/unit/scripts/test_audit_dependencies.py` fails when redacting a
 16 000-character line takes a second, which the unbounded key rule took nine
 times over, and so does a 50 000-character one such as `token` repeated,
 which took four seconds while each glued key opened a clause that read to
@@ -1972,7 +1972,7 @@ nothing in the tree; npm writes its own per-user log and cache.
 
 **Cost.** One registry request per app, seconds each. The script is not in the
 catalogue table above, and `make check-all` does not run it, because it reads
-the network. `tests/unit/scripts/test_audit_dependencies.py` judges saved
+the network. The template's `tests/unit/scripts/test_audit_dependencies.py` judges saved
 reports through `--report NAME=FILE` and never runs npm.
 
 **Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · in the template, `pytest tests/unit/scripts/test_audit_dependencies.py`
@@ -2002,7 +2002,7 @@ and no earlier build of a committed file holds, when the builder fails or runs p
 that was killed, and keeps what stood there until then in `keel-refresh-found/` in the git
 directory. It keeps the generated text of `wiki/corpus.json` wherever the source text is
 the same, and stops when it cannot read that file. `make refresh` runs it alone. The
-decision is [ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
+proposed decision is [ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
 
 ## How the hooks are wired
 
@@ -2205,7 +2205,7 @@ declared `layers.frontend.journey` key not starting with `_`.
 
 **What it holds.** `config/evidence/gate-record.schema.json` (config/project.json
 `evidence.schema`) defines every field and describes each one, and
-`tests/integration/test_gate_evidence_record.py` validates a real record against
+the template's `tests/integration/test_gate_evidence_record.py` validates a real record against
 it.
 
 | Field | What it says |
@@ -2245,7 +2245,7 @@ every read: it must be a calendar date written `YYYY-MM-DD`, no later than the
 clock and at most `evidence.run_date.max_age_days` (`1`) days before it. A
 value that fails is refused with exit 2 and is never replaced by the clock.
 The date is not written to the record, which still holds no clock.
-`tests/integration/test_doc_freshness_proof.py` runs the judge on the day after the
+The template's `tests/integration/test_doc_freshness_proof.py` runs the judge on the day after the
 run began, with and without the variable
 ([ADR-K-0019](../adr/keel/K-0019-one-date-per-gate-run.md)).
 
@@ -2259,7 +2259,7 @@ run began, with and without the variable
 The record holds no clock, duration, host, user or absolute path. It is
 written whole, as sorted-key JSON with a two-space indent and one trailing
 newline, through a rename. So two runs on the same tree with the same outcome
-write identical bytes. `tests/integration/test_gate_evidence_record.py` runs a
+write identical bytes. The template's `tests/integration/test_gate_evidence_record.py` runs a
 real gate twice and compares them.
 
 **How it gets red.** The writer never makes the gate greener.
@@ -2314,7 +2314,7 @@ this way.
 ## Which targets a project proves again
 
 keel runs every `[local]` target on every version, in its own tree and in a minimal
-generated project (`tests/integration/test_copier_minimal_project.py`). In a
+generated project (the template's `tests/integration/test_copier_minimal_project.py`). In a
 generated project, `tests/integration/test_make_target_effects.py` runs only the
 targets that differ from what keel shipped, and prints why it ran each one (pytest
 `-s`). `config/shipped-targets.json` is the record it compares with:
