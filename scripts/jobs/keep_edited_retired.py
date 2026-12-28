@@ -264,7 +264,11 @@ def _restore(project, rel, mode, data, *, replace=False):
     if mode == _MODE_LINK:
         os.symlink(os.fsdecode(data), full)
         return
-    write_atomic(full, data, mode=0o755 if mode == _MODE_EXEC else 0o644)
+    bits = 0o777 if mode == _MODE_EXEC else 0o666
+    umask = os.umask(0)
+    os.umask(umask)
+    # Git's mode, plus the group or other write this umask gives a new file.
+    write_atomic(full, data, mode=bits & ~0o022 | bits & ~umask)
 
 
 def _carry_map(values):

@@ -2183,6 +2183,8 @@ version rather than a bare commit:
 - A file `copier update` kept because you had edited it stays removed once you
   `git rm` it, as the update's own line advises. The next update step put it
   back while the update was uncommitted.
+- A file `copier update` puts back keeps the group write permission the umask
+  gives every other file, so a checkout a group shares stays writable.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
