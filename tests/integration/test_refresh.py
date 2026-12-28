@@ -404,7 +404,7 @@ def test_after_a_kill_the_text_is_kept_aside_and_the_tree_judged(
     assert done.returncode == status, done.stderr
     assert project.read("docs/out.txt") == text
     assert "ONE\nTWO\nhand\n" in _found(project)
-    assert "docs/out.txt may have lost text you wrote, and no gate" in done.stdout
+    assert "docs/out.txt may have lost text you wrote, and a gate" in done.stdout
     named = [line.split("copy it back from ") for line in done.stdout.split("\n")]
     assert "hand" in "".join(project.read(n[1]) for n in named if n[1:])
     assert not os.path.exists(project.path(".git/keel-refresh-saved.json"))
@@ -576,6 +576,24 @@ def test_a_line_only_a_check_has_passed_is_not_a_builds(project):
     project.write("docs/source.txt", "three\n")
     project.refresh("--before", "gate")
     assert "PERSON\n" in project.read("docs/out.txt") + _found(project)
+
+
+def test_a_keel_file_built_by_hand_is_no_persons_text(project):
+    """The first `make openapi` is a person's, and its next rebuild must not stop."""
+    _with_changelog(project)
+    part = "changelog.d/fixed/000002-%032x.part" % 2
+    project.write(part, "- built by hand\n")
+    subprocess.run(
+        [sys.executable, "scripts/assemble_fragments.py"],
+        cwd=project.root,
+        env=project.env(),
+        check=True,
+    )
+    assert project.refresh("--before", "gate").returncode == 0
+    project.write(part, "- said another way\n")
+    done = project.refresh("--before", "gate")
+    assert done.returncode == 0 and "would drop" not in done.stderr, done.stderr
+    assert "- said another way\n" in project.read("docs/internals/CHANGELOG.md")
 
 
 def test_a_line_only_a_check_has_passed_survives_a_kill(project):

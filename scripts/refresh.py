@@ -170,8 +170,8 @@ class _Run:
         if _lost(path, text, held):
             kept = os.path.join(self.found, _digest(text))
             atomic_write.write_atomic(kept, os.fsencode(text), mode=0o600)
-            told = "refresh: %s may have lost text you wrote, and no gate fails for "
-            print((told + "it; copy it back from %s") % (path, kept))
+            told = "refresh: %s may have lost text you wrote, and a gate may still "
+            print((told + "pass; copy it back from %s") % (path, kept))
 
     def recover(self):
         """Forget a killed run's build. The tree may have moved on since, so nothing is
@@ -233,7 +233,8 @@ class _Run:
                 lost = _lost(path, text, after.get(path, ""), built.get(path, ""))
                 if lost:
                     told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds, "
-                    told += "the first `%s`; move them to its source or delete them"
+                    told += "the first `%s`; move them to its source or "
+                    told += "delete them, or commit the file if you built it by hand"
                     found.append(told % (path, len(lost), lost[0]))
             if judged and not status:
                 # Only a passing check proves that nobody else wrote there meanwhile.
@@ -271,9 +272,10 @@ class _Run:
         turns = []
         for _ in range(len(entries) + 1):
             now, names = key(), [name for name in entries if name not in self.stuck]
+            texts = [_texts(entries[name]["outputs"]) for name in names]
             ran = pool.map(lambda name: _run(entries[name]["check"], self.limit), names)
             done = len(turns)
-            for name, (status, out, err) in zip(names, ran, strict=True):
+            for name, text, (status, out, err) in zip(names, texts, ran, strict=True):
                 why = err.strip() or "its check exited %d" % status
                 if status == ExitCode.FAILED and not judge_only:
                     if self.build(name, entries[name], out.splitlines()):
@@ -282,6 +284,10 @@ class _Run:
                         self.stuck.setdefault(name, why)
                 elif status:
                     self.stuck[name] = why
+                elif name not in self.own:
+                    # Keel's checks judge every line its builders do not keep, so a file
+                    # built by hand is a build. A project's check may judge a part.
+                    self.state["built"].update(text)
             if len(turns) == done:
                 return "" if self.stuck else now
         for name in {name for name in turns if turns.count(name) > 1}:

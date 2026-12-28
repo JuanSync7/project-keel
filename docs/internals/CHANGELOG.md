@@ -1341,9 +1341,9 @@ version rather than a bare commit:
   fails, that runs past `make_targets.refresh_timeout_seconds` or that you stop puts
   every file back and says which. After a killed run your hand edit may no longer be in
   the file, and the gate still passes: copy it back from the path the next run prints.
-  A builder that writes back a file it read, yours too, passes what it read as
-  `expected=` to `scripts/atomic_write.py`, which fails if the file changed since. While a merge is in progress, a document the other
-  side wrote keeps its `updated:` date
+  Keel's builders pass what they read as `expected=` to `scripts/atomic_write.py`, which
+  fails if the file changed since; a builder of yours that writes back a file it read must
+  too. While a merge is in progress, a document the other side wrote keeps its `updated:` date
   (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
   If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name
   `derived-files`.
