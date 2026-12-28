@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -41,7 +41,7 @@ Wire them once and forget:
 ```bash
 make setup         # the venv, both commit hooks and the pinned secret scanner; a second run changes nothing
 make doctor        # what this machine is missing, one line per item with its fix
-# CI already runs `make check-all` and `make secret-scan` (.github/workflows/ci.yml)
+# CI already runs `make check-all` and `make secret-scan` (the ci_pipeline adapter)
 ```
 
 ## Two interpreters, on purpose
@@ -2281,7 +2281,7 @@ project-jarvis, which ingests the record
 (`docs/adr/keel/K-0017-gate-evidence-record.md`). It is unsigned and sits in a writable directory, so it is evidence, not
 attestation (`docs/guides/limits-and-troubleshooting.md`). CI runs `secrets-install`,
 `secret-scan`, `check-all`, `lint`, `typecheck`, `test`, `trace`, `eval`,
-`test-fe` and `test-sh` as separate steps (`.github/workflows/ci.yml`), so CI writes no
+`test-fe` and `test-sh` as separate steps (config/project.json `ci_pipeline.steps`), so CI writes no
 record.
 
 **How a consumer reads it.**

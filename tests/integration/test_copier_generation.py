@@ -2967,6 +2967,21 @@ def test_each_ci_pipeline_answer_keeps_exactly_its_adapters():
         )
 
 
+def test_the_readme_layout_lists_github_only_when_the_answer_keeps_it():
+    """A GitLab-only project ships no `.github/`, so its README's directory
+    tree must not list one."""
+    import jinja2
+
+    cfg = yaml.safe_load((_ROOT / "copier.yml").read_text())
+    readme = jinja2.Environment().from_string(
+        (_ROOT / "README.md.jinja").read_text(encoding="utf-8")
+    )
+    for answer in cfg["ci_pipeline"]["choices"]:
+        text = readme.render(dict(_question_defaults(cfg), ci_pipeline=answer))
+        kept, _retired = _ci_adapters_kept(cfg, answer)
+        assert ("── .github/" in text) == ("github" in kept), answer
+
+
 def test_the_ci_retirement_names_the_configured_adapters_and_marker():
     """The one migration that retires a CI adapter is keep_edited_retired, and
     its `--retire NAME:PATH` arguments and `--marker` are config/project.json
