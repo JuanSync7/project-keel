@@ -1998,9 +1998,12 @@ the check exits 1 when the file is stale, and leaving it out declares a git-igno
 It builds no git-ignored file that is absent, and nothing when no source changed. Every
 output of an entry is put back and named when a rebuild would drop a line that no commit or
 earlier build holds, fails, runs past `make_targets.refresh_timeout_seconds` or is stopped.
-After a killed run nothing is put back. Text that either took out of a file is kept in
-`keel-refresh-found/` in the git directory, and the run prints where. `make refresh` runs it
-alone. The proposed decision is
+**After a killed run your hand edit may no longer be in the file, and the gate still passes:
+copy it back from the path the next run prints**, in `keel-refresh-found/` in the git
+directory, where a hand edit to a git-ignored file goes too. You may delete that folder;
+nothing else does. A builder of yours that writes
+back a file it read loses a save made meanwhile, unless it passes what it read as `expected=`
+to `scripts/atomic_write.py`. `make refresh` runs it alone. The proposed decision is
 [ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
 
 ## How the hooks are wired

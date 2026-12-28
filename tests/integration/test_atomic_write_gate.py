@@ -18,6 +18,7 @@ import importlib
 import json
 import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,6 +29,7 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import hermetic_git  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -209,3 +211,75 @@ def test_a_record_private_to_its_user_stays_private(tmp_path, write, there):
         os.umask(before)
     assert json.loads(target.read_text(encoding="utf-8")) == {"new": 1}
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+# Runs a builder with a person's line saved into argv[1] just before each write to it.
+_SAVED = """\
+import runpy, sys
+sys.path[:0] = ["scripts/jobs", "scripts"]
+import atomic_write
+real, target = atomic_write.write_atomic, sys.argv.pop(1)
+def write(path, data, **kw):
+    if path.endswith(target):
+        open(path, "a").write("PERSON\\n")
+    real(path, data, **kw)
+atomic_write.write_atomic = write
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+_GUIDE = "docs/guides/limits-and-troubleshooting.md"
+_CORPUS = ["scripts/jobs/build_corpus.py", "--refresh"]
+
+
+@pytest.fixture(scope="module")
+def checkout(tmp_path_factory):
+    base = tmp_path_factory.mktemp("saved")
+    root = Path(hermetic_git.clone_including_worktree(_ROOT, base / "keel", base))
+    env = hermetic_git.git_env(base)
+    subprocess.run([sys.executable, *_CORPUS], cwd=root, env=env, check=True)
+    return root, env
+
+
+# Every builder that writes back a file it read: a line whose edit makes it stale, how
+# that line reads then, and the builder.
+@_TEMPLATE_ONLY
+@pytest.mark.parametrize(
+    ("target", "old", "new", "build"),
+    [
+        (_GUIDE, "| 0 | `OK` |", "| 9 | `OK` |", ["scripts/exit_code_table.py"]),
+        (
+            "scripts/exit_codes.sh",
+            "EXIT_OK=0",
+            "EXIT_OK=9",
+            ["scripts/exit_code_table.py", "--shell"],
+        ),
+        (
+            "docs/internals/CHANGELOG.md",
+            "\n### ",
+            "\n### Not ",
+            ["scripts/assemble_fragments.py"],
+        ),
+        (_GUIDE, "\nupdated: 2", "\nupdated: 1", ["scripts/jobs/restamp_docs.py"]),
+        (_GUIDE, "schema: keel-doc/1\n", "", ["scripts/jobs/stamp_docs.py"]),
+        ("wiki/corpus.json", '"path": "', '"path": "x', _CORPUS),
+        ("wiki/corpus.json", "\n}", "\n\n}", ["scripts/jobs/link_corpus.py"]),
+    ],
+)
+def test_no_builder_writes_over_a_save_it_did_not_read(
+    checkout, target, old, new, build
+):
+    root, env = checkout
+    path = root / target
+    kept = path.read_text(encoding="utf-8")
+    assert old in kept
+    try:
+        path.write_text(kept.replace(old, new, 1), encoding="utf-8")
+        argv = [sys.executable, "-c", _SAVED, target, *build]
+        done = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True)
+        assert path.read_text(encoding="utf-8").endswith("PERSON\n"), done.stderr
+        assert done.returncode != 0
+        assert "changed after it was read" in done.stderr
+        # No make target runs link_corpus.py alone, so a traceback is enough there.
+        assert "Traceback" not in done.stderr or "link_corpus" in build[0]
+    finally:
+        path.write_text(kept, encoding="utf-8")

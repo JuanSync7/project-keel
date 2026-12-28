@@ -12,6 +12,7 @@ import os
 import random
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -365,10 +366,14 @@ def test_a_stopped_run_puts_the_files_back_and_ends_the_builder(slow, number):
     assert not os.path.exists(slow.path("docs/late.txt"))
 
 
+def _kept(project):
+    folder = project.root / ".git" / "keel-refresh-found"
+    return list(folder.glob("*"))
+
+
 def _found(project):
     """The texts in keel-refresh-found/, joined."""
-    folder = project.root / ".git" / "keel-refresh-found"
-    return "".join(p.read_text() for p in folder.glob("*"))
+    return "".join(path.read_text() for path in _kept(project))
 
 
 def _kill(project, body=_SLOW, outputs=("docs/out.txt",)):
@@ -399,10 +404,9 @@ def test_after_a_kill_the_text_is_kept_aside_and_the_tree_judged(
     assert done.returncode == status, done.stderr
     assert project.read("docs/out.txt") == text
     assert "ONE\nTWO\nhand\n" in _found(project)
-    named = done.stdout.split(
-        "text of docs/out.txt that no commit or build holds is in "
-    )
-    assert "hand" in "".join(project.read(n.split("\n")[0]) for n in named[1:])
+    assert "docs/out.txt may have lost text you wrote, and a gate" in done.stdout
+    named = [line.split("copy it back from ") for line in done.stdout.split("\n")]
+    assert "hand" in "".join(project.read(n[1]) for n in named if n[1:])
     assert not os.path.exists(project.path(".git/keel-refresh-saved.json"))
 
 
@@ -535,8 +539,174 @@ def test_an_undo_gives_the_mode_back(project):
     assert os.stat(project.path("docs/out.txt")).st_mode & 0o777 == 0o755
 
 
-# What a person, or a kill, does between two runs, drawn at random.
+# Checks only the line that holds its source's digest.
+_DIGEST = """\
+import hashlib, os, sys
+source = open("docs/source.txt").read()
+head = "# from " + hashlib.sha256(source.encode()).hexdigest() + "\\n"
+if "--check" in sys.argv:
+    sys.exit(not open("docs/out.txt").read().startswith(head))
+open("docs/out.txt", "w").write(head + source.upper())
+"""
+# Checks and rewrites the text above its marker, and keeps what stands below.
+_REGION = """\
+import os, sys, time
+want = open("docs/source.txt").read().upper() + "<!-- end -->\\n"
+text = open("docs/out.txt").read()
+if "--check" in sys.argv:
+    sys.exit(not text.startswith(want))
+out = open("docs/out.txt", "w")
+out.write(want)
+out.flush()
+if os.path.exists(".git/slow"):
+    open(".git/wrote", "w").close()
+    time.sleep(60)
+out.write(text.partition("<!-- end -->\\n")[2])
+"""
+
+
+def test_a_line_only_a_check_has_passed_is_not_a_builds(project):
+    """The gate once took a passing check for a build, and the next one dropped it."""
+    project.write("tools/upper.py", _DIGEST)
+    build = [sys.executable, "tools/upper.py"]
+    subprocess.run(build, cwd=project.root, env=project.env(), check=True)
+    project.commit()
+    project.write("docs/out.txt", project.read("docs/out.txt") + "PERSON\n")
+    assert project.refresh("--before", "gate").returncode == 0
+    project.write("docs/source.txt", "three\n")
+    project.refresh("--before", "gate")
+    assert "PERSON\n" in project.read("docs/out.txt") + _found(project)
+
+
+def test_a_keel_file_built_by_hand_is_no_persons_text(project):
+    """The first `make openapi` is a person's, and its next rebuild must not stop."""
+    _with_changelog(project)
+    part = "changelog.d/fixed/000002-%032x.part" % 2
+    project.write(part, "- built by hand\n")
+    subprocess.run(
+        [sys.executable, "scripts/assemble_fragments.py"],
+        cwd=project.root,
+        env=project.env(),
+        check=True,
+    )
+    assert project.refresh("--before", "gate").returncode == 0
+    project.write(part, "- said another way\n")
+    done = project.refresh("--before", "gate")
+    assert done.returncode == 0 and "would drop" not in done.stderr, done.stderr
+    assert "- said another way\n" in project.read("docs/internals/CHANGELOG.md")
+
+
+def test_a_line_only_a_check_has_passed_survives_a_kill(project):
+    project.write("tools/upper.py", _REGION)
+    project.write("docs/out.txt", "ONE\nTWO\n<!-- end -->\nintro\n")
+    project.commit()
+    project.write("docs/out.txt", project.read("docs/out.txt") + "PERSON\n")
+    assert project.refresh("--before", "gate").returncode == 0
+    project.write("docs/source.txt", "three\n")
+    project.write(".git/slow", "")
+    run = _start(project)
+    run.kill()
+    run.communicate(timeout=30)
+    os.remove(project.path(".git/slow"))
+    assert project.refresh("--before", "gate").returncode == 0
+    assert "PERSON\n" in project.read("docs/out.txt") + _found(project)
+
+
+def test_a_hand_edit_to_an_ignored_file_is_kept_and_a_plain_rebuild_is_not(project):
+    body = "open('wiki/own.txt', 'w').write(open('docs/source.txt').read())\n"
+    _entries(project, own=_tool(project, "own", body, ["wiki/own.txt"], check=""))
+    project.write("wiki/own.txt", "whose is this?\n")
+    project.refresh("--before", "gate")
+    assert _found(project) == "whose is this?\n"
+    for number in range(3):
+        project.write("docs/source.txt", "v%d\n" % number)
+        done = project.refresh("--before", "gate")
+        assert "rebuilt own" in done.stdout and "copy it back" not in done.stdout
+        assert _found(project) == "whose is this?\n"
+    project.write("wiki/own.txt", "v2\nPERSON\n")
+    done = project.refresh("--before", "gate")
+    assert project.read("wiki/own.txt") == "v2\n"
+    assert "wiki/own.txt may have lost text you wrote" in done.stdout
+    assert "v2\nPERSON\n" in _found(project)
+
+
+@pytest.mark.parametrize("target", ["../docs", "nowhere"])
+def test_a_link_inside_a_folder_output_is_refused_and_stays(project, target):
+    clear = "import shutil\nshutil.rmtree('gen')\nos.mkdir('gen')\n"
+    _entries(project, tree=_tool(project, "tree", clear, ["gen"]))
+    project.write("gen/sub/x", "OLD\n")
+    os.symlink(target, project.path("gen/link"))
+    done = project.refresh()
+    assert done.returncode == 1
+    assert "gen/link is a link or under one" in done.stderr
+    assert os.readlink(project.path("gen/link")) == target
+
+
+def test_a_file_name_that_is_not_utf8_does_not_stop_recovery(project):
+    name = os.path.join(os.fsencode(project.path("gen")), b"\xff.txt")
+    project.write("gen/x", "OLD\n")
+    with open(name, "w") as fh:
+        fh.write("PERSON\n")
+    body = "os.remove(b'gen/\\xff.txt')\n" + _SLOW.replace("docs/out.txt", "gen/x")
+    _kill(project, body, ["gen"])
+    done = project.refresh("--before", "gate", PYTHONIOENCODING="utf-8:strict")
+    assert done.returncode == 0, done.stderr
+    assert "gen/\\udcff.txt may have lost text" in done.stdout
+    assert "PERSON\n" in _found(project)
+    assert not os.path.exists(project.path(".git/keel-refresh-saved.json"))
+
+
+def test_every_file_that_holds_text_is_private(project):
+    project.write(".git/keel-refresh.json", "{}")
+    os.chmod(project.path(".git/keel-refresh.json"), 0o644)
+    project.write("docs/out.txt", "ONE\nTWO\nhand\n")
+    _kill(project)
+    held = [project.root / ".git" / "keel-refresh-saved.json"]
+    assert [stat.S_IMODE(path.stat().st_mode) for path in held] == [0o600]
+    project.refresh()
+    held = [project.root / ".git" / "keel-refresh.json", *_kept(project)]
+    assert len(held) > 1
+    assert {stat.S_IMODE(path.stat().st_mode) for path in held} == {0o600}
+
+
+_CHANGELOG = "docs/internals/CHANGELOG.md"
+_SAVE = """
+_write = write_atomic
+def write_atomic(path, data, **kw):
+    if path.endswith("CHANGELOG.md") and os.path.exists(".git/person"):
+        with open(path, "a") as fh, open(".git/person") as line:
+            fh.write(line.read())
+    _write(path, data, **kw)
+"""
+
+
+def _with_changelog(project):
+    """Give *project* keel's changelog builder, and a person who saves the changelog
+    just before each write of it while .git/person exists."""
+    script_copy.copy_with_imports(
+        project.root, _ROOT, ["scripts/assemble_fragments.py"]
+    )
+    manifest = json.loads(project.read("config/project.json"))
+    manifest["reference_fragments"]["sets"] = []
+    project.write("config/project.json", json.dumps(manifest, indent=2))
+    config = manifest["changelog_fragments"]
+    for name in [config["unsectioned"], *config["categories"]]:
+        part = "changelog.d/%s/000001-%032x.part" % (name, 0)
+        project.write(part, "- first %s\n" % name)
+    os.makedirs(project.path("docs/reference"), exist_ok=True)
+    released = "## [Unreleased]\n\n## [0.1.0] — 2020-01-01\n\n- old\n"
+    project.write(_CHANGELOG, "# Changelog\n\n" + released)
+    build = [sys.executable, "scripts/assemble_fragments.py"]
+    subprocess.run(build, cwd=project.root, env=project.env(), check=True)
+    shared = "scripts/atomic_write.py"
+    project.write(shared, project.read(shared) + _SAVE)
+    project.commit()
+
+
+# What a person, or a kill, does between two runs, drawn at random. `save` is a save
+# while keel's own changelog builder runs.
 _STEPS = ["edit", "source", "commit", "checkout", "kill", "during", "run", "gate", "ci"]
+_STEPS += ["save"] * 2
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -545,7 +715,8 @@ def test_no_sequence_loses_a_line(project, seed):
     a run that may not build changes nothing; one that may, only by a build it names."""
     rng, lines, committed = random.Random(seed), [], ""
     slow = _UPPER + "open('.git/wrote', 'w').close()\nimport time\ntime.sleep(60)\n"
-    meddle = _UPPER + "open('docs/out.txt', 'a').write(open('.git/person').read())\n"
+    meddle = _UPPER + "open('docs/out.txt', 'a').write(open('.git/line').read())\n"
+    _with_changelog(project)
     _side(project, source_txt="side\n", out_txt="SIDE\n")
     steps = [rng.choice(_STEPS) for _ in range(12)] + ["kill", "ci", "gate"]
     for number, step in enumerate(steps):
@@ -557,7 +728,7 @@ def test_no_sequence_loses_a_line(project, seed):
         elif step == "source":
             project.write("docs/source.txt", "v%d\n" % number)
         elif step in ("commit", "checkout"):
-            committed += before
+            committed += before + project.read(_CHANGELOG)
             project.git("add", "-A")
             project.git("commit", "-qm", "chore: step", "--allow-empty")
             if step == "checkout":
@@ -573,23 +744,33 @@ def test_no_sequence_loses_a_line(project, seed):
             project.write("tools/upper.py", _UPPER)
         elif step == "during":
             lines.append(line)
-            project.write(".git/person", line + "\n")
+            project.write(".git/line", line + "\n")
             project.write("docs/source.txt", "v%d\n" % number)
             project.write("tools/upper.py", meddle)
             project.refresh()
             project.write("tools/upper.py", _UPPER)
+        elif step == "save":
+            lines.append(line)
+            part = "changelog.d/fixed/%06d-%032x.part" % (number + 2, number)
+            project.write(part, "- entry %d\n" % number)
+            project.write(".git/person", line + "\n")
+            project.refresh()
+            os.remove(project.path(".git/person"))
+            assert line in project.read(_CHANGELOG) + _found(project)
         else:
             changes = _changes(project)
             args = () if step == "run" else ("--before", "gate")
             done = project.refresh(*args, **({"CI": "1"} if step == "ci" else {}))
             if step == "ci" or "rebuilt docs/out.txt" not in done.stdout:
                 assert project.read("docs/out.txt") == before, (step, number)
-                assert _changes(project) == changes
+                if "rebuilt" not in done.stdout:
+                    assert _changes(project) == changes
             else:
                 source = project.read("docs/source.txt")
                 assert project.read("docs/out.txt") == source.upper()
         saved = project.root / ".git" / "keel-refresh-saved.json"
         held = committed + project.read("docs/out.txt") + _found(project)
+        held += project.read(_CHANGELOG)
         held += saved.read_text() if saved.exists() else ""
         assert not [each for each in lines if each not in held], (step, number)
 
@@ -602,6 +783,50 @@ def test_a_second_signal_loses_nothing(slow):
     _fast(slow)
     slow.refresh()
     assert "ONE\nTWO\nhand\n" in slow.read("docs/out.txt") + _found(slow)
+
+
+# Runs refresh.py and sends it one signal just before a file is put back, or, when the
+# build is accepted, before the save is removed.
+_STOPPED = """\
+import os, runpy, signal, sys
+sys.path.insert(0, "scripts")
+import atomic_write
+number = int(sys.argv[1])
+write, unlink, sent = atomic_write.write_atomic, os.unlink, []
+def stop(path, ends):
+    if path.endswith(ends) and not sent:
+        sent.append(path)
+        os.kill(os.getpid(), number)
+        for _ in range(1000):
+            pass
+def put(path, data, **kw):
+    stop(path, "docs/out.txt")
+    write(path, data, **kw)
+def remove(path):
+    stop(path, "-saved.json")
+    unlink(path)
+atomic_write.write_atomic, os.unlink = put, remove
+sys.argv = ["scripts/refresh.py"]
+runpy.run_path("scripts/refresh.py", run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("hand", ["", "hand\n"])
+def test_a_stop_during_an_undo_or_an_acceptance_waits_for_its_end(
+    project, number, hand
+):
+    """An interrupt that fell into the undo left the builder's text in the tree."""
+    project.write("docs/source.txt", "three\n")
+    project.write("docs/out.txt", "ONE\nTWO\n" + hand)
+    argv = [sys.executable, "-c", _STOPPED, str(int(number))]
+    done = subprocess.run(
+        argv, cwd=project.root, env=project.env(), capture_output=True, text=True
+    )
+    assert done.returncode == 130, done.stderr
+    assert project.read("docs/out.txt") == ("ONE\nTWO\nhand\n" if hand else "THREE\n")
+    assert not os.path.exists(project.path(".git/keel-refresh-saved.json"))
+    assert not _found(project)
 
 
 @pytest.mark.parametrize("delay", [0.05, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.3])
@@ -901,6 +1126,18 @@ def test_a_linked_worktree_saves_beside_its_own_state(project, tmp_path):
     assert linked.read("docs/out.txt") == "hand\n"
     assert os.path.exists(project.path(".git/worktrees/linked/keel-refresh.json"))
     assert not os.path.exists(project.path(".git/keel-refresh.json"))
+
+
+def test_text_kept_in_a_linked_worktree_outlives_it(project, tmp_path):
+    project.git("worktree", "add", "-q", str(tmp_path / "linked"))
+    linked = object.__new__(Project)
+    linked.root = tmp_path / "linked"
+    body = "open('docs/out.txt', 'w').write('x\\nPERSON\\n')\nsys.exit(1)\n"
+    _entries(linked, s=_tool(linked, "s", body, ["docs/out.txt"]))
+    assert linked.refresh().returncode == 1
+    assert "PERSON\n" in _found(project)
+    project.git("worktree", "remove", "--force", str(tmp_path / "linked"))
+    assert "PERSON\n" in _found(project)
 
 
 _GUIDE = "---\ntitle: %s\nkind: doc\nupdated: 2020-01-0%d\n---\n\n%s\n"

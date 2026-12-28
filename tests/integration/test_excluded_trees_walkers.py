@@ -776,7 +776,7 @@ _INVENTORY = {
         "checks pytest's configured testpaths and norecursedirs against its import-name uniqueness rule; follows directory links with an ancestor real-path loop guard, because leaving out a collected test could hide a collision",
     ),
     "scripts/refresh.py": (
-        (("_texts", "os.walk(full)"),),
+        (("_paths", "os.walk(os.path.join(ROOT, rel))"),),
         "not-source",
         "the outputs one derived-file entry declares, whole, a directory among them",
     ),
@@ -1348,7 +1348,7 @@ _INVENTORY = {
         "snapshots a temporary tree and its fragment files",
     ),
     "tests/integration/test_refresh.py": (
-        (("_found", "folder.glob('*')"),),
+        (("_kept", "folder.glob('*')"),),
         "not-source",
         "lists the texts a run kept in a scratch project's git directory",
     ),

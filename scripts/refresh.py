@@ -16,6 +16,7 @@ commit it. The proposed decision is docs/adr/keel/K-0035-a-changed-source-rebuil
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import sys
@@ -92,15 +93,25 @@ def _run(argv, limit, lock=()):
     return done.returncode, done.stdout, done.stderr
 
 
+def _paths(outputs):
+    """The paths of an entry's outputs, with all that a directory among them holds."""
+    walked = [part for rel in outputs for part in os.walk(os.path.join(ROOT, rel))]
+    under = [os.path.join(d, n) for d, dirs, names in walked for n in dirs + names]
+    return [*outputs, *[os.path.relpath(path, ROOT) for path in under]]
+
+
 def _texts(outputs):
-    """{path: text} of an entry's outputs, a directory standing for its files."""
+    """{path: text} of the files among an entry's `_paths`."""
     found = {}
-    for full in [os.path.join(ROOT, rel) for rel in outputs]:
-        under = [os.path.join(d, n) for d, _dirs, names in os.walk(full) for n in names]
-        for path in filter(os.path.isfile, [full, *under]):
-            with open(path, "rb") as fh:
-                found[os.path.relpath(path, ROOT)] = os.fsdecode(fh.read())
+    for path in _paths(outputs):
+        if os.path.isfile(os.path.join(ROOT, path)):
+            with open(os.path.join(ROOT, path), "rb") as fh:
+                found[os.path.normpath(path)] = os.fsdecode(fh.read())
     return found
+
+
+def _digest(text):
+    return hashlib.sha256(os.fsencode(text)).hexdigest()[:12]
 
 
 def _changed(before, after):
@@ -109,10 +120,10 @@ def _changed(before, after):
     return [path for path in paths if before.get(path) != after.get(path)]
 
 
-def _lost(path, before, after, built):
-    """The lines of *before* that *after*, the last build and every commit lack: text a
+def _lost(path, before, *held):
+    """The lines of *before* that every commit and the texts in *held* lack: text a
     person wrote into the generated file."""
-    known = set((after + "\n" + built.get(path, "")).split("\n"))
+    known = set("\n".join(held).split("\n"))
     lost = [line for line in before.split("\n") if line.strip() and line not in known]
     for commit in _COMMITS if lost else ():
         try:
@@ -140,22 +151,27 @@ class _Run:
 
     def __init__(self):
         self.rebuilt, self.quiet, self.stuck, self.own = set(), [], {}, {}
+        self.held = self.stopped = False
+
+    def stop(self, _signum):
+        self.stopped = True
+        if not self.held:  # an undo or an acceptance under way ends first
+            raise KeyboardInterrupt
 
     def keep(self):
         try:
             text = json.dumps(self.state, sort_keys=True)
-            atomic_write.write_if_changed(self.path, text)
+            atomic_write.write_atomic(self.path, text, mode=0o600)
         except OSError as exc:  # noqa: DROP001 -- said here; the next run judges every file again
             sys.stderr.write("refresh: cannot record what is current: %s\n" % exc)
 
     def aside(self, path, text, held=""):
-        """Keep *text*, once in *path*, if a line of it is not in *held*, git or a build."""
-        if _lost(path, text, held, self.state["built"]):
-            raw = os.fsencode(text)
-            kept = os.path.join(self.found, hashlib.sha256(raw).hexdigest()[:12])
-            atomic_write.write_atomic(kept, raw, mode=0o600)
-            told = "refresh: text of %s that no commit or build holds is in %s"
-            print(told % (path, kept))
+        """Keep *text*, once in *path*, if a line of it is not in *held* or a commit."""
+        if _lost(path, text, held):
+            kept = os.path.join(self.found, _digest(text))
+            atomic_write.write_atomic(kept, os.fsencode(text), mode=0o600)
+            told = "refresh: %s may have lost text you wrote, and a gate may still "
+            print((told + "pass; copy it back from %s") % (path, kept))
 
     def recover(self):
         """Forget a killed run's build. The tree may have moved on since, so nothing is
@@ -198,7 +214,7 @@ class _Run:
         judged, built = "check" in entry and not alone, self.state["built"]
         try:
             before = _texts(outputs)
-            for link in git_tree.through_symlink(ROOT, [*outputs, *before]):
+            for link in git_tree.through_symlink(ROOT, _paths(outputs)):
                 raise OSError("%s is a link or under one; name the real file" % link)
             modes = {p: os.stat(os.path.join(ROOT, p)).st_mode & 0o7777 for p in before}
             saved = json.dumps({"outputs": outputs, "texts": before})
@@ -214,18 +230,20 @@ class _Run:
             found = [err.strip() or "its builder exited %d" % status] if status else []
             after = _texts(outputs)
             for path, text in before.items() if judged else ():
-                lost = _lost(path, text, after.get(path, ""), built)
+                lost = _lost(path, text, after.get(path, ""), built.get(path, ""))
                 if lost:
                     told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds, "
-                    told += "the first `%s`; move them to its source or delete them"
+                    told += "the first `%s`; move them to its source or "
+                    told += "delete them, or commit the file if you built it by hand"
                     found.append(told % (path, len(lost), lost[0]))
             if judged and not status:
                 # Only a passing check proves that nobody else wrote there meanwhile.
                 failed = _run(entry["check"], self.limit)[0]
                 wrote = {} if failed else after
                 found += ["its check still fails after its builder ran"] * bool(failed)
-            faults = found
+            self.held, faults = True, found
         finally:
+            self.held = True
             try:
                 if faults:
                     self.stuck[name] = "; ".join(faults)
@@ -235,9 +253,16 @@ class _Run:
                 changed = _changed(before, _texts(outputs))
                 self.rebuilt.update(changed if "check" in entry else ())
         if not (faults or alone):
-            built.update(wrote)
+            # With no check, only the last build's own bytes are surely no person's.
+            for path, text in before.items() if not judged else ():
+                if built.get(path) not in (text, _digest(text)):
+                    self.aside(path, text, after.get(path, ""))
+            built.update(wrote if judged else {p: _digest(after[p]) for p in after})
             self.keep()
             os.unlink(self.saved)
+        self.held = False
+        if self.stopped:
+            raise KeyboardInterrupt
         return changed
 
     def committed(self, entries, key, judge_only, pool):
@@ -259,7 +284,9 @@ class _Run:
                         self.stuck.setdefault(name, why)
                 elif status:
                     self.stuck[name] = why
-                else:
+                elif name not in self.own:
+                    # Keel's checks judge every line its builders do not keep, so a file
+                    # built by hand is a build. A project's check may judge a part.
                     self.state["built"].update(text)
             if len(turns) == done:
                 return "" if self.stuck else now
@@ -307,7 +334,9 @@ def _refresh(before, run):
 
     path = git_tree.read_only_git(ROOT, "rev-parse", "--git-path", "keel-refresh.json")
     run.path = os.path.join(ROOT, path.strip())
-    run.saved, run.found = [run.path[:-5] + end for end in ("-saved.json", "-found")]
+    run.saved = run.path[:-5] + "-saved.json"
+    shared = git_tree.read_only_git(ROOT, "rev-parse", "--git-common-dir").strip()
+    run.found = os.path.join(ROOT, shared, "keel-refresh-found")  # outlives a worktree
     # One run at a time: a second waits, then finds nothing left to do.
     run.lock = os.open(os.path.dirname(run.path), os.O_RDONLY)
     try:
@@ -319,7 +348,7 @@ def _refresh(before, run):
         sys.stderr.write("refresh: %s\n" % unlocked if unlocked else "")
         run.state = _load(run.path, "built") or {"built": {}}
         run.recover()
-        owner = resource_limits.shutdown_owner("refresh", _stop)
+        owner = resource_limits.shutdown_owner("refresh", run.stop)
         with ThreadPoolExecutor(len(entries) + 1) as pool, owner:
             # A gate judges keel's own files next, and nothing else judges a project's.
             if unattended and before == "gate":
@@ -334,10 +363,6 @@ def _refresh(before, run):
         os.close(run.lock)
 
 
-def _stop(_signum):
-    raise KeyboardInterrupt
-
-
 @child_env_errors
 def main(argv=None):
     """Rebuild each derived file whose source changed, and name it."""
@@ -348,6 +373,8 @@ def main(argv=None):
     if before == "gate" and check_python_version.fault(ROOT):
         return ExitCode.OK  # the gate's own floor check says it
     run = _Run()
+    if isinstance(sys.stdout, io.TextIOWrapper):  # a file name need not be UTF-8
+        sys.stdout.reconfigure(errors="backslashreplace")
     try:
         _refresh(before, run)
     except KeyboardInterrupt:

@@ -999,6 +999,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "make_targets.effect_proof_timeouts",
         "make_targets.gate_stop_grace_seconds",
         "make_targets.gate_timeout_seconds",
+        "make_targets.refresh_timeout_seconds",
         "make_targets.empty_test_selections",
         "make_targets.pattern_rule_exempt",
         "make_targets.write_shape_exempt",
@@ -1142,7 +1143,8 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     scripts/child_env.py would drop it before any goal saw it. The `venv`
     block and `transports.extras` that check-venv reads since KEEL-VENV-1, and
     the gate runner's `make_targets.gate_timeout_seconds` and
-    `gate_stop_grace_seconds` since KEEL-RUN-1, the `shell` block
+    `gate_stop_grace_seconds` since KEEL-RUN-1, `refresh_timeout_seconds` beside
+    them for scripts/refresh.py, the `shell` block
     scripts/shell_gate.py reads since KEEL-SHELL-1, the model, runtime
     and server limits since KEEL-CFG-3 and KEEL-RES-2, and the
     `accountability` block whose default owner check_F reads since
@@ -1236,6 +1238,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "make_targets.effect_proof_timeouts",
         "make_targets.gate_stop_grace_seconds",
         "make_targets.gate_timeout_seconds",
+        "make_targets.refresh_timeout_seconds",
         "make_targets.pattern_rule_exempt",
         "models.allowed_hosts",
         "models.max_reply_bytes",

@@ -852,15 +852,15 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
     tmp_path,
     generate,
 ):
-    """The other half: `models/` is NOT free to delete, and the README says so.
+    """The other half: `models/` is NOT free to delete, and the README says so,
+    because code imports it: an error in a file that does is the README's own reason.
 
     Three claims, all load-bearing. (1) The caveat is real — deleting `models/`
     alone must fail, or the README would be warning about nothing. (2) The remedy
     the README gives is complete: after the manifest is cleared, the ONLY thing
     left standing between the user and green is what the README says it is — the
     gate naming, by file and line, each doc that still links into the deleted
-    directory (check_Q). (3) Doing what those lines say lands green, so a user who
-    follows the README is never stuck.
+    directory (check_Q). (3) Doing what those lines say leaves only the importing code.
     """
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", frontend_stack="none")
@@ -901,11 +901,22 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
 
     r = _structure_gate(dest)
     dangling = _dangling_links_into(r.stdout, "models/")
-    others = [
-        ln
-        for ln in r.stdout.splitlines()
-        if ln.startswith("ERROR ") and ln not in dangling
+    importers = [
+        str(path.relative_to(dest))
+        for path in dest.rglob("*.py")
+        if "\nfrom models import " in path.read_text("utf-8")
     ]
+
+    def unexplained(gate_stdout, links):
+        return [
+            ln
+            for ln in gate_stdout.splitlines()
+            if ln.startswith("ERROR ")
+            and ln not in links
+            and ln.split(" ", 2)[1].split(":")[0] not in importers
+        ]
+
+    others = unexplained(r.stdout, dangling)
     assert not others, (
         "after the manifest fix the README documents, the gate still reports "
         "errors that are NOT the links-into-`models/` it says remain:\n"
@@ -919,8 +930,8 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
     for relpath, lineno in dangling.values():
         _unlink_line(dest / relpath, lineno)
     r = _structure_gate(dest)
-    assert r.returncode == 0, (
-        "unlinking every line the gate named does not produce a green gate:\n"
+    assert "ERROR " in r.stdout and not unexplained(r.stdout, ()), (
+        "unlinking every line the gate named leaves more than the importing code:\n"
         + r.stdout
         + r.stderr
     )
@@ -2140,7 +2151,7 @@ _EVIDENCE_TEST = "tests/integration/test_gate_evidence_record.py"
 _GATE_RESIDUAL_TESTS = (
     _EVIDENCE_TEST + "::test_every_goal_of_a_run_is_handed_the_date_the_driver_read",
     _EVIDENCE_TEST + "::test_a_real_gate_refuses_an_evidence_dir_that_is_a_symlink",
-    "tests/integration/test_doc_freshness.py"
+    "tests/integration/test_doc_freshness_proof.py"
     "::test_a_doc_stamped_on_the_run_date_stays_fresh_after_the_clock_passes_midnight",
     "tests/integration/test_evals_gate.py"
     "::test_a_git_that_ran_and_failed_is_refused_and_names_its_status",
@@ -3596,7 +3607,10 @@ def test_a_generated_project_ships_the_gate_evidence_writer(tmp_path, generate):
     for rel in ("scripts/gate_evidence.py", "scripts/git_tree.py", evidence["schema"]):
         assert (dest / rel).is_file(), rel
     makefile = (dest / "Makefile").read_text()
-    assert "scripts/gate_evidence.py --gate $@ --alongside" in makefile
+    assert (
+        "scripts/gate_evidence.py --gate $@ --rebuild before-gate --alongside"
+        in makefile
+    )
 
     env = _hermetic_git_env(tmp_path)
     for argv in (
