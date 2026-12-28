@@ -223,7 +223,15 @@ def main(argv=None):
             print("refresh: rebuilt nothing (%s)" % exc)
             return ExitCode.OK
         what, then = "refresh: cannot tell what is stale", "correct it, then run again"
-        return report(ExitCode.USAGE, what, str(exc), then)
+        config = isinstance(exc, config_loader.ConfigError)
+        return report(
+            ExitCode.CONFIG
+            if config and not config_loader.is_conflict(exc)
+            else ExitCode.USAGE,
+            what,
+            str(exc),
+            then,
+        )
     for path in rebuilt:
         print("refresh: rebuilt %s; it goes in your commit" % path)
     if quiet:

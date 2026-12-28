@@ -82,7 +82,7 @@ def body_limit(app: Any, limit: int) -> Any:
     return limited
 
 
-# Added first, so it runs inside CORS and its 413 carries those headers. A
+# Before CORS here, so it runs inside CORS and its 413 carries those headers. A
 # middleware of the project's own that reads bodies goes above this line.
 app.add_middleware(body_limit, limit=config_loader.max_request_bytes(str(_ROOT)))
 

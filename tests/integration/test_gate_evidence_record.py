@@ -124,9 +124,9 @@ def _makefile():
         "PY ?= python3\n"
         "PYTHONPATH ?= src:.\n"
         + _keel_alongside()
-        + ".PHONY: verify test check-python ok\n"
+        + ".PHONY: verify test check-python before-gate ok\n"
         + _scratch_verify()
-        + "check-python: ; @true\n"
+        + "check-python before-gate: ; @true\n"
         "ok: ; @true\n" + _keel_rule("test")
     )
 
@@ -339,7 +339,8 @@ def test_keels_verify_recipe_runs_the_driver_over_the_goals_check_w_reads():
     failing goal still lets the driver write a red record; check_W reads that
     line, so the label closure is the same as before."""
     rule = _keel_verify()
-    assert rule.prereqs == [], rule.prereqs
+    # Not a goal: it rebuilds stale derived files first, and judges nothing.
+    assert rule.prereqs == ["before-gate"], rule.prereqs
     (cmd,) = rule.recipe
     assert cmd.startswith(
         "$(PY) scripts/gate_evidence.py --gate $@ "
