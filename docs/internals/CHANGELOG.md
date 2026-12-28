@@ -2228,6 +2228,9 @@ version rather than a bare commit:
 - An MCP request that holds `NaN`, `Infinity` or a number past the largest float
   is answered with a parse error, -32700. An id of that kind used to be echoed,
   which made the answer a line other JSON parsers refuse.
+- What an MCP tool handler prints goes to stderr, never into the JSON-RPC answers
+  on stdout, and an MCP server refuses to start with two tools of one name: both
+  were listed and only the last could be called.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

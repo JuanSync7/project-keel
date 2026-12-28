@@ -6,13 +6,14 @@ summary: The MCP protocol with no dependency: a Tool and ToolServer model, and t
 
 Arguments are checked against the tool's schema before its handler runs, and a
 schema with an unknown keyword is refused at registration. A line that is too long,
-not UTF-8 or not JSON (NaN and Infinity are not) is answered with -32700 and the loop goes on. A result JSON
-cannot hold is a tool error, never the end of the server. A stop signal during a
-request takes effect after its response.
+not UTF-8 or not JSON (NaN and Infinity are not) is answered with -32700 and the
+loop goes on. A result JSON cannot hold is a tool error, never the end of the
+server. A stop signal during a request takes effect after its response.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -61,7 +62,8 @@ _DROP_BYTES = 65536
 
 
 class InvalidSchema(ValueError):
-    """A tool schema the validator cannot judge at registration."""
+    """A tool refused at registration: a schema the validator cannot judge, or
+    a name another tool of the server has."""
 
 
 # Left out, as opposed to None: MCP declares ``arguments`` of tools/call optional,
@@ -97,6 +99,8 @@ class ToolServer:
             fault = _schema_fault(tool.name, tool.input_schema)
             if fault is not None:
                 raise InvalidSchema(fault)
+            if sum(t.name == tool.name for t in tools) > 1:
+                raise InvalidSchema("two tools are named %s" % tool.name)
         self.name = name
         self.tools = tools
         self._by_name = {t.name: t for t in tools}
@@ -456,7 +460,9 @@ def serve_stdio(
             return
         if line is not None and not line.strip():
             continue
-        response = _answer(server, line)
+        # stdout is the wire, so what a tool handler prints goes to stderr.
+        with contextlib.redirect_stdout(sys.stderr):
+            response = _answer(server, line)
         if response is not None:
             try:
                 tx.write(json.dumps(response) + "\n")

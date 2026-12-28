@@ -891,3 +891,28 @@ def test_a_number_json_cannot_hold_is_a_parse_error(number, where):
     (reply,) = _replies(p.ToolServer("probe", (tool,)), _wire(line))
     assert (reply["id"], reply["error"]["code"]) == (None, -32700)
     assert seen == []
+
+
+# --- a tool an extending project adds -------------------------------------------
+
+
+def test_what_a_handler_prints_never_reaches_the_wire(capsys):
+    """stdout is the wire: a handler's print was a line the client could not
+    parse, between it and the answer it waits for."""
+    tool = p.Tool(
+        "t", "prints", {"type": "object"}, lambda _a: sys.stdout.write("debug\n")
+    )
+    p.serve_stdio(p.ToolServer("probe", (tool,)), stdin=_wire(json.dumps(_call("t"))))
+    out, err = capsys.readouterr()
+    assert [json.loads(line)["id"] for line in out.splitlines()] == [1]
+    assert err == "debug\n"
+
+
+def test_two_tools_of_one_name_are_refused_at_registration():
+    """tools/list showed both and tools/call ran the last."""
+    tools = tuple(
+        p.Tool("t", text, {"type": "object"}, lambda _a, text=text: text)
+        for text in ("first", "second")
+    )
+    with pytest.raises(p.InvalidSchema, match="two tools are named t"):
+        p.ToolServer("probe", tools)
