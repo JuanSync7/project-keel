@@ -82,6 +82,49 @@ def test_a_directory_member_matches_with_or_without_its_slash():
     assert _find(text) == []
 
 
+def _reshaped(text, shape):
+    """`text` with every pipe row redrawn as another GFM spelling of it."""
+    rows = [shape(line) if line.startswith("|") else line for line in text.split("\n")]
+    assert rows != text.split("\n")
+    return "\n".join(rows)
+
+
+_SHAPES = {
+    "borderless": lambda line: line.strip("|").strip(),
+    "indented": lambda line: "  " + line,
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_a_roster_table_reads_in_every_gfm_shape(shape):
+    assert _find(_reshaped(_README, _SHAPES[shape])) == []
+
+
+def test_a_borderless_wrong_header_names_the_first_column():
+    text = _reshaped(_README.replace("| Member |", "| Name |"), _SHAPES["borderless"])
+    errs = _find(text)
+    assert len(errs) == 1, errs
+    assert "must be 'Member' (got 'Name')" in errs[0], errs
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_a_continuation_row_without_the_border_is_judged(shape):
+    last = "| adds edges | building nodes (that is `build_corpus.py`) |"
+    row = _SHAPES[shape]("| `ghost.py` | haunts | nothing |")
+    text = _README.replace(last, last + "\n" + row)
+    assert text != _README
+    errs = _find(text)
+    assert len(errs) == 1, errs
+    assert "names 'ghost.py', which is not a member" in errs[0], errs
+
+
+def test_a_delimiter_of_another_width_makes_no_table():
+    text = _README.replace("|--------|---------|---------|", "|--------|---------|")
+    assert text != _README
+    errs = _find(text)
+    assert len(errs) == 1 and "no table follows it" in errs[0], errs
+
+
 def test_a_member_named_twice_errors():
     text = _README.replace(
         "| `link_corpus.py` |", "| `jobs/` | again | again |\n| `link_corpus.py` |"

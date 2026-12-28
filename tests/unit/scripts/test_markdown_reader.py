@@ -55,6 +55,14 @@ def test_check_structure_hands_on_every_name_as_the_same_object():
         assert getattr(cs, old) is getattr(markdown_reader, name), name
 
 
+@pytest.mark.parametrize("end", ["", "## Next", "```\nx\n```"])
+def test_a_table_is_read_with_its_line_numbers_up_to_the_block_after_it(end):
+    text = "Prose.\n\n- A | B\n  ---|---\n  1 | 2\n" + end + "\n3 | 4\n"
+    assert markdown_reader._text_tables(text) == [
+        [(3, "A | B"), (4, "  ---|---"), (5, "  1 | 2")]
+    ]
+
+
 def test_the_reader_reaches_no_check_structure():
     closure = conflict_guard.job_closure(
         str(_ROOT / "scripts/markdown_reader.py"), str(_ROOT)

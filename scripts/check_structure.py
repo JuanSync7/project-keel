@@ -297,6 +297,7 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _after_quote_mark,
     _anchors,
     _block_start,
+    _contained,
     _continued,
     _fence_scan,
     _frontmatter_end,
@@ -310,6 +311,8 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _read_prose,
     _reference_definition_lines,
     _resolve_link,
+    _tables,
+    _text_tables,
     blank_code_spans,
     code_spans,
     markdown_paragraphs,
@@ -5993,31 +5996,19 @@ def _pipe_cells(line: str) -> List[str]:
 
 
 def _pipe_table(text, required_columns, row_lines=None, consumed_lines=None):
-    """The first pipe table (outside fenced code) whose header carries every
+    """The first GFM table (outside fenced code) whose header carries every
     required column -> (header cells, lowercased; row cell lists), else None.
     Append one-based row locations to row_lines, and every selected table line
     (including its header and delimiter) to consumed_lines when requested."""
-    lines = _unfenced_lines(text)
-    for i, line in enumerate(lines):
-        if not line.startswith("|") or i + 1 >= len(lines):
-            continue
-        header = [c.lower() for c in _pipe_cells(line)]
+    for table in _text_tables(text):
+        header = [c.lower() for c in _pipe_cells(table[0][1])]
         if not all(col.lower() in header for col in required_columns):
             continue
-        if not _TABLE_RULE.match(lines[i + 1]):
-            continue
         if consumed_lines is not None:
-            consumed_lines.extend((i + 1, i + 2))
-        rows = []
-        for at, row in enumerate(lines[i + 2 :], i + 3):
-            if not row.startswith("|"):
-                break
-            rows.append(_pipe_cells(row))
-            if row_lines is not None:
-                row_lines.append(at)
-            if consumed_lines is not None:
-                consumed_lines.append(at)
-        return header, rows
+            consumed_lines.extend(at for at, _row in table)
+        if row_lines is not None:
+            row_lines.extend(at for at, _row in table[2:])
+        return header, [_pipe_cells(row) for _at, row in table[2:]]
     return None
 
 
@@ -6320,15 +6311,15 @@ def _roster_findings(relpath, text, members):
         ]
     errs = []
     if header[0] != "member":
-        raw_header = [ln for ln in _sections(text) if ln[0] == _ROSTER_HEADING][0][1]
-        raw_first = [ln for ln in raw_header if ln.startswith("|")][0]
+        section = [body for name, body in _sections(text) if name == _ROSTER_HEADING]
+        raw_first = _pipe_cells(_text_tables("\n".join(section[0]))[0][0][1])[0]
         errs.append(
             "%s: the '## %s' table's first column must be 'Member' (got '%s') -- "
             "the roster reader keys on that name"
             % (
                 relpath,
                 _ROSTER_HEADING,
-                raw_first.strip().strip("|").split("|")[0].strip(),
+                raw_first,
             )
         )
     not_for = header.index("not for") if "not for" in header else None

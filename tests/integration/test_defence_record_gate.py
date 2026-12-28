@@ -117,7 +117,8 @@ def _record_findings(
                 "put every record row in the single five-column table with edge pipes",
             )
             for number, line in enumerate(cs._prose_lines(body), 1)
-            if number not in consumed_lines and "|" in line.replace("\\|", "")
+            if "|" in line.replace("\\|", "")
+            and (number not in consumed_lines or not line.startswith("|"))
         )
         if table is None or tuple(table[0]) != _COLUMNS or not table[1]:
             findings.append(
