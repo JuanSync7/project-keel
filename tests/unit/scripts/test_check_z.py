@@ -133,7 +133,7 @@ def _keel_policy():
 
 
 def _line_scan_slices(root, policy):
-    """The slice ids in the first cell of a table row of any Markdown file whose
+    """The slice ids that open a line of any Markdown file whose
     frontmatter kind is a plan kind: a plain line scan, independent of
     check_Z's table and heading parser, so the two can be compared."""
     slice_re = cs.id_grammar(policy)["slice"]
@@ -152,15 +152,17 @@ def _line_scan_slices(root, policy):
             ):
                 continue
             for line in text.splitlines():
-                m = re.match(r"^\|\s*([^|`]*?)\s*\|", line)
-                if m and slice_re.match(m.group(1)):
-                    found.add(m.group(1))
+                # A rendered row may be indented or quoted, with no border
+                # pipe, so every line's first field is a candidate.
+                first = line.lstrip(" >").removeprefix("|").split("|", 1)[0].strip()
+                if slice_re.match(first):
+                    found.add(first)
     return found
 
 
 def test_this_tree_is_z_clean_and_declares_what_a_line_scan_finds(monkeypatch):
     """The real tree: zero Z findings, and the slices check_Z declares are
-    exactly the slice-id rows a plain line scan of the plan docs finds. A tree
+    exactly the slice ids a plain line scan of the plan docs finds. A tree
     with no plan doc (a newly generated project) is a stated skip, not a pass
     over zero slices; keel's own tree is held to having some by
     tests/integration/test_copier_generation.py."""
@@ -579,3 +581,89 @@ def test_a_table_under_an_empty_heading_has_no_campaign_scope():
     # the campaign above it, so the table below it has no scope.
     plan = "## CMP-1\n\n##\n\n| Slice |\n|---|\n| CMP-1.S1 |\n"
     assert cs.parse_plan(plan, _BLOCK, "demo")["tables"][0]["scope"] is None
+
+
+@pytest.mark.parametrize(
+    "table, cells",
+    [
+        ("Slice|Gap\n-|-\nCMP-1.S1|see CMP-9.S9", ["CMP-1.S1"]),
+        (" |Slice|Gap|\n |-|-|\n |CMP-1.S1|CMP-9.S9|", ["CMP-1.S1"]),
+        ("|Slice|Gap|\n|-|-|\nCMP-1.S1|CMP-9.S9\n|", ["CMP-1.S1", ""]),
+        ("> |Slice|Gap|\n> |-|-|\n> |CMP-1.S1|CMP-9.S9|", ["CMP-1.S1"]),
+        ("|Slice|Gap|\n|-|\n|CMP-1.S1|CMP-9.S9|", []),
+        ("|Name|Gap|\n|-|-|\n|CMP-1.S1|CMP-9.S9|", []),
+    ],
+    ids=[
+        "borderless",
+        "indented",
+        "edgeless-and-empty-rows",
+        "quoted",
+        "bad-width",
+        "other-table",
+    ],
+)
+def test_a_plan_table_is_read_as_a_rendered_table(table, cells):
+    """A row's first cell declares its slice; every other cell is prose."""
+    parsed = cs.parse_plan("## CMP-1\n\n" + table + "\n", _BLOCK, "demo")
+    assert [r["cell"] for t in parsed["tables"] for r in t["rows"]] == cells
+    mentioned = [m[1] for m in parsed["mentions"]]
+    assert "CMP-9.S9" in mentioned
+    assert ("CMP-1.S1" in mentioned) is not bool(cells), mentioned
+
+
+_UNDER = "{h}## CMP-1\n{gap}\n{t}| Slice |\n{t}|---|\n{t}| CMP-1.S1 |\n"
+
+
+@pytest.mark.parametrize(
+    "plan, scope",
+    [
+        (_UNDER.format(h=" ", gap="", t=" "), [1]),
+        (_UNDER.format(h="   ", gap="", t=""), [1]),
+        (_UNDER.format(h="    ", gap="", t=""), None),
+        (_UNDER.format(h="> ", gap=">", t="> "), [1]),
+        (_UNDER.format(h="## CMP-1\n\n> ", gap=">", t="> "), [1]),
+        (_UNDER.format(h="> ", gap="", t=""), None),
+        (_UNDER.format(h="> ", gap="", t="> "), None),
+        ("## CMP-1\n\n> ## CMP-2\n\n| Slice |\n|---|\n| CMP-1.S1 |\n", [1]),
+        ("## CMP-1\n\n> ## Notes\n> | Slice |\n> |---|\n> | CMP-1.S1 |\n", [1]),
+        ("## CMP-1\n\n- ## CMP-2\n\n| Slice |\n|---|\n| CMP-1.S1 |\n", [1]),
+        (_UNDER.format(h="> ", gap="> ```\n> x\n> ```\n>", t="> "), [1]),
+        (_UNDER.format(h="> ", gap="> <!-- x -->\n>", t="> "), [1]),
+    ],
+    ids=[
+        "indented",
+        "three-spaces",
+        "indented-code",
+        "quoted",
+        "quoted-over-unquoted",
+        "quoted-heading-unquoted-table",
+        "two-quotes",
+        "quoted-heading-keeps-the-outer-scope",
+        "quoted-notes-heading-closes-nothing",
+        "list-item-heading",
+        "fence-inside-the-quote",
+        "comment-inside-the-quote",
+    ],
+)
+def test_a_heading_scopes_a_table_where_both_are_rendered(plan, scope):
+    """A heading is read indented or quoted, as a table is. A quoted heading
+    reaches no table outside its quote and closes no unquoted heading."""
+    (table,) = cs.parse_plan(plan, _BLOCK, "demo")["tables"]
+    assert (table["scope"] or {}).get("campaigns") == scope
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "Slice|Gap\n-|-\nCMP-1.S1|read it",
+        " |Slice|\n |-|\n |CMP-1.S1|",
+        "> |Slice|\n> |-|\n> |CMP-1.S1|",
+        "|Slice|\n|-|\nCMP-1.S1",
+    ],
+    ids=["borderless", "indented", "quoted", "no-pipe"],
+)
+def test_the_line_scan_finds_a_row_in_every_shape_read(tmp_path, table):
+    _doc(tmp_path / "plan.md", "## CMP-1\n\n" + table + "\n")
+    policy = _keel_policy()
+    declared = set(cs.plan_inventory(str(tmp_path), policy)["slices"])
+    assert _line_scan_slices(tmp_path, policy) == declared == {"CMP-1.S1"}

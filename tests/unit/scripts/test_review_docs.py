@@ -342,7 +342,10 @@ def test_blank_line_html_cannot_hide_following_prose(start):
         ),
         ("`x` reads it. Changed: `y`.", "`x` reads it. `y` changed."),
         ("- **Added** a second pass.", "- A second pass, `added` by the gate."),
-        ("| Row | Changed to read the manifest. |", "| Row | Reads the manifest. |"),
+        (
+            "| K | V |\n|---|---|\n| Row | Changed to read the manifest. |",
+            "| K | V |\n|---|---|\n| Row | Reads the manifest. |",
+        ),
         (
             "It reads one file. No longer slow.",
             "It reads one file, no longer slow.",
@@ -376,16 +379,39 @@ def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
 @pytest.mark.parametrize(
     "text, expected",
     [
-        ("| Rule | It reads. Now it reads twice. |", [("a.md", 1, "now")]),
+        (
+            "| Rule | Text |\n|---|---|\n| R | It reads. Now it reads twice. |",
+            [("a.md", 3, "now")],
+        ),
         (
             "| Rule | It reads. |\n|---|---|\n| 2 | One. Removed two. |",
             [("a.md", 3, "removed")],
         ),
-        ('| Rule | It is a step ("2. Now run X"). |', []),
-        ("| Rule | Reads a \\| Now b. |", []),
-        ("| Rule | Reads a \\\\| Now b. |", [("a.md", 1, "now")]),
-        ("| Rule | It reads it, e.g. now twice. |", []),
-        ("| Rule | It reads **once.** Now twice. |", [("a.md", 1, "now")]),
+        ('| Rule | Text |\n|---|---|\n| R | It is a step ("2. Now run X"). |', []),
+        ("| Rule | Text |\n|---|---|\n| R | Reads a \\| Now b. |", []),
+        (
+            "| Rule | Text | B |\n|---|---|---|\n| R | Reads a \\\\| Now b. |",
+            [("a.md", 3, "now")],
+        ),
+        ("| Rule | Text |\n|---|---|\n| R | It reads it, e.g. now twice. |", []),
+        (
+            "| Rule | Text |\n|---|---|\n| R | It reads **once.** Now twice. |",
+            [("a.md", 3, "now")],
+        ),
+        ("a|b\n-|-\nx|Removed y", [("a.md", 3, "removed")]),
+        ("> |a|b|\n> |-|-|\n> |x|Removed y|", [("a.md", 3, "removed")]),
+        ("|a|b|\n|-|-|\n|`x|Removed`|", [("a.md", 3, "removed")]),
+        ("|a|b|\n|-|-|\n{% if x %}|y|Removed z|", [("a.md", 3, "removed")]),
+        ("See\n| x | Removed y", [("a.md", 2, "removed")]),
+        ("|a|\n|-|\n| `x. Removed y` |", []),
+        (
+            "1. Item\n\n    | M | Text |\n    |---|---|\n    | x | Removed y |\n",
+            [("a.md", 5, "removed")],
+        ),
+        ("Text\n|---|\n| Removed y |\n", [("a.md", 3, "removed")]),
+        ("See\n| x | `a | Removed y`", []),
+        ("M | Text\n---|---\nx|reads|Removed ghosts\n", []),
+        ("|M|\n|-|\n|reads|Removed ghosts|\n", []),
     ],
     ids=[
         "cell-sentence",
@@ -395,6 +421,17 @@ def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
         "escaped-backslash-pipe",
         "cell-abbreviation",
         "cell-closing-emphasis",
+        "borderless-row",
+        "quoted-table",
+        "pipe-in-a-code-span",
+        "template-tag-row",
+        "no-delimiter-row",
+        "sentence-in-a-code-span",
+        "table-under-a-list-item",
+        "borderless-one-column-header",
+        "code-span-outside-a-table",
+        "cell-past-the-header",
+        "cell-past-a-one-column-header",
     ],
 )
 def test_a_sentence_inside_a_table_cell_opens_a_thought(tmp_path, text, expected):
@@ -660,6 +697,48 @@ def test_every_roster_row_is_reported_with_its_not_for_cell(tmp_path):
         },
         {"path": "scripts/README.md", "member": "b.py", "line": 8, "not_for": "n/a"},
     ]
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ("M | Not for\n-|-\na | b", [("a", 5, "b")]),
+        (" |M|Not for|\n |-|-|\n |a|b|", [("a", 5, "b")]),
+        ("|M|Not for|\n|-|-|\n|-|-|", [("-", 5, "-")]),
+        ("|M|Not for|\n|-|-|\n|", [("", 5, "")]),
+        ("|M|Not for|\n|a|b|", []),
+        ("```\n|M|Not for|\n|-|-|\n|a|b|\n```", []),
+        ("## Later\n\n|M|Not for|\n|-|-|\n|a|b|", []),
+    ],
+    ids=[
+        "borderless",
+        "indented",
+        "row-of-dashes",
+        "lone-pipe-row",
+        "no-delimiter-row",
+        "fenced-table",
+        "next-section",
+    ],
+)
+def test_a_roster_is_read_as_a_rendered_table(tmp_path, body, expected):
+    (tmp_path / "README.md").write_text(
+        "## What ships here\n\n" + body + "\n", encoding="utf-8"
+    )
+    rows = review_docs.roster_rows(str(tmp_path))
+    assert [(r["member"], r["line"], r["not_for"]) for r in rows] == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "```\n## What ships here\n```\n\n|M|Not for|\n|-|-|\n|a|b|\n",
+        "|M|Not for|\n|-|-|\n|a|b|\n\n## What ships here\n",
+    ],
+    ids=["fenced-heading", "table-above-the-heading"],
+)
+def test_a_table_under_no_roster_heading_is_not_read(tmp_path, text):
+    (tmp_path / "README.md").write_text(text, encoding="utf-8")
+    assert review_docs.roster_rows(str(tmp_path)) == []
 
 
 # --- one clock: the judge and the writer read "today" from the same source -----
