@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import errno
 import fcntl
 import fnmatch
 import hashlib
@@ -719,7 +720,12 @@ def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
     # The path may change after it was validated, so the descriptor is judged:
     # no symlink is followed, and opening a FIFO does not block.
     flags = os.O_RDONLY if dry else os.O_RDWR | os.O_CREAT
-    stream = os.open(lock, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    try:
+        stream = os.open(lock, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise _unusable("journal and lock must be regular files") from exc
+        raise
     try:
         if not stat.S_ISREG(os.fstat(stream).st_mode):
             raise _unusable("journal and lock must be regular files")

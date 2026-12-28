@@ -185,6 +185,13 @@ def _items(value):
     return value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
 
 
+def _added(value):
+    """The growth that adds each mark of *value*: what a name or a call holds
+    cannot be read."""
+    readable = isinstance(value, (ast.List, ast.Tuple))
+    return (None, value.elts) if readable else (_UNREADABLE, [])
+
+
 def _mark_items(stmt):
     return _items(stmt.value)
 
@@ -205,11 +212,7 @@ def _pytestmark_growth(stmt):
             return _UNREADABLE, []
     if isinstance(stmt, ast.AugAssign):
         named = isinstance(stmt.target, ast.Name) and stmt.target.id == "pytestmark"
-        return (
-            (None, _items(stmt.value))
-            if named and isinstance(stmt.op, ast.Add)
-            else None
-        )
+        return _added(stmt.value) if named and isinstance(stmt.op, ast.Add) else None
     call = stmt.value if isinstance(stmt, ast.Expr) else None
     if not (
         isinstance(call, ast.Call)
@@ -225,7 +228,7 @@ def _pytestmark_growth(stmt):
     if method == "append" and len(args) == 1:
         return None, [args[0]]
     if method == "extend" and len(args) == 1:
-        return None, _items(args[0])
+        return _added(args[0])
     if method == "insert" and len(args) == 2:
         # Read by shape: evaluating an odd literal can raise.
         node, sign = args[0], 1

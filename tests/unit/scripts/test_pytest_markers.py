@@ -789,6 +789,8 @@ _NEVER = "pytest.mark.xfail(run=False)"
         (_RUNS, "pytestmark.insert(0, *[pytest.mark.skip])", True),
         (_RUNS, "pytestmark.append(object=pytest.mark.skip)", True),
         (_RUNS, "pytestmark.sort(key=None)", True),
+        (_RUNS, "pytestmark.extend(MARKS)", True),
+        (_RUNS, "pytestmark += MARKS", True),
         (_RUNS, "pytestmark.insert({[]: 0}, %s)" % _NEVER, True),
         (_RUNS, "pytestmark.insert({[]}, %s)" % _NEVER, True),
     ],
