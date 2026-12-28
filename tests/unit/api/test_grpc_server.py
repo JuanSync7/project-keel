@@ -30,8 +30,9 @@ _SERVER = _ROOT / "api" / "grpc" / "server.py"
 class _FakeServer:
     """What grpc.server returns, recording what the transport asked of it."""
 
-    def __init__(self, executor):
+    def __init__(self, executor, options=()):
         self.workers = executor._max_workers
+        self.options = dict(options)
         self.ports = []
         self.events = []
         self.signal_while_waiting = False
@@ -72,8 +73,8 @@ def grpc_server(monkeypatch):
     fake servers it built."""
     made = []
 
-    def server(executor):
-        made.append(_FakeServer(executor))
+    def server(executor, **kwargs):
+        made.append(_FakeServer(executor, **kwargs))
         return made[-1]
 
     fake_grpc = types.ModuleType("grpc")
@@ -201,8 +202,8 @@ def test_sigterm_while_serving_stops_the_server_with_the_configured_grace(
     before = signal.getsignal(signal.SIGTERM)
     real_server = grpc_server.grpc.server
 
-    def server(executor):
-        made = real_server(executor)
+    def server(executor, **kwargs):
+        made = real_server(executor, **kwargs)
         made.signal_while_waiting = True
         return made
 
@@ -236,3 +237,24 @@ def test_main_fails_a_refused_setting_as_config_before_a_server(
 def test_main_is_success_once_the_server_has_stopped(grpc_server, tmp_path):
     assert grpc_server.main(root=_project(tmp_path, {"port": 50123})) is (ExitCode.OK)
     assert grpc_server.made[0].events[:2] == ["start", "wait"]
+
+
+def test_the_port_is_never_shared_with_a_second_server(grpc_server, tmp_path):
+    """gRPC shares a port by default (SO_REUSEPORT): a second server started
+    without an error and took part of the first one's calls."""
+    grpc_server.serve(root=_project(tmp_path, {"port": 50123}))
+    (server,) = grpc_server.made
+    assert server.options == {"grpc.so_reuseport": 0}
+
+
+def test_an_address_that_cannot_be_bound_is_a_named_failure(
+    grpc_server, tmp_path, monkeypatch, capsys
+):
+    def refused(self, address):
+        raise RuntimeError("Failed to bind to address %s" % address)
+
+    monkeypatch.setattr(_FakeServer, "add_insecure_port", refused)
+    root = _project(tmp_path, {"port": 50123})
+    assert grpc_server.main(root=root) is ExitCode.FAILED
+    assert "127.0.0.1:50123" in capsys.readouterr().err
+    assert grpc_server.made[0].events == []

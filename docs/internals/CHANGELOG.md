@@ -2218,6 +2218,10 @@ version rather than a bare commit:
   `replace` is not a string, and one that gives `content` beside `find` and
   `replace`. A model reply with `"content": null` beside its find and replace
   used to replace the whole file by the text `None`.
+- The gRPC server no longer shares its port. A second server on the same port
+  used to start, exit 0 when stopped and take part of the first one's calls; it
+  now ends with FAILED and names the address, as any address that cannot be
+  bound does.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
