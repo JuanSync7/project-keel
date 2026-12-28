@@ -2171,6 +2171,8 @@ version rather than a bare commit:
   terminal to open, and `PAGER` and `GIT_PAGER` are `cat`.
 - SIGQUIT (Ctrl-\) ends every goal of `make verify`, as Ctrl-C, SIGTERM and
   SIGHUP do. It ended the evidence writer alone and left the goals running.
+- Ctrl-Z pauses the goals of `make verify` together with it, and `fg` continues
+  both. The goals ran on while the gate was paused.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

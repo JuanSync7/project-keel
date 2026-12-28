@@ -342,6 +342,46 @@ def test_a_goal_that_uses_the_terminal_does_not_stop_the_gate(made, use, alongsi
     assert ("the-log" in text) == ("the-log" in use), text
 
 
+def test_a_paused_gate_pauses_its_goals_and_continues_them(made):
+    """Ctrl-Z reaches the writer's group alone; each goal is in one of its own."""
+    repo, env = made
+    tick = "while :; do echo >> %s.ticks; sleep 0.05; done\n"
+    notes = _script(repo, fast=tick % "fast", side=tick % "side")
+    ticks = [notes / "fast.ticks", notes / "side.ticks"]
+    proc = subprocess.Popen(
+        _argv("side", ("first", "fast", "side")),
+        cwd=str(repo),
+        env=env,
+        # A group whose parent is in its session: no other can be paused.
+        preexec_fn=os.setpgrp,
+    )
+
+    def sizes():
+        return [t.stat().st_size if t.exists() else 0 for t in ticks]
+
+    def wait_for_more(than):
+        deadline = time.monotonic() + 60
+        while not all(now > was for now, was in zip(sizes(), than, strict=True)):
+            assert proc.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+
+    try:
+        wait_for_more([0, 0])
+        proc.send_signal(signal.SIGTSTP)
+        os.waitid(os.P_PID, proc.pid, os.WSTOPPED)
+        paused = sizes()
+        time.sleep(0.5)
+        assert sizes() == paused
+        proc.send_signal(signal.SIGCONT)
+        wait_for_more(paused)
+        proc.send_signal(signal.SIGINT)
+        assert proc.wait(timeout=60) == 130
+    finally:
+        proc.send_signal(signal.SIGCONT)
+        proc.terminate()
+        proc.wait()
+
+
 @pytest.mark.parametrize("named", ["sidle", "first"])
 def test_a_name_that_is_no_later_goal_is_refused_before_any_goal(made, named):
     notes = _script(made[0])

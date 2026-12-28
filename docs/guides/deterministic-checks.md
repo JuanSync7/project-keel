@@ -2160,6 +2160,7 @@ a prompt in one fails and does not wait. When the gate has a terminal, `PAGER` a
   order above.
 - **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM, SIGHUP and
   SIGQUIT (Ctrl-\) end the goals and then the writer itself, and the record stays red.
+  Ctrl-Z pauses the goals with the writer, and `fg` continues both.
 
 The Makefile's `GATE_ALONGSIDE` names the goals that may do this.
 `make verify GATE_ALONGSIDE=` runs every goal in turn. A name that is not one of

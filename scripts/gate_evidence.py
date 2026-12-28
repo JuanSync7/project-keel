@@ -270,10 +270,12 @@ def _stopped_by(number, handler):
 
 
 @contextlib.contextmanager
-def _stop_signals():
+def _stop_signals(running):
     """While inside, each of _STOP_SIGNALS raises _Stopped, so the goals are ended;
     the signal is then sent again under the handler it had, and this process
-    ends as it would have. An ignored signal (nohup) stays ignored."""
+    ends as it would have. An ignored signal (nohup) stays ignored. SIGTSTP
+    (Ctrl-Z), which a terminal sends to this process's group alone, pauses the
+    goals in *running* until this process is continued."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -281,11 +283,23 @@ def _stop_signals():
     def stop(number, _frame):
         raise _Stopped(number)
 
+    def pause(number, _frame):
+        for proc in list(running):
+            _signal_goal(proc, signal.SIGSTOP)
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)  # returns once this process is continued
+        signal.signal(number, pause)
+        for proc in list(running):
+            _signal_goal(proc, signal.SIGCONT)
+
     previous = {
         n: signal.signal(n, stop)
         for n in _STOP_SIGNALS
         if signal.getsignal(n) is not signal.SIG_IGN
     }
+    tstp = getattr(signal, "SIGTSTP", None)
+    if tstp and signal.getsignal(tstp) is signal.SIG_DFL:
+        previous[tstp] = signal.signal(tstp, pause)
     try:
         yield
     except _Stopped as exc:
@@ -456,7 +470,7 @@ def run_goals(
         return code != 0 and not keep_going
 
     first_bad = len(goals)
-    with _stop_signals(), contextlib.ExitStack() as logs:
+    with _stop_signals(running), contextlib.ExitStack() as logs:
         try:
             for i, goal in enumerate(goals):
                 if i in side:
