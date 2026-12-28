@@ -1,0 +1,4 @@
+- The on-stop hooks take any payload: bytes that are not UTF-8 and a closed stdin
+  used to end a dry run with a traceback and exit 1, though a dry run never blocks
+  its event. A triage reply that UTF-8 cannot hold is printed with an escape
+  instead of being lost.

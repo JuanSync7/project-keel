@@ -2239,6 +2239,10 @@ version rather than a bare commit:
   cannot start, for example on a port in use; it used to end with a status the
   exit-code list does not hold. A `--port` outside 0 to 65535 is refused, where
   99999 used to serve on another port.
+- The on-stop hooks take any payload: bytes that are not UTF-8 and a closed stdin
+  used to end a dry run with a traceback and exit 1, though a dry run never blocks
+  its event. A triage reply that UTF-8 cannot hold is printed with an escape
+  instead of being lost.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
