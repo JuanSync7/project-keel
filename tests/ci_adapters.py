@@ -90,6 +90,9 @@ GITHUB_CONSTANTS = {
             "download the browser the frontend journey drives"
         ),
     },
+    "step_ifs": {
+        "make test": "hashFiles('.github/workflows/suite-shards.yml') == ''",
+    },
 }
 # A step's env names are upper-case, so `index=$(...)` at the head of a run
 # line is shell and never read as one. Only a space or a tab ends a prefix:
@@ -494,6 +497,8 @@ def github_document(root):
         step = dict(configured)
         if step["run"] in GITHUB_CONSTANTS["step_names"]:
             step["name"] = GITHUB_CONSTANTS["step_names"][step["run"]]
+        if step["run"] in GITHUB_CONSTANTS["step_ifs"]:
+            step["if"] = GITHUB_CONSTANTS["step_ifs"][step["run"]]
         steps.append(step)
     # runner_images is an allowlist, not a preference order: any member
     # may run this job, so choosing its first entry would reject valid CI.

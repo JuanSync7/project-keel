@@ -216,6 +216,9 @@ exactly the files this judgment says arrive.
 | `.github/workflows/canary.yml` | never | runs `make canary`, which a project answers with a stub |
 | `.github/workflows/runtimes.yml` | never | keel's own check of the optional engine it ships |
 | `tests/integration/test_runtimes_workflow.py` | never | a test of that workflow |
+| `.github/workflows/suite-shards.yml` | never | runs keel's own suite on several machines; a project runs its own in `ci.yml` |
+| `tests/suite_shards.py` | never | deals out keel's suite for that workflow |
+| `tests/integration/test_suite_shards.py` | never | a test of that workflow |
 | `tests/integration/test_corpus_ranking.py` | never | asks keel's own corpus questions about keel |
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |

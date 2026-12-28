@@ -1297,6 +1297,14 @@ version rather than a bare commit:
   in the template, so a minimal project loses about 1,020 lines and no gate.
   **On update**, a project that changed none of the moved cases merges cleanly; the
   upgrade guide says what an edited one does (issue #74, ADR-K-0033).
+- **Keel's own CI runs its test suite on five machines at once.**
+  `.github/workflows/suite-shards.yml` deals the suite out with
+  `tests/suite_shards.py`, and its last job, `suite`, fails unless the shares
+  together finished every collected case exactly once. On one machine the suite
+  took 61 and 102 minutes for the same commit. A push whose branch has an open
+  pull request no longer runs the suite a second time. A generated project gets
+  neither file and runs `make test` in `ci.yml` as before; that step now carries
+  an `if:` that holds only where `suite-shards.yml` is absent.
 - **A commit's two slowest Python checks do less work, with the same findings.**
   `scripts/check_structure.py` lists a module's nodes without contexts and
   operators, asks for a node by its class, resolves a name only when an import

@@ -1,0 +1,112 @@
+name: suite-shards
+# Keel's own test suite, the `make test` step of ci.yml, dealt out over several
+# jobs: in one job it takes 60 to 105 minutes. ci.yml skips that step while
+# this file exists and runs every other step. Keel-only (copier.yml `_exclude`).
+# tests/suite_shards.py deals the cases and proves none was lost;
+# tests/integration/test_suite_shards.py holds this file to ci.yml.
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A push to a branch with an open pull request starts two runs. The pull
+  # request's tests the merge with its base, which is what would land, so the
+  # push's stands aside, but only once it has seen that other run exist for the
+  # same commit. No answer, an error or a conflicting pull request (GitHub
+  # starts no run for one) all mean: run the suite here. A push to the default
+  # branch and a pull request always run it.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.ask.outputs.run || 'true' }}
+    steps:
+      - id: ask
+        if: github.event_name == 'push' && github.ref_name != github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=true
+          for pause in 5 15 30; do
+            sleep "$pause"
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/suite-shards.yml/runs?event=pull_request&head_sha=$GITHUB_SHA" \
+              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY and .head_branch == env.GITHUB_REF_NAME and .conclusion != "cancelled")] | length') || found=0
+            if [ "$found" -gt 0 ]; then run=false; break; fi
+          done
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  shard:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    strategy:
+      # A failure in one shard must not hide the failures of the others.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours.
+    timeout-minutes: 120
+    steps:
+      # Everything up to the run is ci.yml's own setup, for the same reasons.
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v6
+        with: { node-version: "${{ steps.toolchain.outputs.node }}" }
+      - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
+      - run: make secrets-install
+      - run: make fe-install
+      - run: make site-data
+      - run: python tests/suite_shards.py run ${{ matrix.shard }}/${{ strategy.job-total }} shard-${{ matrix.shard }}.json
+        env:
+          KEEL_REQUIRED_EXTRAS: "template,dev,transport,secrets"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-shard-${{ matrix.shard }}
+          path: shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          # A re-run of one failed shard replaces its own record.
+          overwrite: true
+
+  # The one check to require. `always()`, because GitHub counts a skipped check
+  # as passed: it runs and fails when a shard failed, was cancelled or never
+  # ran. A run that stood aside reports under another name, so it can never
+  # stand for the suite it did not run.
+  suite:
+    name: ${{ needs.plan.outputs.run == 'false' && 'suite left to the pull request' || 'suite' }}
+    needs: [plan, shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: every job before this one did its part
+        run: |
+          said="${{ needs.plan.outputs.run }} ${{ needs.plan.result }} ${{ needs.shard.result }}"
+          echo "run, plan, shard: $said"
+          [ "$said" = "true success success" ] || [ "$said" = "false success skipped" ]
+      - if: needs.plan.outputs.run == 'true'
+        uses: actions/checkout@v7
+      - if: needs.plan.outputs.run == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: suite-shard-*
+          path: shards
+          merge-multiple: true
+      - if: needs.plan.outputs.run == 'true'
+        run: python3 tests/suite_shards.py judge shards
