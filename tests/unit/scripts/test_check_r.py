@@ -229,6 +229,44 @@ def test_a_row_with_too_few_cells_is_an_error_not_a_skip():
     assert len(errs) == 1 and "cell" in errs[0] and "check_generic.py" in errs[0], errs
 
 
+def test_rows_take_the_header_width_and_keep_their_written_width():
+    text = "| A | B |\n|---|---|\n| 1 |\nFurther.\n| 1 | 2 | 3 |\n|\n"
+    widths = []
+    header, rows = cs._pipe_table(text, ("A",), widths=widths)
+    assert header == ["a", "b"]
+    assert rows == [["1", ""], ["Further.", ""], ["1", "2"], ["", ""]]
+    assert widths == [1, 1, 3, 0]
+
+
+_SHAPES = {
+    "borderless": lambda line: line.strip("|").strip(),
+    "indented": lambda line: "  " + line,
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_a_catalogue_reads_in_every_gfm_shape(shape):
+    cat = "\n".join(
+        _SHAPES[shape](line) if line.startswith("|") else line
+        for line in _CATALOGUE.split("\n")
+    )
+    assert cat != _CATALOGUE
+    assert _find(cat) == ([], [])
+
+
+def test_a_borderless_continuation_row_is_judged():
+    last = "| Advisor | `scripts/check_generic.py` | report | 3.6-safe | smells |"
+    cat = _CATALOGUE.replace(
+        last, last + "\nGhost | `scripts/ghost.py` | nonsense | any | haunts"
+    )
+    assert cat != _CATALOGUE
+    errs, warns = _find(cat)
+    assert warns == []
+    assert len(errs) == 2, errs
+    assert "scripts/ghost.py is 'nonsense'" in errs[0], errs
+    assert "names scripts/ghost.py, which does not exist" in errs[1], errs
+
+
 def test_a_commented_out_invocation_does_not_count_as_running():
     """`\\t# $(PY) scripts/x.py` reaches the shell as a comment; the cdmon row
     would otherwise stay green after check-all stopped running it."""

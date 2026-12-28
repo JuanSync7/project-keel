@@ -462,9 +462,14 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   another language is reached through a `.py` adapter (CONVENTIONS §9). It
   catches a row that claims the error tier while `check-all` never runs it.
   Silent without this file; a checks table or Makefile it cannot read is a
-  WARN that says *unverified*.
+  WARN that says *unverified*. Both tables are read as GFM reads them: the
+  outer pipes are optional, a row without them is still a row, and the
+  delimiter row has as many cells as the header. A checks-table row with
+  fewer cells than the header is an error. Two shapes GFM reads are not read
+  here: a table nested under a list item, and a header without a pipe.
 - **S. Roster parity** — a README `config/project.json` `rosters.readmes`
-  lists is held to its directory: a pipe table follows the heading, its first column is
+  lists is held to its directory: a pipe table follows the heading (read as GFM
+  reads it, outer pipes optional, every continuation row judged), its first column is
   `Member` (each cell a backticked path relative to the README's directory,
   directories with a trailing `/`), every member appears exactly once and
   nothing that is not a member appears (labels and packaging — `README.md`,

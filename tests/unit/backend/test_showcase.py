@@ -518,7 +518,9 @@ def test_checks_mirror_the_catalogue_row_for_row():
         catalogue.read_text(encoding="utf-8"), ("Script", "Gate?")
     )
     col = header.index("script")
-    catalogued = {cs._BACKTICKED.search(r[col]).group(1).split()[0] for r in rows}
+    scripts = [cs._BACKTICKED.search(row[col]) for row in rows]
+    assert all(scripts), "a catalogue row names no script: %s" % rows
+    catalogued = {script.group(1).split()[0] for script in scripts}
     assert {c.script for c in CHECKS} == catalogued
 
 

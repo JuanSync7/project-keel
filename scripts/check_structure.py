@@ -297,6 +297,7 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _after_quote_mark,
     _anchors,
     _block_start,
+    _contained,
     _continued,
     _fence_scan,
     _frontmatter_end,
@@ -310,6 +311,9 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _read_prose,
     _reference_definition_lines,
     _resolve_link,
+    _row_cells,
+    _tables,
+    _text_tables,
     blank_code_spans,
     code_spans,
     markdown_paragraphs,
@@ -6061,56 +6065,31 @@ _HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
 
 def _pipe_cells(line: str) -> List[str]:
     """Cells of a pipe row, with GFM's escaped pipes kept as cell text."""
-    cells = []  # type: List[str]
-    cell = []  # type: List[str]
-    index = 0
-    line = line.strip()
-    while index < len(line):
-        char = line[index]
-        if char == "\\" and line[index + 1 : index + 2] == "|":
-            cell.append("|")
-            index += 2
-            continue
-        if char == "|":
-            cells.append("".join(cell).strip())
-            cell = []
-        else:
-            cell.append(char)
-        index += 1
-    cells.append("".join(cell).strip())
-    if line.startswith("|"):
-        cells.pop(0)
-    if line.endswith("|") and not line.endswith("\\|"):
-        cells.pop()
-    return cells
+    return [cell.strip().replace("\\|", "|") for cell in _row_cells(line)[1]]
 
 
-def _pipe_table(text, required_columns, row_lines=None, consumed_lines=None):
-    """The first pipe table (outside fenced code) whose header carries every
+def _pipe_table(
+    text, required_columns, row_lines=None, consumed_lines=None, widths=None
+):
+    """The first GFM table (outside fenced code) whose header carries every
     required column -> (header cells, lowercased; row cell lists), else None.
-    Append one-based row locations to row_lines, and every selected table line
-    (including its header and delimiter) to consumed_lines when requested."""
-    lines = _unfenced_lines(text)
-    for i, line in enumerate(lines):
-        if not line.startswith("|") or i + 1 >= len(lines):
-            continue
-        header = [c.lower() for c in _pipe_cells(line)]
+    Every row has the header's width, as GFM renders it: a short row is padded
+    with empty cells and extra cells are dropped. Append each row's written
+    cell count to widths, its one-based location to row_lines, and every
+    selected table line (header and delimiter too) to consumed_lines."""
+    for table in _text_tables(text):
+        header = [c.lower() for c in _pipe_cells(table[0][1])]
         if not all(col.lower() in header for col in required_columns):
             continue
-        if not _TABLE_RULE.match(lines[i + 1]):
-            continue
         if consumed_lines is not None:
-            consumed_lines.extend((i + 1, i + 2))
-        rows = []
-        for at, row in enumerate(lines[i + 2 :], i + 3):
-            if not row.startswith("|"):
-                break
-            rows.append(_pipe_cells(row))
-            if row_lines is not None:
-                row_lines.append(at)
-            if consumed_lines is not None:
-                consumed_lines.append(at)
-        return header, rows
+            consumed_lines.extend(at for at, _row in table)
+        if row_lines is not None:
+            row_lines.extend(at for at, _row in table[2:])
+        rows = [_pipe_cells(row) for _at, row in table[2:]]
+        if widths is not None:
+            widths.extend(len(row) for row in rows)
+        blank = [""] * len(header)
+        return header, [(row + blank)[: len(header)] for row in rows]
     return None
 
 
@@ -6197,7 +6176,8 @@ def _catalogue_parity_findings(catalogue, makefile, precommit, tree):
     errs, warns = [], []
     if catalogue is None:
         return errs, warns
-    table = _pipe_table(catalogue, ("Script", "Gate?"))
+    widths = []  # type: List[int]
+    table = _pipe_table(catalogue, ("Script", "Gate?"), widths=widths)
     if table is None:
         warns.append(
             "%s: catalogue parity unverified -- no checks table with 'Script' and "
@@ -6207,12 +6187,13 @@ def _catalogue_parity_findings(catalogue, makefile, precommit, tree):
     header, rows = table
     script_col, tier_col = header.index("script"), header.index("gate?")
     catalogued = {}
-    for row in rows:
-        if len(row) < len(header):
+    for index, row in enumerate(rows):
+        width = widths[index]
+        if width < len(header):
             errs.append(
                 "%s: a checks-table row has %d cell(s) but the header has %d (row: "
                 "%s) -- complete the row"
-                % (_CATALOGUE_DOC, len(row), len(header), " | ".join(row))
+                % (_CATALOGUE_DOC, width, len(header), " | ".join(row[:width]))
             )
             continue
         # The first backticked span that holds a word: whitespace between two
@@ -6296,8 +6277,7 @@ def _catalogue_parity_findings(catalogue, makefile, precommit, tree):
     id_col = hooks[0].index("hook id")
     listed = set()
     for row in hooks[1]:
-        if len(row) > id_col:
-            listed.update(_BACKTICKED.findall(row[id_col]))
+        listed.update(_BACKTICKED.findall(row[id_col]))
     if precommit is None:
         if listed:
             errs.append(
@@ -6413,15 +6393,15 @@ def _roster_findings(relpath, text, members):
         ]
     errs = []
     if header[0] != "member":
-        raw_header = [ln for ln in _sections(text) if ln[0] == _ROSTER_HEADING][0][1]
-        raw_first = [ln for ln in raw_header if ln.startswith("|")][0]
+        section = [body for name, body in _sections(text) if name == _ROSTER_HEADING]
+        raw_first = _pipe_cells(_text_tables("\n".join(section[0]))[0][0][1])[0]
         errs.append(
             "%s: the '## %s' table's first column must be 'Member' (got '%s') -- "
             "the roster reader keys on that name"
             % (
                 relpath,
                 _ROSTER_HEADING,
-                raw_first.strip().strip("|").split("|")[0].strip(),
+                raw_first,
             )
         )
     not_for = header.index("not for") if "not for" in header else None
@@ -6434,8 +6414,6 @@ def _roster_findings(relpath, text, members):
     named = {}
     plain = {m.rstrip("/") for m in members}
     for row in rows:
-        if not row:
-            continue
         m = _BACKTICKED.search(row[0])
         name = (m.group(1) if m else row[0]).strip().rstrip("/")
         if name in named:
@@ -6452,14 +6430,12 @@ def _roster_findings(relpath, text, members):
                 "-- drop the row, or check the spelling against the listing"
                 % (relpath, _ROSTER_HEADING, (m.group(1) if m else row[0]).strip())
             )
-        if not_for is not None:
-            cell = row[not_for].strip() if len(row) > not_for else ""
-            if cell.lower() in _EMPTY_CELLS:
-                errs.append(
-                    "%s: roster row '%s' has an empty 'Not for' cell -- say what a "
-                    "reader must NOT reach for it to do, naming the sibling that "
-                    "does" % (relpath, name)
-                )
+        if not_for is not None and row[not_for].lower() in _EMPTY_CELLS:
+            errs.append(
+                "%s: roster row '%s' has an empty 'Not for' cell -- say what a "
+                "reader must NOT reach for it to do, naming the sibling that "
+                "does" % (relpath, name)
+            )
     for member in sorted(plain - set(named)):
         shown = member + "/" if member + "/" in members else member
         errs.append(

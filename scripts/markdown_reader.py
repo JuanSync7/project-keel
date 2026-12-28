@@ -3,8 +3,9 @@ title: markdown_reader — how the gates read a Markdown document
 summary: Reads a Markdown document by CommonMark's containers and GitHub's anchors, for every gate that judges prose: lines with code and comments blanked, headings, anchors, numbered sections and links. It opens no file and reports no finding.
 
 scripts/jobs/review_docs.py reads prose through it and not through check_structure,
-whose file reads would join a copier job's conflict guard. Tables, tool-spec
-sections and `§N` citations are check_structure's own.
+whose file reads would join a copier job's conflict guard. It finds a GFM table's
+lines and splits a row into cells; what a table must hold, tool-spec sections and `§N` citations
+are check_structure's own.
 """
 
 # 3.6-safe and stdlib-only: the pre-commit hook runs check_structure, which
@@ -691,14 +692,11 @@ def _reference_definition_lines(lines):
     return definition.count("\n") + 1
 
 
-def _markdown_headings(lines, *, skip_frontmatter=True):
-    """Yield (line, depth, text) from the shared scanner's visible Markdown lines.
-    A caller that holds a body, its frontmatter already cut off, passes
-    skip_frontmatter=False: a rule (`---`) that opens a body is prose."""
-    start = _frontmatter_end(lines) if skip_frontmatter else 0
+def _contained(lines):
+    """(lines without their quote and list markers, each line's containers)."""
     body, containers = [], []
-    for line in lines[start:]:
-        stack, column = [], 0
+    for line in lines:
+        stack, column, seen = [], 0, 0
         # A heading belongs to its container's content column, after every
         # quote or list marker, rather than to the document's first column.
         while True:
@@ -708,44 +706,71 @@ def _markdown_headings(lines, *, skip_frontmatter=True):
             quote = marker.group(1).startswith(">")
             column = 0 if quote else column + marker.end()
             stack.append((quote, column))
-            line = line[marker.end() :]
+            # Columns of the source line up to the text after this mark.
+            taken = " " * seen + marker.group()
+            seen, line = len(taken.expandtabs(_TAB_STOP)), line[marker.end() :]
+            if marker.group(1) == ">" and line.startswith("\t"):
+                # A tab reaches the source line's next stop, and one column of
+                # it is the mark's own space.
+                text = line.lstrip(" \t")
+                lead = taken + line[: len(line) - len(text)]
+                seen += 1
+                line = " " * (len(lead.expandtabs(_TAB_STOP)) - seen) + text
         body.append(line)
         containers.append(stack)
+    return body, containers
+
+
+def _row_cells(line):
+    """(whether a pipe splits the row, its cell sources without the border
+    pipes). A backslash takes the character after it, so a pipe splits a row
+    only after an even run of them."""
+    line = line.strip()
+    cells, start, index = [], 0, 0
+    while index < len(line):
+        if line[index] == "\\":
+            index += 1
+        elif line[index] == "|":
+            cells.append(line[start:index])
+            start = index + 1
+        index += 1
+    cells.append(line[start:])
+    has_pipe = len(cells) > 1
+    if cells[0] == "":
+        cells = cells[1:]
+    if cells and cells[-1] == "":
+        cells = cells[:-1]
+    return has_pipe, cells
+
+
+def _tables(lines, body, containers):
+    """The body indexes of each GFM table: header, delimiter, then rows."""
     # GFM permits tables without outer pipes. Only a delimiter row starts a
-    # table; later rows need no pipe. Escaped characters cannot delimit cells
-    # or supply a delimiter's dashes, including an escaped backslash before |.
-    rows = []
-    for line in body:
-        cells = re.sub(r"\\.", "x", line.strip()).split("|")
-        has_pipe = len(cells) > 1
-        if cells[0] == "":
-            cells = cells[1:]
-        if cells and cells[-1] == "":
-            cells = cells[:-1]
-        rows.append((has_pipe, cells))
-    in_table, table_lines = False, set()
-    table_stack = []
+    # table; later rows need no pipe.
+    rows = [_row_cells(line) for line in body]
+    in_table, found = False, []
+    table_stack, table_indent = [], 0
     for i, _line in enumerate(body):
         if in_table:
             matched, rest, column = _continued(
-                lines[start + i].expandtabs(_TAB_STOP), table_stack
+                lines[i].expandtabs(_TAB_STOP), table_stack
             )
-            content, _indent, inside = _block_start(rest, column)
+            # A line indented past the block limit is code, not a row. The
+            # header's own indent may be a list item's that opened above it.
+            content, _indent, inside = _block_start(rest, column + table_indent)
             in_table = (
                 bool(content)
                 and matched == len(table_stack)
+                and inside
                 and not (
-                    inside
-                    and (
-                        _ATX_HEADING_ANY.fullmatch(content)
-                        or content.startswith(">")
-                        or _ITEM_START.match(content)
-                        or _THEMATIC_BREAK.fullmatch(content)
-                    )
+                    _ATX_HEADING_ANY.fullmatch(content)
+                    or content.startswith(">")
+                    or _ITEM_START.match(content)
+                    or _THEMATIC_BREAK.fullmatch(content)
                 )
             )
             if in_table:
-                table_lines.add(i)
+                found[-1].append(i)
                 continue
         has_pipe, cells = rows[i]
         delimiter = (
@@ -755,22 +780,41 @@ def _markdown_headings(lines, *, skip_frontmatter=True):
         )
         if delimiter and i and rows[i - 1][0]:
             matched, rest, column = _continued(
-                lines[start + i].expandtabs(_TAB_STOP), containers[i - 1]
+                lines[i].expandtabs(_TAB_STOP), containers[i - 1]
             )
             _content, _indent, inside = _block_start(rest, column)
-            header_line = body[i - 1].expandtabs(_TAB_STOP)
+            _text, indent, header_inside = _block_start(
+                body[i - 1].expandtabs(_TAB_STOP), 0
+            )
             header = rows[i - 1][1]
             in_table = (
                 len(header) == len(cells)
                 and matched == len(containers[i - 1])
                 and inside
-                and len(header_line) - len(header_line.lstrip(" ")) <= _BLOCK_INDENT
+                and header_inside
             )
             if in_table:
-                table_stack = containers[i - 1]
-                table_lines.add(i - 1)
-        if in_table:
-            table_lines.add(i)
+                table_stack, table_indent = containers[i - 1], indent
+                found.append([i - 1, i])
+    return found
+
+
+def _text_tables(text):
+    """[[(line, row text)]] for every GFM table outside fences: header,
+    delimiter, then body rows, container markers removed."""
+    lines = unfenced_lines(text)
+    body, containers = _contained(lines)
+    found = _tables(lines, body, containers)
+    return [[(i + 1, body[i]) for i in table] for table in found]
+
+
+def _markdown_headings(lines, *, skip_frontmatter=True):
+    """Yield (line, depth, text) from the shared scanner's visible Markdown lines.
+    A caller that holds a body, its frontmatter already cut off, passes
+    skip_frontmatter=False: a rule (`---`) that opens a body is prose."""
+    start = _frontmatter_end(lines) if skip_frontmatter else 0
+    body, containers = _contained(lines[start:])
+    table_lines = {i for t in _tables(lines[start:], body, containers) for i in t}
     paragraphs = {}
     # A table closes the preceding paragraph even when its rows have no
     # outer pipes; later list markers may therefore start fresh paragraphs.

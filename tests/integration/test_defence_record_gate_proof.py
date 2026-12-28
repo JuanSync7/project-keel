@@ -127,6 +127,19 @@ def test_unconsumed_record_table_lines_are_red(extra: str) -> None:
             ), findings
 
 
+@pytest.mark.parametrize(
+    "row",
+    [
+        "| limits | What is excluded? | Will not do | defended |",
+        "| limits | What is excluded? | Will not do | defended | — | extra |",
+    ],
+)
+def test_a_record_row_of_another_width_is_red(row: str) -> None:
+    text = _GREEN.replace("## Will not do", row + "\n## Will not do")
+    findings = _record_findings("docs/own.md", text)
+    assert sum("incomplete record row" in line for line in findings) == 1, findings
+
+
 def test_table_examples_in_fences_and_inline_code_are_not_record_rows() -> None:
     example = "hidden | Question? | Nowhere | partly | —"
     text = _GREEN.replace(

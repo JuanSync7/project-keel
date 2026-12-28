@@ -113,8 +113,8 @@ END = "<!-- exit-codes:end -->"
 MEMBER_COLUMNS = ("Exit", "Name", "Meaning", "What to do")
 SCRIPT_COLUMNS = ("Script", "Exit")
 PASSES_THROUGH = "passes through"
-# A cell is split on this character by every reader of a pipe table, so text
-# holding one cannot be a cell.
+# A bare pipe ends a cell and a line break ends its row, so text holding one
+# cannot be written into a cell as it stands.
 _CELL_BREAKERS = ("|", "\n", "\r")
 
 Member = collections.namedtuple("Member", "name value meaning action")
@@ -1155,7 +1155,7 @@ def table_findings(root):
                 "%s: no table with the columns %s" % (guide, ", ".join(columns))
             )
             continue
-        named = {row[key]: row for row in have_rows if key < len(row)}
+        named = {row[key]: row for row in have_rows}
         backed = {row[key]: row for row in want_rows}
         findings.extend(
             "%s: the exit-code table names no %s %s" % (guide, noun, name)
