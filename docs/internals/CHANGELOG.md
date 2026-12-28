@@ -2235,6 +2235,10 @@ version rather than a bare commit:
   past the largest float or half a surrogate pair. FastAPI repeats the refused
   value in its 422, which failed, so the client got a 500 and the log a
   traceback. `api/rest_fastapi/app.py` covers every route's validation errors.
+- `api/rest_fastapi/serve.py` ends with FAILED and names the address when uvicorn
+  cannot start, for example on a port in use; it used to end with a status the
+  exit-code list does not hold. A `--port` outside 0 to 65535 is refused, where
+  99999 used to serve on another port.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
