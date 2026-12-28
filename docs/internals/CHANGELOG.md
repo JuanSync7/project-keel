@@ -2474,6 +2474,7 @@ version rather than a bare commit:
   version wrote with one is dropped at the next launch. A configured launch key
   that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
   in its place.
+- The launcher's printed and recorded key now also hides a password joined to its name by a colon, and the password in a user option's `name:password` value.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
