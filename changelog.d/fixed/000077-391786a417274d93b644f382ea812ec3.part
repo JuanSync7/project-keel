@@ -1,0 +1,2 @@
+- A file `copier update` puts back keeps the group write permission the umask
+  gives every other file, so a checkout a group shares stays writable.

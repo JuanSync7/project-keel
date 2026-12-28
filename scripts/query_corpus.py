@@ -30,7 +30,11 @@ import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 
-_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{1,}")
+# A letter, then letters, digits, `_` and the marks scripts such as Hindi write on
+# them, which \w leaves out. _query.py and build_corpus.py read words the same way.
+_WORD_RE = re.compile(
+    r"[^\W\d_][\w\u0300-\u036f\u0591-\u05bd\u05bf-\u05c2\u064b-\u065f\u0900-\u0963\u0966-\u109f]{1,}"
+)
 
 
 # Light stemming, longest suffix first: enough that `idempotency` and

@@ -1,0 +1,2 @@
+- SIGQUIT (Ctrl-\) leaves no goal of `make verify` running. It ended the
+  evidence writer alone; the watcher of each goal now kills it.

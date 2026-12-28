@@ -1,0 +1,2 @@
+- The `openai-compatible` model backend accepts a complete reply whose
+  `finish_reason` is `eos`, a value some servers send where others send `stop`.

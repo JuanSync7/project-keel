@@ -171,9 +171,10 @@ def _z(out):
     return [os.fsdecode(e) for e in out.split(b"\0") if e]
 
 
-def deleted_paths(project):
+def deleted_paths(project, *, staged=False):
     """The files the update deleted from the work tree, relative to *project*,
-    sorted. The plumbing `diff-index`, not porcelain `diff`: `git diff HEAD`
+    sorted. A deletion in the index is the person's (`git rm`), not the update's:
+    it is listed only with *staged*. The plumbing `diff-index`, not porcelain `diff`: `git diff HEAD`
     refreshes and rewrites .git/index even under --no-optional-locks (measured
     by tests/integration/test_edited_retired_files.py), and this job never
     writes the project's index."""
@@ -187,7 +188,11 @@ def deleted_paths(project):
         "-z",
         "HEAD",
     )
-    return sorted(_z(out))
+    paths = sorted(_z(out))
+    if staged or not paths:
+        return paths
+    tracked = set(_z(_git(project, "ls-files", "-z")))
+    return [p for p in paths if p in tracked]
 
 
 def _tree(root, rev, paths, full_tree):
@@ -259,7 +264,11 @@ def _restore(project, rel, mode, data, *, replace=False):
     if mode == _MODE_LINK:
         os.symlink(os.fsdecode(data), full)
         return
-    write_atomic(full, data, mode=0o755 if mode == _MODE_EXEC else 0o644)
+    bits = 0o777 if mode == _MODE_EXEC else 0o666
+    umask = os.umask(0)
+    os.umask(umask)
+    # Git's mode, plus the group or other write this umask gives a new file.
+    write_atomic(full, data, mode=bits & ~0o022 | bits & ~umask)
 
 
 def _carry_map(values):
@@ -563,7 +572,7 @@ def carried_files(project, src, ref, pairs, answers_rel=None):
     the project had edited since *ref*, and whose new name is a regular file
     HEAD holds no entry for. *conflicted* says that file still holds a conflict
     hunk. Raises GuardError when git cannot answer."""
-    paths = [p for p in deleted_paths(project) if _carried_to(p, pairs)]
+    paths = [p for p in deleted_paths(project, staged=True) if _carried_to(p, pairs)]
     if not paths:
         return []
     asked = []
@@ -792,7 +801,10 @@ def _left_out(path, entries):
     parts = path.split("/")
     for entry in entries:
         wanted = entry.split("/")
-        if len(wanted) <= len(parts) and all(map(fnmatch.fnmatchcase, parts, wanted)):
+        if len(wanted) <= len(parts) and all(
+            fnmatch.fnmatchcase(part, wanted[i])
+            for i, part in enumerate(parts[: len(wanted)])
+        ):
             return True
     return False
 

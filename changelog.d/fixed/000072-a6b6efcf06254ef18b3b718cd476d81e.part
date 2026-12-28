@@ -1,0 +1,1 @@
+- `make setup` finishes in a project whose path contains a space. It passed make the absolute path of `.venv/bin/python`, which the recipes split, so the secret scanner and the npm packages were never installed.

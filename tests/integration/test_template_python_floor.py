@@ -1,6 +1,7 @@
 """
 title: Template Python release floor
-summary: Backend ranges and toolchain releases respect the template's Python floor, including exclusions and broad ranges. At a 3.14 floor, generated ruff pins py313 for scripts/ alone and the shipped Python stays format clean.
+summary: Backend ranges and toolchain releases respect the template's Python floor, including exclusions and broad ranges. At a 3.14 floor, generated ruff pins py313 for scripts/ alone and the shipped Python stays format clean. The code that ships also lints clean for every Python a project may answer.
+
 """
 
 import json
@@ -279,3 +280,19 @@ def test_template_floor_regressions_are_excluded_from_generated_projects():
 def test_both_upgrade_guides_say_which_python_scripts_are_held_to(guide):
     text = (_ROOT / "docs/guides" / guide).read_text(encoding="utf-8")
     assert "tool.ruff.per-file-target-version" in text
+
+
+@pytest.mark.parametrize("target", ["py310", "py311", "py312", "py313", "py314"])
+def test_the_tree_lints_clean_for_every_backend_floor(target):
+    """ruff takes its target from requires-python, which a project's
+    `backend_python` answer sets: a module that is standard library from 3.11 sorts
+    elsewhere there, so a fresh project failed its first `make lint`."""
+    optional_deps.importorskip("ruff", extra="dev")
+    argv = [sys.executable, "-m", "ruff", "check", "--no-cache", "--quiet"]
+    ran = subprocess.run(
+        [*argv, "--target-version", target, "."],
+        cwd=str(_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    assert ran.returncode == 0, ran.stdout + ran.stderr

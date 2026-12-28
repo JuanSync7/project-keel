@@ -855,7 +855,7 @@ def test_incomplete_completion_is_refused_with_readable_reason(
     assert "partial sentence" not in str(caught.value)
 
 
-@pytest.mark.parametrize("reason", ["stop", None])
+@pytest.mark.parametrize("reason", ["stop", "eos", None])
 def test_complete_finish_reasons_are_accepted(monkeypatch, reason):
     allowing(monkeypatch, "llm.example")
     backend = get_model(

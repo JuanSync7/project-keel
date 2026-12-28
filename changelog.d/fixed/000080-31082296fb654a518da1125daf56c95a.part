@@ -1,0 +1,3 @@
+- Search over the project's index reads words in any script: Cyrillic and Hindi
+  text was never found, and `résumé` matched a search for `sum`. Text written
+  without spaces, such as Japanese, is found by its whole run only.

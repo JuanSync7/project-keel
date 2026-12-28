@@ -131,6 +131,19 @@ def test_no_digest_in_the_record_is_shaped_like_a_key(tmp_path):
     assert len(set(record["targets"].values())) == len(record["targets"])
 
 
+def test_no_digest_can_read_as_a_credential(tmp_path):
+    """A secret scanner takes ten or more token characters in a row, beside a name
+    such as `secret-scan`, for a credential when they are mixed enough. Whether a bare
+    digest is mixed enough changes with every edit, so none may offer such a run."""
+    rules = "".join("secret-%d:\n\t@echo %d\n" % (n, n) for n in range(50))
+    record = job.shipped(str(_tree(tmp_path, Makefile=rules + _MAKEFILE)))
+    digests = [*record["programs"].values(), *record["targets"].values()]
+    assert len(digests) > 50
+    for digest in digests + record["shared"]:
+        spaced = "".join(c if c.isalnum() or c in "_.=+/-" else " " for c in digest)
+        assert len(spaced.split()[0]) < 10, digest
+
+
 def test_main_writes_the_record_and_names_a_template_it_cannot_read(
     project, tmp_path_factory, monkeypatch, capsys
 ):
@@ -143,3 +156,26 @@ def test_main_writes_the_record_and_names_a_template_it_cannot_read(
     assert not (dest / job.RECORD).exists()
     assert job.main(["--template", str(project)]) == ExitCode.OK
     assert json.loads((dest / job.RECORD).read_text()) == job.shipped(str(project))
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        lambda hexed: hexed,
+        lambda hexed: "sha256:" + hexed,
+        lambda hexed: ":".join(hexed[i : i + 4] for i in range(0, len(hexed), 4)),
+    ],
+    ids=["bare", "prefixed", "grouped"],
+)
+def test_a_record_in_any_shape_either_writer_made_reads_the_same(project, shape):
+    """A project keeps the record its template version wrote until it updates."""
+    path = project / job.RECORD
+    record = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("targets", "programs"):
+        record[key] = {
+            name: shape(job._bare(digest)) for name, digest in record[key].items()
+        }
+    record["shared"] = [shape(job._bare(digest)) for digest in record["shared"]]
+    assert record["shared"] and record["programs"] and record["targets"]
+    path.write_text(json.dumps(record), encoding="utf-8")
+    assert _why(project) == {}

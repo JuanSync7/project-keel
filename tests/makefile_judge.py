@@ -406,7 +406,7 @@ def _expanded_recipes(
             "-f",
             "-",
             probe,
-            "PY=" + sys.executable,
+            "PY=" + shlex.quote(sys.executable),
             "MAKE=__keel_make__",
             *assignments,
         ],
@@ -1471,7 +1471,7 @@ def dry_run(
             "Makefile",
             "-n",
             target,
-            "PY=" + sys.executable,
+            "PY=" + shlex.quote(sys.executable),
             *assignments,
         ],
         cwd=root,
@@ -1681,8 +1681,22 @@ def _full_pytests_on_line(line: list[_ShellToken], command: str) -> int:
                     not equals or option.startswith("--")
                 )
                 if option == "--durations" and "$" in value:
-                    binding = f"durations=$({sys.executable} scripts/config_get.py tests.durations)"
-                    valid = valid and entry.before[-2:] == (binding, "&&")
+                    # Parsed words carry no quotes, so the path as written is
+                    # read from the command, at every binding in it; the raw
+                    # one counts only when the shell needs no quotes for it
+                    # (shlex.quote also quotes a non-ASCII letter).
+                    spelled = {shlex.quote(sys.executable)}
+                    plain = "".join(c if c.isascii() else "x" for c in sys.executable)
+                    if shlex.quote(plain) == plain:
+                        spelled.add(sys.executable)
+                    bound = " scripts/config_get.py tests.durations)"
+                    word = f"durations=$({sys.executable}{bound}"
+                    valid = (
+                        valid
+                        and entry.before[-2:] == (word, "&&")
+                        and sum(command.count(f"$({py}{bound}") for py in spelled)
+                        == command.count(bound)
+                    )
             _require(
                 valid,
                 "Unjudged pytest option value",

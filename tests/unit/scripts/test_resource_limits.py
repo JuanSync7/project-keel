@@ -2040,3 +2040,29 @@ def test_run_bounded_passes_extra_names_and_the_decoding_asked_for():
         decode_errors="surrogateescape",
     )
     assert done.stdout.encode("utf-8", "surrogateescape") == b"given\xff"
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGTSTP"), reason="no job control")
+def test_a_pause_while_a_child_is_starting_acts_once_it_has_started():
+    """A handler that ran in that window would not see the child, which would
+    go on running while this process stood still."""
+    session = resource_limits.ChildSession(0)
+    seen = []
+    previous = signal.signal(signal.SIGTSTP, lambda *_: seen.append(session.starting))
+    try:
+        with resource_limits._deferred_while_starting(session):
+            os.kill(os.getpid(), signal.SIGTSTP)
+            during = list(seen)
+    finally:
+        signal.signal(signal.SIGTSTP, previous)
+    assert (during, seen) == ([], [False])
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGTSTP"), reason="no job control")
+def test_an_ignored_pause_signal_stays_ignored():
+    previous = signal.signal(signal.SIGTSTP, signal.SIG_IGN)
+    try:
+        with resource_limits.paused_with_caller():
+            assert signal.getsignal(signal.SIGTSTP) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGTSTP, previous)

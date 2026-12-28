@@ -459,6 +459,16 @@ def test_section_title_preserves_original_owner_comment(tmp_path):
     assert section["title"] == title
 
 
+def test_names_outside_ascii_have_distinct_path_ids(tmp_path):
+    names = ["документ.md", "справка.md", "हिन्दी.md", "हिन्दू.md", "a b_C.md"]
+    for name in names:
+        (tmp_path / name).write_text("---\ntitle: A\n---\nText.\n", "utf-8")
+    ids = [n["node_id"] for n in job.build_corpus(str(tmp_path))["nodes"]]
+    assert sorted(ids) == sorted(
+        ["документ-md", "справка-md", "हिन्दी-md", "हिन्दू-md", "a-b_c-md"]
+    )
+
+
 def test_colliding_path_ids_refuse_publication_and_name_both_sources(tmp_path, capsys):
     for name in ["a.b.md", "a-b.md"]:
         (tmp_path / name).write_text("---\ntitle: A\n---\nText.\n")

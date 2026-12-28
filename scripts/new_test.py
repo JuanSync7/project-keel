@@ -42,6 +42,10 @@ class _CollisionRefused(ValueError):
 
 def _collected_tests(root: Path, target: Path) -> list[Path]:
     """List pytest's test files and refuse a mirror outside its collection scope."""
+    try:
+        import tomllib
+    except ImportError:  # Python 3.10, where the `dev` extra brings tomli
+        import tomli as tomllib
     project = root / "pyproject.toml"
     config = {}
     if project.exists():

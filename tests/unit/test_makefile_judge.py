@@ -5,6 +5,7 @@ summary: Small fixture Makefiles exercise guarded parsing, recipe expansion, mak
 
 from __future__ import annotations
 
+import shlex
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -1336,6 +1337,28 @@ def test_a_non_ascii_interpreter_path_in_an_assignment_is_accepted(
         f'{sys.executable} -m pytest --keel-full-gate --durations "$durations"'
     )
     assert judge.assert_full_pytests(command) == 1
+
+
+@pytest.mark.parametrize("path", ["/opt/my python/bin/python", "/opt/O'Brien/python"])
+def test_an_interpreter_path_the_shell_would_split_counts_only_when_quoted(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setattr(sys, "executable", path)
+
+    def command(spelled: str) -> str:
+        return (
+            f"durations=$({spelled} scripts/config_get.py tests.durations) && "
+            f"{shlex.quote(sys.executable)} -m pytest --keel-full-gate "
+            '--durations "$durations"'
+        )
+
+    quoted = command(shlex.quote(sys.executable))
+    assert judge.assert_full_pytests(quoted) == 1
+    with pytest.raises(AssertionError):
+        judge.assert_full_pytests(command(sys.executable))
+    # A quoted line does not excuse an unquoted one beside it.
+    with pytest.raises(AssertionError):
+        judge.assert_full_pytests(command(sys.executable) + "\n" + quoted)
 
 
 @pytest.mark.parametrize(

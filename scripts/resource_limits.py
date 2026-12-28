@@ -100,6 +100,7 @@ __all__ = [
     "ShutdownOwner",
     "ShutdownRequested",
     "cap_memory",
+    "paused_with_caller",
     "pipe_holders",
     "program_name",
     "run_bounded",
@@ -741,7 +742,8 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
     """While inside, a stop signal is kept in *session*'s deferred list
     instead of acting, and on leaving each is sent again to this process, now
     that session.proc names the child. SIGINT gets a recording handler for the
-    window (unless the caller ignores it); SIGTERM and SIGHUP are recorded by
+    window (unless the caller ignores it), and so does a SIGTSTP the caller
+    handles (see paused_with_caller); SIGTERM and SIGHUP are recorded by
     _ended_on_termination's handler, which checks session.starting. Blocking
     the signals instead (pthread_sigmask) is not an option: the blocked mask
     passes through fork and exec, so the child would start with them blocked.
@@ -753,6 +755,10 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
     old_int = signal.getsignal(signal.SIGINT)
     if old_int is not signal.SIG_IGN:
         signal.signal(signal.SIGINT, lambda signum, _f: session.deferred.append(signum))
+    tstp = getattr(signal, "SIGTSTP", None)
+    old_tstp = None if tstp is None else signal.getsignal(tstp)
+    if callable(old_tstp):
+        signal.signal(tstp, lambda signum, _f: session.deferred.append(signum))
     session.starting = True
     try:
         yield
@@ -760,9 +766,44 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
         session.starting = False
         if old_int is not signal.SIG_IGN:
             signal.signal(signal.SIGINT, signal.SIG_DFL if old_int is None else old_int)
+        if callable(old_tstp):
+            signal.signal(tstp, old_tstp)
         pending, session.deferred = session.deferred, []
         for signum in dict.fromkeys(pending):
             os.kill(os.getpid(), signum)
+
+
+@contextlib.contextmanager
+def paused_with_caller() -> Iterator[None]:
+    """While inside, a SIGTSTP (Ctrl-Z) stops every running child session with
+    this process, and continuing this process continues them: a terminal sends
+    the signal to its foreground group alone, and each child leads a session of
+    its own. A SIGTSTP the caller ignores or handles is left as it is, as is
+    one off the main thread, where no handler can be installed."""
+    tstp = getattr(signal, "SIGTSTP", None)
+    if (
+        tstp is None
+        or threading.current_thread() is not threading.main_thread()
+        or signal.getsignal(tstp) != signal.SIG_DFL
+    ):
+        yield
+        return
+
+    def pause(signum: int, _frame: object) -> None:
+        paused = list(_RUNNING.values())
+        for session in paused:
+            session.signal(signal.SIGSTOP)
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)  # returns once this process is continued
+        signal.signal(signum, pause)
+        for session in paused:
+            session.signal(signal.SIGCONT)
+
+    signal.signal(tstp, pause)
+    try:
+        yield
+    finally:
+        signal.signal(tstp, signal.SIG_DFL)
 
 
 @contextlib.contextmanager
