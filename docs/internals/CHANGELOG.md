@@ -1304,6 +1304,17 @@ version rather than a bare commit:
   once. `scripts/config_loader.py` names the paths of a config file only when the
   file holds a non-finite number, and `scripts/jobs/review_docs.py` builds two
   child environments for one git read, not three.
+- **A test that may be skipped is no longer proof of a requirement.** `make trace`
+  counts a `@pytest.mark.req` test only when nothing visible in its source may
+  skip it: not a condition, an `importorskip`, a `pytest.skip()` in its body, a
+  helper or a fixture, and not an `xfail`, whose test may fail while the suite
+  stays green. The `tests/optional_deps.py` guard of an enabled transport's
+  extra never skips, so tests behind it count. It reads no run's record, so every
+  machine gives one answer. A
+  requirement that only such a test names is `uncovered`, and the message gives
+  the test, the line of the skip and what to do. In an existing project
+  `make gate-baseline` records each one after the update; it warns until
+  `expiring_tier.expires` and then fails.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
