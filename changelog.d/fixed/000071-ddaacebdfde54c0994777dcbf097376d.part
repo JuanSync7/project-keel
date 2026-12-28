@@ -1,0 +1,1 @@
+- The first `make verify` of a generated project no longer fails its secret scan on `config/shipped-targets.json`. The scanner took the digest of the `secret-scan` target for a key; digests are now written `sha256:<hex>`. A project that already committed the old record keeps the finding in its history: excuse it under `secrets.scanner.exclusions`.

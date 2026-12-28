@@ -14,6 +14,7 @@ nothing by design, keeps pytest's own exit code.
 """
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -151,7 +152,7 @@ def _add_test(root, name, marker, body):
 
 def _make(root, target, *, addopts=""):
     r = subprocess.run(
-        ["make", "--no-print-directory", "PY=" + sys.executable, target],
+        ["make", "--no-print-directory", "PY=" + shlex.quote(sys.executable), target],
         cwd=str(root),
         env=build_child_env(extra={"PYTEST_ADDOPTS": addopts}),
         capture_output=True,

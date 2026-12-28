@@ -20,6 +20,7 @@ type without opening it, so neither can hang the sweep.
 
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -163,6 +164,18 @@ def _as_shipped(root):
     return settled - shipped.ALWAYS, reasons
 
 
+def _plain_python(py, base):
+    """*py*, or a path to it under *base* when it holds a space or another character
+    the gate runner refuses in `PY`: a link to its environment, so a venv's own
+    packages still load."""
+    if shlex.quote(py) == py:
+        return py
+    link = os.path.join(base, "python-env")
+    if not os.path.islink(link):
+        os.symlink(os.path.dirname(os.path.dirname(py)), link)
+    return os.path.join(link, "bin", os.path.basename(py))
+
+
 def _sweep(root, py, sandbox_base, settled=frozenset()):
     """Run every [local] target not skipped and not in *settled* through the gate
     runner, each under a fresh empty HOME made in *sandbox_base*.
@@ -179,6 +192,7 @@ def _sweep(root, py, sandbox_base, settled=frozenset()):
         )
     if not os.path.isdir(sandbox_base):
         os.makedirs(sandbox_base)
+    py = _plain_python(py, sandbox_base)
     policy = _policy(root)
     bounds = config_loader.resolve(
         config_loader.read(root),

@@ -180,6 +180,19 @@ def test_restoration_fsyncs_and_applies_git_mode_under_a_restrictive_umask(
     assert target.stat().st_mode & 0o777 == expected
 
 
+@pytest.mark.parametrize("mode,expected", [("100644", 0o664), ("100755", 0o775)])
+def test_restoration_keeps_the_group_write_a_shared_checkout_has(
+    tmp_path, mode, expected
+):
+    previous_umask = os.umask(0o002)
+    try:
+        ker._restore(str(tmp_path), "restored", mode, b"data")
+        assert os.umask(0o002) == 0o002
+    finally:
+        os.umask(previous_umask)
+    assert (tmp_path / "restored").stat().st_mode & 0o777 == expected
+
+
 @pytest.mark.parametrize("cleanup", ["removed", "missing", "refused"])
 def test_a_failed_restore_keeps_the_write_error_and_names_a_leftover(
     tmp_path, monkeypatch, cleanup

@@ -28,6 +28,7 @@ and 3.6-safe.
 # (tests/integration/test_gate_scope.py `_bottom_import_layer`).
 
 import ast
+import functools
 import hashlib
 import io
 import os
@@ -358,6 +359,16 @@ def is_left_out(root: str, rel: str, leave_out: Collection[str]) -> bool:
         is_leave_out_dir(os.path.join(root, *parts[: at + 1]), left_out)
         for at in range(len(parts))
     )
+
+
+def _refuse_listing(root: str, exc: OSError) -> None:
+    """The os.walk `onerror` of a walk of *root*: raises ChainWalkRefused, naming
+    the directory relative to it; a path that is absent or no directory is passed
+    over."""
+    if isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+        return
+    directory = os.path.relpath(exc.filename or root, root).replace(os.sep, "/")
+    raise ChainWalkRefused(directory) from exc
 
 
 def walk_markdown(
@@ -759,12 +770,7 @@ def sorted_tree(
     if os.path.realpath(root) in left_out:
         return
 
-    def refuse(exc: OSError) -> None:
-        if isinstance(exc, (FileNotFoundError, NotADirectoryError)):
-            return
-        directory = os.path.relpath(exc.filename or root, root).replace(os.sep, "/")
-        raise ChainWalkRefused(directory) from exc
-
+    refuse = functools.partial(_refuse_listing, root)
     for dirpath, dirnames, filenames in os.walk(root, onerror=refuse):
         dirnames[:] = sorted(
             d

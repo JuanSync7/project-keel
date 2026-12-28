@@ -1,0 +1,1 @@
+- A project generated with `backend_python` at `>=3.11` or higher passes its first `make lint`. ruff sorts `tomllib` elsewhere from 3.11, and `scripts/new_test.py` imported it at the top, which also stopped `make new-test` on 3.10.

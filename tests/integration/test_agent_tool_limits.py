@@ -15,6 +15,7 @@ import contextlib
 import importlib
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -126,8 +127,7 @@ def test_a_tool_child_gets_the_stdin_its_runner_is_given(
 # A make that ignores SIGTERM, so the gate runner's stop waits out its whole
 # grace, and starts a grandchild that leaves make's session (setsid) holding
 # make's output, so the runner's read of that output waits out its grace too.
-_STUBBORN_MAKE = """#!%(py)s
-import os, pathlib, signal, subprocess, sys, time
+_STUBBORN_MAKE = """import os, pathlib, signal, subprocess, sys, time
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 marks = pathlib.Path(%(marks)r)
 child = subprocess.Popen([sys.executable, '-c', %(escapee)r])
@@ -192,9 +192,15 @@ def test_a_gate_run_at_the_least_accepted_tool_limit_returns_the_runners_result(
     r = subprocess.run(["git", "init", "-q"], cwd=str(tree), capture_output=True)
     assert r.returncode == 0, r.stderr
     make = bin_dir / "make"
+    code = bin_dir / "stubborn.py"
+    code.write_text(
+        _STUBBORN_MAKE % {"marks": str(marks), "escapee": _ESCAPEE % str(marks)},
+        encoding="utf-8",
+    )
+    # Through the shell: a `#!` line cannot name an interpreter path with a space.
     make.write_text(
-        _STUBBORN_MAKE
-        % {"py": sys.executable, "marks": str(marks), "escapee": _ESCAPEE % str(marks)},
+        '#!/bin/sh\nexec %s %s "$@"\n'
+        % (shlex.quote(sys.executable), shlex.quote(str(code))),
         encoding="utf-8",
     )
     make.chmod(0o755)

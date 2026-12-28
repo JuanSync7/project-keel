@@ -1,0 +1,1 @@
+- A project whose path contains a space passes its own test suite. 43 tests failed there: they handed make, or a `#!` line, the unquoted path of `.venv/bin/python`.

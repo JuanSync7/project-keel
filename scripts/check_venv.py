@@ -283,7 +283,7 @@ def main(
             "check_venv: the `packaging` distribution is not installed, so no "
             "requirement can be judged",
             python,
-            'run `%s -m pip install -e ".[dev]"`' % python,
+            'run `%s -m pip install -e ".[dev]"`' % shlex.quote(python),
         )
     try:
         if loaded is None:
@@ -306,7 +306,7 @@ def main(
             "check_venv: neither tomllib nor the `tomli` distribution is "
             "importable, so %s cannot be read" % _PYPROJECT,
             python,
-            'run `%s -m pip install -e ".[dev]"%s`' % (python, index),
+            'run `%s -m pip install -e ".[dev]"%s`' % (shlex.quote(python), index),
         )
     try:
         project = read_project(root)
@@ -329,7 +329,7 @@ def main(
         )
     try:
         command = '%s -m pip install -e ".[%s]"%s' % (
-            python,
+            shlex.quote(python),
             ",".join(install_extras(project, extras)),
             index,
         )

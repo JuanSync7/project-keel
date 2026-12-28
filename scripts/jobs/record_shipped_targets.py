@@ -101,6 +101,16 @@ def _digest(text):
     return ":".join(found[at : at + 4] for at in range(0, 16, 4))
 
 
+def _bare(digest):
+    """The hex of a recorded or computed digest. A project's record may hold any
+    shape a shipped writer used: bare, after `sha256:`, or in groups."""
+    return str(digest).removeprefix("sha256:").replace(":", "")
+
+
+def _same(recorded, text):
+    return _bare(recorded) == _bare(_digest(text))
+
+
 def _read(root, rel):
     with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as fh:
         return fh.read()
@@ -296,7 +306,7 @@ def _shared_fault(record, shared, rules, exported):
     """Why the lines outside a rule may change any shipped recipe, or None."""
     left, added = list(record["shared"]), []
     for line in shared:
-        if left and _digest(line) == left[0]:
+        if left and _same(left[0], line):
             left.pop(0)
         else:
             added.append(line)
@@ -338,13 +348,13 @@ def changed_targets(root, makefiles, own_checks=None, exported=()):
     def own_reason(name):
         if name not in record["targets"]:
             return "the project added it"
-        if record["targets"][name] != _digest(rules[name]):
+        if not _same(record["targets"][name], rules[name]):
             return "its rule changed"
         reached = programs.reached(rules[name]) | outside
         if own_checks and _GATE in reached:
             return "it runs the project's own checks in %s" % own_checks
         for rel in sorted(reached):
-            if record["programs"].get(rel) != programs.digests[rel]:
+            if _bare(record["programs"].get(rel)) != _bare(programs.digests[rel]):
                 return "it reaches %s, which is not as keel shipped it" % rel
         return None
 

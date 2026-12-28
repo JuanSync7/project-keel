@@ -92,7 +92,7 @@ def _make(tmp_path, work, major, target):
     )
     path = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     ran = subprocess.run(
-        ["make", "--no-print-directory", "PY=" + sys.executable, target],
+        ["make", "--no-print-directory", "PY=" + shlex.quote(sys.executable), target],
         cwd=str(work),
         env=build_child_env(extra={"PATH": path}),
         capture_output=True,

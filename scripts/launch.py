@@ -224,6 +224,13 @@ _COUNTED_PARTS = frozenset(("key", "token"))
 # the length of a one-time code, so that stays hidden.
 _COUNT_DIGITS = 5
 _HEADER_OPTIONS = ("-H", "--header")
+# The parts that make `name:value` a secret with no space after the colon. The
+# others also begin plain words (`npm run token:refresh`).
+_PASSWORD_PARTS = frozenset(
+    ("accesskey", "apikey", "passphrase", "passwd", "password", "pwd")
+)
+# Options whose value may be `name:password`.
+_USER_OPTIONS = ("-u", "-U", "--user", "--proxy-user")
 # An adapter name is printed in the one-line explanation, so it is one plain word.
 _ADAPTER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
 # Control characters would break the one stderr line apart.
@@ -750,13 +757,26 @@ def _names_next(name, value):
     return name == "Basic" or name.lower() == "bearer"
 
 
+def _pair_is_secret(name, text, value, starts_word, in_user):
+    """True when *name*, a colon and the text at *value* give a secret: a login
+    after a user option, unless a short number follows (`-u 1000:1000`), or a
+    word that begins with a password's name. A `::` or `://` joins no value."""
+    if text[value] == ":" or text.startswith("//", value):
+        return False
+    if in_user:
+        word = text[value : value + _COUNT_DIGITS + 1].split(None, 1)[0]
+        return not (len(word) <= _COUNT_DIGITS and word.isdigit())
+    last = _name_parts(name)[-1]
+    return starts_word and bool(_secret_parts(last) & _PASSWORD_PARTS)
+
+
 def _secret_at(text, first):
     """Where the first value that *text* names as a secret starts, at *first* or
     after it, or None. A name is joined to its value by `=`, by a `:` that a
     space or a quote follows (a header, a JSON member) or that stands in the word
-    after a header option, or by a space after an option or an authentication
-    scheme. Each character is read a fixed number of times."""
-    at, size, header = 0, len(text), False
+    after a header option, by any `:` that _pair_is_secret accepts, or by a space
+    after an option or an authentication scheme. Each character is read a fixed number of times."""
+    at, size, header, user = 0, len(text), False, False
     while at < size:
         start = at
         while at < size and (text[at].isalnum() or text[at] in "_.-"):
@@ -766,6 +786,9 @@ def _secret_at(text, first):
             continue
         name, in_header = text[start:at], header
         header = name in _HEADER_OPTIONS
+        in_user = user
+        # A login may be an e-mail address: its `@` keeps the user option in view.
+        user = name in _USER_OPTIONS or (user and text[at : at + 1] == "@")
         while at < size and text[at] in "\"']\\":
             at += 1
         value = at
@@ -780,6 +803,10 @@ def _secret_at(text, first):
         ):
             value = at + 1
             secret = _names_secret(name)
+        elif text[at : at + 1] == ":" and after:
+            value = at + 1
+            starts_word = start == 0 or text[start - 1] in "\"' \t\n"
+            secret = _pair_is_secret(name, text, value, starts_word, in_user)
         elif at < value < size:
             secret = _names_next(name, text[value]) and not _is_count(name, text, value)
         else:

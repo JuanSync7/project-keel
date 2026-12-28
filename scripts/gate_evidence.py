@@ -31,7 +31,8 @@ or `-t` it passes the flag on and writes nothing.
 GATE_ALONGSIDE). The first goal always runs alone. The record is the one the same
 goals give one after another: a goal after the first failing one, in the order
 given, is not-run, even when it had started. An interrupt or stop signal ends every
-goal that is running.
+goal that is running, and Ctrl-Z pauses every one with this process until it is
+continued.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -269,6 +270,14 @@ def _stop_grace(root):
     )[_STOP_GRACE]
 
 
+def _has_terminal():
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+    except (AttributeError, OSError):  # noqa: DROP001 -- there is no terminal
+        return False
+    return True
+
+
 @contextlib.contextmanager
 def _running(argv, root, extra, grace, log=None):
     """The session of *argv*, supervised as scripts/run_make_target.py runs its
@@ -277,6 +286,9 @@ def _running(argv, root, extra, grace, log=None):
     own, so a terminal stays a terminal and a slow reader of them only slows the
     goal; with *log*, both go there."""
     session = resource_limits.ChildSession(grace)
+    if _has_terminal():
+        # A pager reads its key through stderr when it cannot open /dev/tty.
+        extra = dict(extra or {}, GIT_PAGER="cat", PAGER="cat")
     sys.stdout.flush()
     with resource_limits.supervised(session):
         try:
@@ -407,7 +419,7 @@ def run_goals(
 
     first_bad = len(goals)
     # Leaving the stack ends each goal still running beside the others.
-    with contextlib.ExitStack() as beside:
+    with resource_limits.paused_with_caller(), contextlib.ExitStack() as beside:
         for i, goal in enumerate(goals):
             if i in side:
                 continue

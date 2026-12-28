@@ -1,0 +1,5 @@
+- A goal of `make verify` that uses the terminal no longer hangs the gate. The
+  kernel stops a background process group that reads its terminal or changes
+  the settings, and nothing continued it. Each goal runs in a session of its own
+  and cannot open `/dev/tty`, and when the gate has a terminal `PAGER` and
+  `GIT_PAGER` are `cat` for its goals.

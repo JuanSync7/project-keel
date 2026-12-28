@@ -85,7 +85,14 @@ def _root(tmp_path, text=_PYPROJECT):
     return str(tmp_path)
 
 
-def _run(tmp_path, config=None, installed=None, text=_PYPROJECT, requires=None):
+def _run(
+    tmp_path,
+    config=None,
+    installed=None,
+    text=_PYPROJECT,
+    requires=None,
+    executable=_PY,
+):
     have = dict(_INSTALLED if installed is None else installed)
     deps = {"uvicorn": _UVICORN_REQUIRES} if requires is None else requires
     return check_venv.main(
@@ -93,7 +100,7 @@ def _run(tmp_path, config=None, installed=None, text=_PYPROJECT, requires=None):
         loaded=_config() if config is None else config,
         version_of=have.get,
         requires_of=lambda name: list(deps.get(name, [])),
-        executable=_PY,
+        executable=executable,
     )
 
 
@@ -114,6 +121,14 @@ def test_an_absent_core_dependency_fails_with_the_pip_command(tmp_path, capsys):
     assert "corelib" in err and "not installed" in err, err
     assert "pyproject.toml" in err and _PY in err, err
     assert '%s -m pip install -e ".[dev]"' % _PY in err, err
+
+
+def test_the_pip_command_runs_from_a_path_with_a_space(tmp_path, capsys):
+    installed = dict(_INSTALLED)
+    del installed["corelib"]
+    _run(tmp_path, installed=installed, executable="/home/a b/.venv/bin/python")
+    err = capsys.readouterr().err
+    assert "'/home/a b/.venv/bin/python' -m pip install -e" in err, err
 
 
 def test_a_configured_index_is_in_the_pip_command(tmp_path, capsys):

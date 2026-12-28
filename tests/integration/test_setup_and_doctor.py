@@ -70,7 +70,7 @@ _NPM = """\
 echo "npm $*" >> {log}
 case "$*" in
   install*) mkdir -p node_modules && echo '{{}}' > node_modules/.package-lock.json;;
-  *test:e2e:browsers*) [ ! -e {root}/fail-browser ] && cp /bin/sh {browser};;
+  *test:e2e:browsers*) [ ! -e "{root}/fail-browser" ] && cp /bin/sh {browser};;
 esac
 """
 _NODE = """\
@@ -115,8 +115,10 @@ _SCRIPTS = (
 
 
 class _Project:
+    """A scratch project, in a directory whose name has a space."""
+
     def __init__(self, base, monkeypatch):
-        self.base, self.root = base, base / "home" / "proj"
+        self.base, self.root = base, base / "home" / "my proj"
         self.log = base / "installs.log"
         makefile_copy.copy_makefiles(self.root, _ROOT)
         script_copy.copy_with_imports(self.root, _ROOT, _SCRIPTS)

@@ -406,7 +406,7 @@ def _expanded_recipes(
             "-f",
             "-",
             probe,
-            "PY=" + sys.executable,
+            "PY=" + shlex.quote(sys.executable),
             "MAKE=__keel_make__",
             *assignments,
         ],
@@ -1471,7 +1471,7 @@ def dry_run(
             "Makefile",
             "-n",
             target,
-            "PY=" + sys.executable,
+            "PY=" + shlex.quote(sys.executable),
             *assignments,
         ],
         cwd=root,
@@ -1681,7 +1681,7 @@ def _full_pytests_on_line(line: list[_ShellToken], command: str) -> int:
                     not equals or option.startswith("--")
                 )
                 if option == "--durations" and "$" in value:
-                    binding = f"durations=$({sys.executable} scripts/config_get.py tests.durations)"
+                    binding = f"durations=$({shlex.quote(sys.executable)} scripts/config_get.py tests.durations)"
                     valid = valid and entry.before[-2:] == (binding, "&&")
             _require(
                 valid,

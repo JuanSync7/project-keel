@@ -808,6 +808,7 @@ def test_nonempty_inline_recipe_refused(repo, annotated, recipe):
         "helper: a( ; rm -rf out",
         "helper: $$( ; rm -rf out",
         "helper: $(X #) dep ; rm -rf out",
+        'helper: ; printf "%s: x" a',
     ],
 )
 def test_no_prerequisite_text_hides_an_inline_recipe(repo, rule):
@@ -819,11 +820,10 @@ def test_no_prerequisite_text_hides_an_inline_recipe(repo, rule):
     assert effects == {} and diagnostics, (effects, diagnostics)
 
 
-@pytest.mark.parametrize(
-    "rule", ["helper: ${X:)=} ; rm -rf out", 'helper: ; printf "%s: x" a']
-)
-def test_an_inline_recipe_another_judge_names_first_is_still_refused(repo, rule):
-    errs, _ = _run(repo, rule + "\ncheck: helper ## [local] Check\n")
+def test_an_inline_recipe_another_judge_names_first_is_still_refused(repo):
+    errs, _ = _run(
+        repo, "helper: ${X:)=} ; rm -rf out" + "\ncheck: helper ## [local] Check\n"
+    )
     assert any("Makefile:1" in e for e in errs), errs
     effects, diagnostics = cs.target_effects(str(repo))
     assert effects == {} and diagnostics, (effects, diagnostics)

@@ -331,7 +331,12 @@ def _fe_install_copy(tmp_path, node_prints):
     _stub(bin_dir, "npm", "touch %s\n" % shlex.quote(str(called)))
     path = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     ran = subprocess.run(
-        ["make", "--no-print-directory", "PY=" + sys.executable, _FE_INSTALL],
+        [
+            "make",
+            "--no-print-directory",
+            "PY=" + shlex.quote(sys.executable),
+            _FE_INSTALL,
+        ],
         cwd=str(work),
         env=build_child_env(extra={"PATH": path}),
         capture_output=True,
