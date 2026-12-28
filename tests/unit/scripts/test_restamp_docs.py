@@ -1374,3 +1374,29 @@ def test_restamp_duplicate_keys_follow_file_branch_scope(
     if refused:
         assert "duplicate" in error
         assert path.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_a_directory_that_cannot_be_listed_refuses_before_any_write(
+    tmp_path, monkeypatch, capsys, flags
+):
+    doc = tmp_path / "a.md"
+    doc.write_text(_doc("2026-01-01"))
+    (tmp_path / "docs" / "shut").mkdir(parents=True)
+    before = doc.read_bytes()
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(tmp_path / "docs" / "shut"):
+            raise PermissionError(13, "listing refused", str(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+    assert (
+        restamp_docs.main(["--root", str(tmp_path), "--today", "2026-06-01", *flags])
+        == ExitCode.USAGE
+    )
+    out, err = capsys.readouterr()
+    assert "docs/shut" in err and str(tmp_path) not in err, err
+    assert not out
+    assert doc.read_bytes() == before

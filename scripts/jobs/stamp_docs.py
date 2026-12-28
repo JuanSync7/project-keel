@@ -292,6 +292,14 @@ def main(argv=None):
             "repair config/project.json, resolving any hunk, then %s"
             % conflict_guard.next_run(args.finish_with, "rerun"),
         )
+    except corpus_level.ChainWalkRefused as exc:
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: a directory cannot be listed; nothing was written",
+            exc.directory,
+            "restore access to it, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,

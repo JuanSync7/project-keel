@@ -2167,6 +2167,7 @@ version rather than a bare commit:
 - check_M also refuses a `# ruff: disable[CODE]` comment that nothing closes, and a `# ruff: file-ignore[CODE]` comment, when a code is not declared for that path in `config/practices.json` `rulesets.ruff.per_file_ignores`. Such a comment hides a rule for the rest of the file, as `# ruff: noqa` does. A project that has one sees a new error naming the file and line: declare the code, or close the range with `# ruff: enable[CODE]`.
 - The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
 - `scripts/template_snapshot.py` hides only the lines of a failed git command's output that hold an `@`, where one such line hid all of them.
+- The two jobs that write document stamps, `stamp_docs.py` and `restamp_docs.py`, now stop with exit 2 and name the folder when one cannot be listed, instead of skipping its documents. Outside a git work tree only for `restamp_docs.py`, which otherwise asks git.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -2476,6 +2477,7 @@ version rather than a bare commit:
   version wrote with one is dropped at the next launch. A configured launch key
   that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
   in its place.
+- The launcher's printed and recorded key now also hides a password joined to its name by a colon, and the password in a user option's `name:password` value.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

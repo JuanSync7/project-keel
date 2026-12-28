@@ -358,6 +358,19 @@ def is_left_out(root: str, rel: str, leave_out: Collection[str]) -> bool:
     )
 
 
+def _refuse_listing(root: str) -> Callable[[OSError], None]:
+    """An os.walk `onerror` that raises ChainWalkRefused, naming the directory
+    relative to *root*; a path that is absent or no directory is passed over."""
+
+    def refuse(exc: OSError) -> None:
+        if isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+            return
+        directory = os.path.relpath(exc.filename or root, root).replace(os.sep, "/")
+        raise ChainWalkRefused(directory) from exc
+
+    return refuse
+
+
 def walk_markdown(
     root: str,
     suffixes: Tuple[str, ...] = (".md",),
@@ -371,12 +384,13 @@ def walk_markdown(
     that walked one would rewrite what the gate never judges. A directory is
     matched by its real path, not its name, so another folder of the same name
     is still walked. The caller asks once; this module imports nothing of the
-    project. The CLAUDE.md import file (is_import_stub) is never listed."""
+    project. The CLAUDE.md import file (is_import_stub) is never listed. A
+    directory that cannot be listed raises ChainWalkRefused."""
     left_out = _checked_leave_out(leave_out)
     if os.path.realpath(root) in left_out:
         return []
     found = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_refuse_listing(root)):
         dirnames[:] = sorted(
             d
             for d in dirnames
@@ -736,13 +750,7 @@ def sorted_tree(
     if os.path.realpath(root) in left_out:
         return
 
-    def refuse(exc: OSError) -> None:
-        if isinstance(exc, (FileNotFoundError, NotADirectoryError)):
-            return
-        directory = os.path.relpath(exc.filename or root, root).replace(os.sep, "/")
-        raise ChainWalkRefused(directory) from exc
-
-    for dirpath, dirnames, filenames in os.walk(root, onerror=refuse):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_refuse_listing(root)):
         dirnames[:] = sorted(
             d
             for d in dirnames

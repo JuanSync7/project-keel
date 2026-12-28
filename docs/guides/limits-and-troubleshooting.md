@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -154,8 +154,9 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   option, an assignment, a header or a URL's user part names as a secret reads
   `<hidden>`, so commands that differ only there share one record; a number of
   at most five digits after an option such as `--key` or `--max-tokens` is
-  kept. A secret
-  given as a bare word or to a one-letter option (`-p VALUE`, `-pVALUE`) cannot
+  kept, and so is one after the colon in `-u 1000:1000`. A secret
+  given as a bare word, to a one-letter option (`-p VALUE`, `-pVALUE`) or as
+  `token:VALUE` with no space, which reads like `npm run token:refresh`, cannot
   be recognised, so pass it in a file. A
   farm job's seconds include its time in the queue. With the `slurm` adapter,
   a command that itself exits 251 or 252 is read as the farm's own status
