@@ -461,7 +461,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   Silent without this file; a checks table or Makefile it cannot read is a
   WARN that says *unverified*. Both tables are read as GFM reads them: the
   outer pipes are optional, a row without them is still a row, and the
-  delimiter row has as many cells as the header.
+  delimiter row has as many cells as the header. A checks-table row with
+  fewer cells than the header is an error. Two shapes GFM reads are not read
+  here: a table nested under a list item, and a header without a pipe.
 - **S. Roster parity** — a README `config/project.json` `rosters.readmes`
   lists is held to its directory: a pipe table follows the heading (read as GFM
   reads it, outer pipes optional, every continuation row judged), its first column is

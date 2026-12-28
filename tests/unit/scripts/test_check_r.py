@@ -229,6 +229,15 @@ def test_a_row_with_too_few_cells_is_an_error_not_a_skip():
     assert len(errs) == 1 and "cell" in errs[0] and "check_generic.py" in errs[0], errs
 
 
+def test_rows_take_the_header_width_and_keep_their_written_width():
+    text = "| A | B |\n|---|---|\n| 1 |\nFurther.\n| 1 | 2 | 3 |\n|\n"
+    widths = []
+    header, rows = cs._pipe_table(text, ("A",), widths=widths)
+    assert header == ["a", "b"]
+    assert rows == [["1", ""], ["Further.", ""], ["1", "2"], ["", ""]]
+    assert widths == [1, 1, 3, 0]
+
+
 _SHAPES = {
     "borderless": lambda line: line.strip("|").strip(),
     "indented": lambda line: "  " + line,

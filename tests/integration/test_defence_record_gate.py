@@ -35,15 +35,6 @@ def _finding(path: str, line: int, rule: str, fix: str) -> str:
     return "%s:%d: %s — %s" % (path, line, rule, fix)
 
 
-def _is_delimiter(line: str, columns: int) -> bool:
-    """Whether every cell is dashes with optional alignment colons, one per column.
-    The shared table reader looks only at the first cell; a renderer shows a row
-    with a bad or missing cell as text, not as a table."""
-    cells = cs._pipe_cells(line)
-    dashes = [cell.removeprefix(":").removesuffix(":") for cell in cells]
-    return len(cells) == columns and all(d and not d.strip("-") for d in dashes)
-
-
 def _record_findings(
     path: str,
     text: str,
@@ -102,13 +93,14 @@ def _record_findings(
         body = "\n".join([lines[at - 1], *records[0]])
         row_lines: list[int] = []
         consumed_lines: list[int] = []
+        widths: list[int] = []
         table = cs._pipe_table(
-            body, _COLUMNS, row_lines=row_lines, consumed_lines=consumed_lines
+            body,
+            _COLUMNS,
+            row_lines=row_lines,
+            consumed_lines=consumed_lines,
+            widths=widths,
         )
-        if table is not None and not _is_delimiter(
-            lines[at + consumed_lines[1] - 2], len(table[0])
-        ):
-            table = None
         findings.extend(
             _finding(
                 path,
@@ -132,7 +124,7 @@ def _record_findings(
             continue
         for index, row in enumerate(table[1]):
             row_at = at + row_lines[index] - 1
-            if len(row) != 5 or not row[0] or not row[1]:
+            if widths[index] != 5 or not row[0] or not row[1]:
                 findings.append(
                     _finding(
                         path,

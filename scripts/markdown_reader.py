@@ -706,26 +706,47 @@ def _contained(lines):
             quote = marker.group(1).startswith(">")
             column = 0 if quote else column + marker.end()
             stack.append((quote, column))
-            line = line[marker.end() :]
+            end, line = marker.end(), line[marker.end() :]
+            if marker.group(1) == ">" and line.startswith("\t"):
+                # A tab reaches the next stop, counted from where this mark's
+                # match begins, and one column of it is the mark's own space.
+                text = line.lstrip(" \t")
+                lead = (marker.group() + line[: len(line) - len(text)]).expandtabs(
+                    _TAB_STOP
+                )
+                line = " " * (len(lead) - end - 1) + text
         body.append(line)
         containers.append(stack)
     return body, containers
 
 
+def _row_cells(line):
+    """(whether a pipe splits the row, its cell sources without the border
+    pipes). A backslash takes the character after it, so a pipe splits a row
+    only after an even run of them."""
+    line = line.strip()
+    cells, start, index = [], 0, 0
+    while index < len(line):
+        if line[index] == "\\":
+            index += 1
+        elif line[index] == "|":
+            cells.append(line[start:index])
+            start = index + 1
+        index += 1
+    cells.append(line[start:])
+    has_pipe = len(cells) > 1
+    if cells[0] == "":
+        cells = cells[1:]
+    if cells and cells[-1] == "":
+        cells = cells[:-1]
+    return has_pipe, cells
+
+
 def _tables(lines, body, containers):
     """The body indexes of each GFM table: header, delimiter, then rows."""
     # GFM permits tables without outer pipes. Only a delimiter row starts a
-    # table; later rows need no pipe. Escaped characters cannot delimit cells
-    # or supply a delimiter's dashes, including an escaped backslash before |.
-    rows = []
-    for line in body:
-        cells = re.sub(r"\\.", "x", line.strip()).split("|")
-        has_pipe = len(cells) > 1
-        if cells[0] == "":
-            cells = cells[1:]
-        if cells and cells[-1] == "":
-            cells = cells[:-1]
-        rows.append((has_pipe, cells))
+    # table; later rows need no pipe.
+    rows = [_row_cells(line) for line in body]
     in_table, found = False, []
     table_stack = []
     for i, _line in enumerate(body):
@@ -734,17 +755,16 @@ def _tables(lines, body, containers):
                 lines[i].expandtabs(_TAB_STOP), table_stack
             )
             content, _indent, inside = _block_start(rest, column)
+            # A line indented past the block limit is code, not a row.
             in_table = (
                 bool(content)
                 and matched == len(table_stack)
+                and inside
                 and not (
-                    inside
-                    and (
-                        _ATX_HEADING_ANY.fullmatch(content)
-                        or content.startswith(">")
-                        or _ITEM_START.match(content)
-                        or _THEMATIC_BREAK.fullmatch(content)
-                    )
+                    _ATX_HEADING_ANY.fullmatch(content)
+                    or content.startswith(">")
+                    or _ITEM_START.match(content)
+                    or _THEMATIC_BREAK.fullmatch(content)
                 )
             )
             if in_table:

@@ -2315,7 +2315,8 @@ version rather than a bare commit:
   neighbours do.
 - The release canary's fresh path runs the commands of the README Quickstart in the generated project, from a closed list, so a Quickstart that fails for a new user now fails the canary.
 - A structure check that adds a module global which run_checks does not reset fails a test, so no answer from one run reaches the next run in the same process.
-- The roster and check catalogue checks read a Markdown table as GitHub renders it. A row without outer pipes, or indented by up to three spaces, is checked, so one that names a missing script is reported. A table whose delimiter row and header differ in width is not read as a table. A table inside a list item or a quote is read.
+- The roster and check catalogue checks read a Markdown table as GitHub renders it. A row without outer pipes, or indented by up to three spaces, is checked, so one that names a missing script is reported. A table whose delimiter row and header differ in width is not read as a table. A table inside a list item or a quote is read when its header is indented by at most three spaces after the list or quote markers on the same line. A table nested deeper in a list is not read.
+- The roster and check catalogue checks give every table row as many cells as its header, so a short row no longer breaks a reader of a later column, and a checks-table row that is missing cells is still reported. A pipe after two backslashes splits two cells, a tab after a quote mark no longer hides a table, and a line indented as code ends the table.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
