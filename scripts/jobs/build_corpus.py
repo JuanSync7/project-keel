@@ -86,7 +86,10 @@ _SECTION_OWNER_RE = re.compile(r"<!--\s*owner:\s*([A-Za-z0-9._@-]+)\s*-->")
 _SYMBOL_OWNER_RE = re.compile(r"(?m)^\s*owner:\s*([A-Za-z0-9._@-]+)\s*$")
 _HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
 _ACRONYM_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,})\b")  # AXI, DMA, RAG, ...
-_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,}")
+# The words scripts/query_corpus.py `_WORD_RE` reads, of three characters or more.
+_WORD_RE = re.compile(
+    r"[^\W\d_][\w\u0300-\u036f\u0591-\u05bd\u05bf-\u05c2\u064b-\u065f\u0900-\u0963\u0966-\u109f]{2,}"
+)
 _STOP = {
     "the",
     "and",

@@ -20,7 +20,10 @@ _Corpus = dict[str, Any]
 _Node = dict[str, Any]
 
 _ACRONYM_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,})\b")
-_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{1,}")
+# The words scripts/query_corpus.py `_WORD_RE` reads.
+_WORD_RE = re.compile(
+    r"[^\W\d_][\w\u0300-\u036f\u0591-\u05bd\u05bf-\u05c2\u064b-\u065f\u0900-\u0963\u0966-\u109f]{1,}"
+)
 
 
 def _ref(node: _Node) -> NodeRef:

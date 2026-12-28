@@ -2189,6 +2189,9 @@ version rather than a bare commit:
   repository with sha256 object names too. The job exited 2 there.
 - The `openai-compatible` model backend accepts a complete reply whose
   `finish_reason` is `eos`, a value some servers send where others send `stop`.
+- Search over the project's index reads words in any script: Cyrillic and Hindi
+  text was never found, and `résumé` matched a search for `sum`. Text written
+  without spaces, such as Japanese, is found by its whole run only.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
