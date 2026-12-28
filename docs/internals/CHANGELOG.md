@@ -2214,6 +2214,7 @@ version rather than a bare commit:
 - Two files in one folder with names outside ASCII no longer stop the corpus
   build with one id for both. The id of such a file now holds its letters; ids
   of ASCII paths are unchanged.
+- A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
