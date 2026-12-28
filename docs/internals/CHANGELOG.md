@@ -2165,6 +2165,7 @@ version rather than a bare commit:
 - `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 - A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.
 - The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
+- The two jobs that write document stamps, `stamp_docs.py` and `restamp_docs.py`, now stop with exit 2 and name the folder when one cannot be listed, instead of skipping its documents. Outside a git work tree only for `restamp_docs.py`, which otherwise asks git.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

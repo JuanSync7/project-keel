@@ -290,12 +290,13 @@ def worklist(root, today, skipped=None):
     except config_loader.ConfigError as exc:
         raise RestampError("the manifest cannot be used: %s" % exc) from exc
     if not _inside_work_tree(root):
-        rows = [
-            (rel, today)
-            for rel in sorted(
-                set(corpus_level.walk_markdown(root, (".md",), leave_out))
-            )
-        ]
+        try:
+            found = set(corpus_level.walk_markdown(root, (".md",), leave_out))
+        except corpus_level.ChainWalkRefused as exc:
+            raise RestampError(
+                "the directory %s cannot be listed; nothing was written" % exc.directory
+            ) from exc
+        rows = [(rel, today) for rel in sorted(found)]
         return _drop_conflicted(root, rows, skipped)
     paths = set(
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))

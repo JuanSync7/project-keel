@@ -929,3 +929,25 @@ def test_any_stamped_document_names_stamp_fault(
     assert doc.read_text(encoding="utf-8") == text
     message = capsys.readouterr().err
     assert name in message and reason in message
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_a_directory_that_cannot_be_listed_refuses_before_any_write(
+    tmp_path, monkeypatch, capsys, flags
+):
+    doc = _write(tmp_path, "AGENTS.md", _FM)
+    (tmp_path / "docs" / "shut").mkdir(parents=True)
+    before = doc.read_bytes()
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(tmp_path / "docs" / "shut"):
+            raise PermissionError(13, "listing refused", str(path))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+    assert _run(tmp_path, *flags) == ExitCode.USAGE
+    out, err = capsys.readouterr()
+    assert "docs/shut" in err and str(tmp_path) not in err, err
+    assert not out
+    assert doc.read_bytes() == before
