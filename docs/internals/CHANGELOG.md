@@ -1291,6 +1291,14 @@ version rather than a bare commit:
   same goals run in turn. `make verify GATE_ALONGSIDE=` runs them that way.
   Ctrl-C, SIGTERM and SIGHUP now end every process of a running goal, and a goal
   of `make verify` no longer reads the terminal. (issue #74)
+- **Keel's own CI runs its test suite on five machines at once.**
+  `.github/workflows/suite-shards.yml` deals the suite out with
+  `tests/suite_shards.py`, and its last job, `suite`, fails unless the shares
+  together finished every collected case exactly once. On one machine the suite
+  took 61 and 102 minutes for the same commit. A push whose branch has an open
+  pull request no longer runs the suite a second time. A generated project gets
+  neither file and runs `make test` in `ci.yml` as before; that step now carries
+  an `if:` that holds only where `suite-shards.yml` is absent.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
