@@ -37,14 +37,18 @@ def _undeclared(server):
         names = (str(status), "%dXX" % (status // 100), "default")
         declared = [route["responses"][n] for n in names if n in route["responses"]]
         content = declared[0].get("content") if declared else ()
-        if content is not None and not any(fnmatch(media, kind) for kind in content):
+        if content is not None and not any(
+            fnmatch(media, kind.split(";")[0]) for kind in content
+        ):
             wrong.append((path, status, media))
     return wrong
 
 
 def test_every_get_route_answers_what_its_contract_declares(rest_server):
     wrong = _undeclared(rest_server)
-    assert wrong == [], "name each status in the route's `responses=`: %s" % wrong
+    assert wrong == [], (
+        "declare each status and media type in the route's `responses=`: %s" % wrong
+    )
 
 
 @pytest.mark.endpoint("rest GET /health")

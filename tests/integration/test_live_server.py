@@ -372,6 +372,18 @@ def test_the_projects_own_routes_and_startup_run_in_every_server(own_routes):
     assert '{"greeting":"hi"}' in served.stdout
 
 
+def test_a_late_import_works_from_a_checkout_whose_path_holds_a_separator(own_routes):
+    root, _stub = own_routes
+    moved = root.with_name("a%sb" % os.pathsep)
+    root.rename(moved)
+    module = moved / "api/rest_fastapi/project_api.py"
+    text = module.read_text(encoding="utf-8")
+    module.write_text(text.replace(repr(str(root)), repr(str(moved))), encoding="utf-8")
+    root = str(moved)
+    with live_server.live_server(root, live_server.rest_dir(root)) as server:
+        assert server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+
+
 def test_a_project_module_with_no_router_is_named(own_routes):
     root, _stub = own_routes
     rest = live_server.rest_dir(str(root))
@@ -436,6 +448,13 @@ def answers(path, status, media=None, **contract):
 @app.get("/health")
 def health():
     return {}
+
+class Metrics(Response):
+    media_type = "text/plain; version=0.0.4"
+
+@app.get("/metrics", response_class=Metrics)
+def metrics():
+    return Metrics("up 1")
 
 @app.get("/empty", status_code=204)
 def empty():

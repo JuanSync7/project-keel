@@ -318,8 +318,8 @@ _UNWINDLESS = tuple(
 # the server must end, so app imports see the normal module search and cache.
 _SERVER_LAUNCHER = """
 import _thread, os, runpy, sys
-fd, *beside = sys.argv.pop(1).split(os.pathsep)
-fd = int(fd)
+fd, count = int(sys.argv.pop(1)), int(sys.argv.pop(1))
+beside = [sys.argv.pop(1) for _ in range(count)]
 os.set_inheritable(fd, False)
 def watch_parent():
     try:
@@ -468,7 +468,7 @@ def live_server(
         try:
             try:
                 proc = subprocess.Popen(
-                    cmd[:2] + [os.pathsep.join([str(parent_read), *beside])] + cmd[2:],
+                    cmd[:2] + [str(parent_read), str(len(beside)), *beside] + cmd[2:],
                     cwd=str(root),
                     env=build_child_env(root=str(root), extra=env),
                     stdin=launcher,

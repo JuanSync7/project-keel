@@ -127,7 +127,7 @@ if (Path(__file__).resolve().parent / "showcase_api.py").is_file():
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
-    # Above the project's mount, so a catch-all route there cannot hide it.
+    # Above the project's mount, which could hide it. This line lets an update merge.
 
 
 # The project's own routes and startup. The template updates this file and ships no
