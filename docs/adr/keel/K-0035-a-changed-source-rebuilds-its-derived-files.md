@@ -40,18 +40,21 @@ named a command, and a person ran it. The command needed no judgement and lost n
   project's own in `before-gate`, because no other gate judges it. A git-ignored file is
   still rebuilt. An entry with no `check` whose output git tracks is refused.
 - **A rebuild never drops what it cannot remake.** A line that neither a commit nor the last
-  build holds was written by a person. A git-ignored file has no commit to compare with, so
-  its builder keeps such text: the corpus keeps a model-written summary or link while its
-  source text is the same, and is left alone when it holds one and cannot be read.
+  build holds was written by a person; that a check passed on it proves nothing. A git-ignored
+  file is rebuilt all the same, and a copy is kept when its bytes are not the last build's.
+  The corpus keeps a model-written summary or link while its source text is the same.
+- **A builder that writes back a file it read fails if the file changed since** (`expected=`
+  in `scripts/atomic_write.py`); a project's own builder needs the same. Still lost is a save
+  between that comparison and the rename, or into a generated part as its builder starts.
 - **An entry is accepted whole or undone whole.** No builder starts before its outputs are
   saved in the git directory. A lost line, a failed builder, a check that still fails, a
   command past `make_targets.refresh_timeout_seconds`, Ctrl-C and SIGTERM put every output
   back and name it; only a new `updated:` stamp stays.
 - **A killed run is not undone.** The tree may have moved on by a commit, a checkout or an
   edit, so the next run writes nothing into it from the save. Where a file differs from the
-  save, both texts go to `keel-refresh-found/` in the git directory unless a commit or a
-  build holds them. The run prints where, then judges the tree as it is. An undo keeps text
-  there too, unless the check proved it the builder's.
+  save, both texts go to `keel-refresh-found/` in the git directory all worktrees share, unless
+  a commit holds them. The run prints where, then judges the tree as it is: a hand edit may be
+  gone from the file, and the gate passes. An undo keeps text there too.
 - **Nothing stale is a success.** Builders that undo each other are an error naming them.
 - **A merge, cherry-pick or rebase in progress keeps its dates.** The judge and the writer
   of `updated:` leave a document staged as the other side wrote it.

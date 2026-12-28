@@ -1028,7 +1028,7 @@ def test_assembler_uses_configured_changelog_headings(tmp_path, monkeypatch, rel
     writes, _ = assemble_fragments.changelog_plan(
         tmp_path, "1.2.3" if release else None, "2026-12-22" if release else None
     )
-    output, text = writes[0]
+    output, text, _old = writes[0]
     assert "### API\n" in text
     output.write_text(text)
     monkeypatch.setattr(cs, "ROOT", str(tmp_path))

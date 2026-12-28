@@ -429,9 +429,8 @@ def _restamp_file(full, today, check, root=None):
         return False, None
     if not check:
         try:
-            atomic_write.write_atomic(
-                full, new.encode("utf-8"), mode=stat.S_IMODE(os.stat(full).st_mode)
-            )
+            mode = stat.S_IMODE(os.stat(full).st_mode)
+            atomic_write.write_atomic(full, new, mode=mode, expected=text)
         except OSError as exc:  # noqa: DROP001 -- returned as the file's error, which main names and fails on
             return False, "cannot be written: %s" % exc
     return True, None

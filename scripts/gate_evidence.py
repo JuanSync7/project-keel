@@ -713,8 +713,8 @@ def _refuse(message, next_step):
 def _git_refusal(policy, exc):
     return _refuse(
         "git could not say whether config/project.json evidence.dir %s is ignored "
-        "or what the tree holds, and a failure is not an answer, so nothing was "
-        "written (%s)" % (config_loader.quoted(policy["dir"]), _shown(str(exc))),
+        "or what the tree holds, and a failure is not an answer (%s)"
+        % (config_loader.quoted(policy["dir"]), _shown(str(exc))),
         "repair the repository git reads here and run the gate again",
     )
 
@@ -846,10 +846,7 @@ def main(argv=None, runner=None, clock=None):
             "add config/project.json evidence.dir (%s) to .gitignore, so a gate "
             "run never changes what git lists" % _shown(policy["dir"]),
         )
-    try:
-        before, source = _source(root)
-    except git_tree.GitFailedError as exc:
-        return _git_refusal(policy, exc)
+    source = dict.fromkeys(("commit", "dirty", "tree_changed", "tree_digest"))
 
     def record(targets, tests, checks, result, reasons):
         return {
@@ -884,6 +881,11 @@ def main(argv=None, runner=None, clock=None):
         red_written = True
         if not goals:
             return _refuse("no goal to run after `-- <make>`: the record is red", usage)
+        # Asked only now: a run killed while git works must not leave an older green.
+        try:
+            before, source = _source(root)
+        except git_tree.GitFailedError as exc:
+            return _git_refusal(policy, exc)
         how = (root, junit_dir, keep_going, forward, runner)
         targets = run_goals(make, opening, *how, extra=dated)
         if keep_going or all(target["result"] == "pass" for target in targets):

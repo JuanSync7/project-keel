@@ -47,7 +47,11 @@ class TemporaryLeft(OSError):
 
 
 def write_atomic(
-    path: str, data: Union[str, bytes], *, mode: Optional[int] = None
+    path: str,
+    data: Union[str, bytes],
+    *,
+    mode: Optional[int] = None,
+    expected: Union[str, bytes, None] = None,
 ) -> None:
     """Publish text or bytes in one rename after flushing and fsyncing.
 
@@ -55,6 +59,9 @@ def write_atomic(
     *mode* is supplied. Create missing parents. On failure remove the sibling
     temporary; if removal also fails after an OSError, raise TemporaryLeft
     from the write error. Other exceptions propagate unchanged.
+
+    *expected* is what the caller read from *path*: OSError, and nothing written, when
+    the file changed since. A save between that comparison and the rename is lost.
     """
     content = data.encode("utf-8") if isinstance(data, str) else data
     if mode is None:
@@ -85,6 +92,12 @@ def write_atomic(
                 # Writes can clear setgid, so apply the mode after the last one.
                 os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
+        if expected is not None:
+            read = expected.encode("utf-8") if isinstance(expected, str) else expected
+            with open(path, "rb") as now:
+                if now.read() != read:
+                    told = "%s changed after it was read, so it is left; run this again"
+                    raise OSError(told % path)
         os.replace(scratch, path)
     except BaseException as exc:
         if created:
@@ -102,14 +115,16 @@ def write_atomic(
         raise
 
 
-def write_if_changed(path: str, data: Union[str, bytes]) -> bool:
+def write_if_changed(
+    path: str, data: Union[str, bytes], *, expected: Union[str, bytes, None] = None
+) -> bool:
     """Publish UTF-8 text or bytes to path, returning whether contents changed.
 
     Preserve an existing target's mode, or create with 0666 filtered by the
     current umask. Create missing parents, fsync before atomic replacement,
     and remove the sibling temporary file before propagating an error, or raise
     TemporaryLeft from an OSError when cleanup fails too. Other exceptions
-    propagate unchanged.
+    propagate unchanged. *expected* is write_atomic's.
     """
     content = data.encode("utf-8") if isinstance(data, str) else data
     mode: Optional[int]
@@ -124,7 +139,7 @@ def write_if_changed(path: str, data: Union[str, bytes]) -> bool:
         mode = stat.S_IMODE(os.stat(path).st_mode)
     except FileNotFoundError:  # noqa: DROP001 -- a missing target is created below
         mode = None
-    write_atomic(path, content, mode=mode)
+    write_atomic(path, content, mode=mode, expected=expected)
     return True
 
 

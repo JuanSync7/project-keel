@@ -589,6 +589,21 @@ def _with_before_gate(base, recipe):
     return repo, env, record
 
 
+def test_no_earlier_green_stands_while_git_reads_the_tree(tmp_path, monkeypatch):
+    """A run stopped in its first 0.3 s once left the record of the run before it."""
+    repo, _env_names, record = _with_before_gate(tmp_path, "@true")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(gate_evidence, "_source", lambda _root: os._exit(9))
+    child = os.fork()
+    if child == 0:
+        try:
+            gate_evidence.main(["--gate", "verify", "--", "make", "test"])
+        finally:
+            os._exit(1)
+    assert os.waitpid(child, 0)[1] == 9 << 8
+    assert json.loads(record.read_text("utf-8"))["result"] == "fail"
+
+
 def test_a_failed_rebuild_leaves_no_earlier_green_record(tmp_path):
     repo, env, record = _with_before_gate(tmp_path, "@exit 1")
     out = _verify(repo, env)

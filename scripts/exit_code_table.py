@@ -1395,20 +1395,20 @@ def _shell_main(root, check):
         print("shell helper unchanged: %s" % HELPER_SH)
         return _helper.ExitCode.OK
     try:
-        _write(root, HELPER_SH, wanted)
+        _write(root, HELPER_SH, wanted, text)
     except OSError as exc:
         return _helper.report(
             _helper.ExitCode.USAGE,
             "exit_code_table: cannot write the shell helper",
             "%s (%s)" % (HELPER_SH, exc),
-            "make the file and its directory writable, then run it again",
+            "correct what the line above says, then run it again",
         )
     print("wrote the shell helper: %s" % HELPER_SH)
     return _helper.ExitCode.OK
 
 
-def _write(root: str, guide: str, text: str) -> None:
-    write_if_changed(os.path.join(root, guide), text)
+def _write(root: str, guide: str, text: str, read: str | None = None) -> None:
+    write_if_changed(os.path.join(root, guide), text, expected=read)
 
 
 def main(argv=None, root=None):
@@ -1467,13 +1467,13 @@ def main(argv=None, root=None):
         print("exit-code table unchanged: %s" % _shown(guide))
         return _helper.ExitCode.OK
     try:
-        _write(root, guide, wanted)
+        _write(root, guide, wanted, text)
     except OSError as exc:
         return _helper.report(
             _helper.ExitCode.USAGE,
             "exit_code_table: cannot write the guide",
             "%s (%s)" % (_shown(guide), _shown(exc)),
-            "make the file and its directory writable, then run it again",
+            "correct what the line above says, then run it again",
         )
     print("wrote the exit-code table: %s" % _shown(guide))
     return _helper.ExitCode.OK
