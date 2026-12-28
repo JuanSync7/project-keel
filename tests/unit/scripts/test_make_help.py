@@ -5,7 +5,8 @@ layer: n/a
 summary: Tests `make help`, which lists every make target with its effect label, grouped by area or by makefile, and can be filtered with `EFFECT=` and `AREA=`.
 
 An unknown filter value exits 2 and names the valid ones. A target with no label shows
-`[?]` rather than disappearing. The real `make help` must list every target once, and
+`[?]` rather than disappearing. A generated project is not offered a target that only
+the template checkout runs; one closing line names those. The real `make help` must list every target once, and
 `EFFECT=tree` exactly those whose label says they change the tree.
 """
 
@@ -115,6 +116,54 @@ def test_the_standard_targets_lead_and_each_row_is_listed_once():
     assert mh.lead(cost) == cost
     alone = mh.lead(mh.group(_LINES[:1], _HEADERS, "", ""))
     assert [g["area"] for g in alone] == ["standard targets"]
+
+
+_TEMPLATE_LINES = [
+    *_LINES,
+    "Makefile:canary: ## [read] Render each set (template checkout only)\n",
+    "Makefile:odd: ## Undeclared (template checkout only)\n",
+]
+
+
+def test_a_project_is_not_offered_what_only_the_template_checkout_runs():
+    groups = mh.group(_TEMPLATE_LINES, _HEADERS, "", "")
+    kept, left = mh.for_project(groups)
+    assert left == ["canary"]
+    names = [target for target, _ in _rows(kept)]
+    assert names == ["check", "fmt", "fe-install", "mystery", "odd"]
+    text = mh.render(kept, left)
+    assert "(template checkout only)" not in text.replace("Undeclared (", "")
+    assert text.splitlines()[-1].endswith("template checkout only: canary")
+    assert mh.for_project(groups[:0]) == ([], [])
+
+
+def _help_in(root):
+    made = subprocess.run(
+        [sys.executable, str(_ROOT / "scripts" / "make_help.py"), "Makefile"],
+        cwd=str(root),
+        input="".join(_TEMPLATE_LINES),
+        capture_output=True,
+        text=True,
+    )
+    assert made.returncode == 0, made.stderr
+    return [ln.split()[0] for ln in made.stdout.splitlines() if ln.startswith("  ")]
+
+
+def test_the_template_checkout_lists_every_target_and_a_project_does_not(tmp_path):
+    (tmp_path / "Makefile").write_text("", encoding="utf-8")
+    assert "canary" not in _help_in(tmp_path)
+    (tmp_path / "copier.yml").write_text("", encoding="utf-8")
+    assert "canary" in _help_in(tmp_path)
+
+
+def test_each_target_a_project_answers_with_a_refusal_says_so():
+    """The five a minimal project ends with exit 2 or 14, measured in one."""
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    lines = [
+        "Makefile:" + ln for ln in text.splitlines() if ": ##" in ln or " ## [" in ln
+    ]
+    _, left = mh.for_project(mh.group(lines, [], "", ""))
+    assert left == ["new", "audit-project", "canary", "test-ship", "test-fast"]
 
 
 def test_render_aligns_target_effect_and_text_and_shows_the_legend():

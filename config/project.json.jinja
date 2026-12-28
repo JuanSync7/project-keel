@@ -879,7 +879,9 @@
       "scripts/jobs/finish_update.py": {"reason": "matches repository shorthand prefixes in source strings, a token grammar rather than a document", "sites": 4},
       "scripts/optional_import.py": {"reason": "matches requires-python clauses in source text to bootstrap before TOML dependencies are available", "sites": 2},
       "tests/integration/test_e2e_coverage.py": {"reason": "matches endpoint identities, protobuf declarations and diagnostic locations with source scanners that retain line numbers", "sites": 9},
+{%- if false %}
       "tests/integration/test_evals_live_stub.py": {"reason": "matches URL-origin spans embedded in unstructured HTTP-error diagnostics", "sites": 1},
+{%- endif %}
 {%- if not ((not showcase)) %}
       "src/backend/showcase/_query.py": {"reason": "matches acronym and search-word tokens in prose, which has no structured parser", "sites": 2},
 {%- endif %}
@@ -912,7 +914,9 @@
 {%- if false %}
       "tests/integration/test_copier_generator_contract.py": {"reason": "matches Copier module and command spellings, command prefixes and refusal text in source and diagnostics without executing them", "sites": 6},
 {%- endif %}
+{%- if false %}
       "tests/integration/test_practice_refactor.py": {"reason": "matches path field lines in free-form refactor prompts without a structured prompt parser", "sites": 2},
+{%- endif %}
 {%- if false %}
       "tests/integration/test_shell_style_sample.py": {"reason": "matches the fenced shell example in guide source without rendering Markdown", "sites": 3},
 {%- endif %}

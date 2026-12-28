@@ -1,0 +1,4 @@
+- **`make help` in a generated project lists what a project can run.** `new`,
+  `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
+  end with a refusal in a project. One closing line names them; in the template they
+  are listed as before.

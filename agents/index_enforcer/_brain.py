@@ -5,7 +5,7 @@ public_api: no
 summary: The index enforcer's plan: check the structure gate, build and link the corpus, report files with no summary, and with approval ask the model to write each missing one. A dry run calls no model.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_index_enforcer_durability.py
+rerun_proof: template-test:tests/integration/test_index_enforcer_durability.py
 
 Only a gap whose file states a served level on disk now is sent to the model; the
 others are reported for their owner to write. Model calls are counted against the

@@ -1392,6 +1392,7 @@ _SHOWCASE_PATHS = (
     "tests/integration/test_showcase_api.py",
     "tests/integration/test_showcase_live_levels.py",
     "tests/e2e/test_showcase_journey.py",
+    "tests/reclassify.py",
     "docs/guides/showcase-site.md",
     "src/frontend/astro",
 )

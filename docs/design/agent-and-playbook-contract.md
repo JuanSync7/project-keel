@@ -9,7 +9,7 @@ tags: [agents, tools, runtimes, models, playbooks]
 summary: The implementation boundaries and enforced guarantees for agents, tool cards, runtime adapters and playbooks.
 id: docs-design-agent-and-playbook-contract
 created: 2026-12-23
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -199,8 +199,9 @@ The runtime itself promises no token or monetary budget.
 
 Tool children use `scripts/resource_limits.py` `run_tool` for configured time
 and output limits.
-`tests/integration/test_agent_tool_limits.py` checks the agent wiring and bans
-`subprocess` imports under `agents/` and `mcp/`, excluding configured left-out trees.
+`tests/integration/test_agent_tool_limits.py` bans `subprocess` imports under
+`agents/` and `mcp/`, excluding configured left-out trees, and
+`tests/integration/test_agent_tool_limits_proof.py` checks the agent wiring.
 `scripts/tool_reports.py` raises `ToolReportUnreadable` for malformed report
 containers; `require_field` validates consumed field types.
 Its reader leaves a nonzero return code for the caller to interpret.

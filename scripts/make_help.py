@@ -6,8 +6,10 @@ layer: n/a
 summary: Prints `make help`: the everyday targets first, then the rest by area, each with a label that says what it touches. `--effect` and `--area` filter the list; an unknown value exits 2 and names the valid ones.
 
 It reads the recipe's `grep -H` lines on stdin and the makefiles named on the
-command line. A target with no label shows `[?]` and never vanishes. The label words
-and their meanings are check_structure's. 3.6-safe.
+command line. A target with no label shows `[?]` and never vanishes. In a tree with no
+copier.yml, a generated project, the targets whose text ends in `(template checkout
+only)` are named in one closing line. The label words and their meanings are
+check_structure's. 3.6-safe.
 """
 
 import argparse
@@ -26,6 +28,8 @@ _UNLABELLED = "?"
 # The targets a newcomer needs, in the order they are run, listed first under
 # every filter that keeps them. A name the project has no target for is left out.
 STANDARD = ("setup", "doctor", "check", "test", "verify", "run")
+# How the help text of a target ends when only the template checkout can run it.
+TEMPLATE_ONLY = " (template checkout only)"
 _STANDARD_GROUP = {"area": "standard targets", "about": "start here"}
 
 
@@ -102,9 +106,25 @@ def lead(groups):
     return out
 
 
-def render(groups):
+def for_project(groups):
+    """(*groups* without the labelled targets whose text ends in TEMPLATE_ONLY,
+    the names of those), for a tree that has no template to run them on."""
+    kept, left = [], []
+    for g in groups:
+        rows = []
+        for row in g["targets"]:
+            if row["effect"] != _UNLABELLED and row["text"].endswith(TEMPLATE_ONLY):
+                left.append(row["target"])
+            else:
+                rows.append(row)
+        if rows:
+            kept.append(dict(g, targets=rows))
+    return kept, left
+
+
+def render(groups, left=()):
     """The help text: one block per group, each row `target [label] text`,
-    then the legend."""
+    then the legend, then the names in *left*, which the groups leave out."""
     out = ["Usage: make <target>   (EFFECT=<word> or AREA=<area> filters the list)"]
     for g in groups:
         out.append("")
@@ -119,6 +139,8 @@ def render(groups):
         "  [%s] %s" % (word, meaning)
         for word, meaning in check_structure.EFFECT_MEANINGS
     )
+    if left:
+        out += ["", "Not listed, template checkout only: " + ", ".join(left)]
     return "\n".join(out) + "\n"
 
 
@@ -155,7 +177,10 @@ def main(argv=None):
             str(exc),
             "name an area or an effect `make help` lists, or restore the makefile",
         )
-    sys.stdout.write(render(lead(groups)))
+    left = []
+    if not os.path.isfile("copier.yml"):
+        groups, left = for_project(groups)
+    sys.stdout.write(render(lead(groups), left))
     return ExitCode.OK
 
 
