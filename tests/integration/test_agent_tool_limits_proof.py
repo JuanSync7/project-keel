@@ -16,7 +16,6 @@ result, because it waits its grace period twice.
 import contextlib
 import importlib
 import json
-import json
 import os
 import shlex
 import signal
