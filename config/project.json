@@ -298,6 +298,9 @@
       "/reference_fragments/sets": {
         "reason": "Keel assembles its two references from template-only fragments; generated projects edit the assembled Markdown by hand and list no fragment sets."
       },
+      "/toolchain/python_next": {
+        "reason": "Keel tests its suite on a second Python release in its own workflow; generated projects ship no such workflow and name no second release."
+      },
       "/shell/no_scripts": {
         "reason": "Keel's reason names its Python gates; a generated project's reason names its slug and has no project-specific implementation claim (e80f291f)."
       },
@@ -782,6 +785,7 @@
 
     "node_major": 24,
     "python": "3.11",
+    "python_next": "3.14",
     "runner_images": ["ubuntu-24.04"]
   },
   "venv": {

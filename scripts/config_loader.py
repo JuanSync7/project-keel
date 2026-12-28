@@ -2715,6 +2715,16 @@ KEYS = tuple(
                 accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
             ),
             _row(
+                ("toolchain", "python_next"),
+                "nonempty_str_or_null",
+                None,
+                "the optional newer Python release tested in CI; null tests no second release",
+                accepts=(
+                    _or_null(_dotted_release),
+                    "a version written MAJOR.MINOR[.PATCH]",
+                ),
+            ),
+            _row(
                 ("toolchain", "runner_images"),
                 "list_of_str",
                 ["ubuntu-24.04"],

@@ -1,0 +1,83 @@
+name: python-next
+# Keel's suite on a second Python release, config/project.json
+# `toolchain.python_next`, to expose interpreter differences. Dealt over several
+# jobs as suite-shards.yml deals it, because one job ran into GitHub's six-hour
+# limit. Keel-only (copier.yml `_exclude`).
+# tests/integration/test_python_next_wiring.py holds this file to suite-shards.yml.
+# Pushes are limited to main, so a pull request branch does not run it twice.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shard:
+    strategy:
+      # A failure in one shard must not hide the failures of the others.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours.
+    timeout-minutes: 120
+    steps:
+      # Everything up to the run is suite-shards.yml's own setup, on the newer release.
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python_next }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v6
+        with: { node-version: "${{ steps.toolchain.outputs.node }}" }
+      - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
+      - run: make secrets-install
+      - run: make fe-install
+      - run: make site-data
+      - run: python tests/suite_shards.py run ${{ matrix.shard }}/${{ strategy.job-total }} shard-${{ matrix.shard }}.json
+        env:
+          KEEL_REQUIRED_EXTRAS: "template,dev,transport,secrets"
+          # pytest names failures only at the end, which a job stopped at its
+          # time limit never reaches; -v names each case as it happens.
+          PYTEST_ADDOPTS: "-v"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-next-shard-${{ matrix.shard }}
+          path: shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          # A re-run of one failed shard replaces its own record.
+          overwrite: true
+
+  # `always()`, because GitHub counts a skipped check as passed: it runs and
+  # fails when a shard failed, was cancelled or never ran. Its name is not
+  # `suite`, so a required check of that name is never met by this release.
+  suite-next:
+    needs: [shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: every shard did its part
+        run: |
+          echo "shard: ${{ needs.shard.result }}"
+          [ "${{ needs.shard.result }}" = success ]
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: python-next-shard-*
+          path: shards
+          merge-multiple: true
+      - run: python3 tests/suite_shards.py judge shards

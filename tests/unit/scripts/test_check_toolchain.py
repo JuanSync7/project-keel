@@ -134,3 +134,20 @@ def test_child_environment_refusal_is_config(refusal, monkeypatch, capsys):
     assert "row174-secret" not in err
     assert "Traceback" not in err
     assert ";" in err
+
+
+@pytest.mark.parametrize("value", [None, "3.14", "3.15.1"])
+def test_versions_mode_prints_python_next_only_when_set(value, capsys):
+    loaded = _config(20, "3.12")
+    loaded["toolchain"]["python_next"] = value
+    assert check_toolchain.main(["versions"], loaded=loaded) is ExitCode.OK
+    extra = "" if value is None else "python_next=%s\n" % value
+    assert capsys.readouterr().out == "node=20\npython=3.12\n" + extra
+
+
+@pytest.mark.parametrize("value", ["", "3.x", 314])
+def test_versions_mode_refuses_invalid_python_next(value, capsys):
+    loaded = _config()
+    loaded["toolchain"]["python_next"] = value
+    assert check_toolchain.main(["versions"], loaded=loaded) is ExitCode.CONFIG
+    assert "toolchain.python_next" in capsys.readouterr().err
