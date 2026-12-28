@@ -1291,6 +1291,12 @@ version rather than a bare commit:
   same goals run in turn. `make verify GATE_ALONGSIDE=` runs them that way.
   Ctrl-C, SIGTERM and SIGHUP now end every process of a running goal, and a goal
   of `make verify` no longer reads the terminal. (issue #74)
+- **Two more gates arrive without the cases that prove them.**
+  `test_config_reads_gate.py` and `test_test_package_imports.py` still judge a
+  project's files. Their planted faults moved to `test_<name>_proof.py`, which stays
+  in the template, so a minimal project loses about 1,020 lines and no gate.
+  **On update**, a project that changed none of the moved cases merges cleanly; the
+  upgrade guide says what an edited one does (issue #74, ADR-K-0033).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
