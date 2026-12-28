@@ -22,8 +22,8 @@ The cap is three passes, one per slice, with three review fix rounds each. Stop 
 
 | Slice | Gap | Status |
 |-------|-----|--------|
-| CMP-16.S1 | `check_S` and `check_R` read tables through the GFM table reader in `scripts/markdown_reader.py`, so a borderless, indented or continuation row is judged and a table with a mismatched delimiter row is not read. No new module, no change to `_anchors` and no empty-column rule: each was measured on c497eea1 and dropped. | planned |
-| CMP-16.S2 | `thought_openers`, `roster_rows` and `parse_plan` use shared table rows and cell spans. | planned |
+| CMP-16.S1 | `check_S` and `check_R` read tables through the GFM table reader in `scripts/markdown_reader.py`, so a borderless, indented or continuation row is judged and a table with a mismatched delimiter row is not read. No new module, no change to `_anchors` and no empty-column rule: each was measured on c497eea1 and dropped. | done |
+| CMP-16.S2 | `thought_openers`, `roster_rows` and `parse_plan` use shared table rows and cell spans. | done |
 | CMP-16.S3 | Document gates and their mutation selectors use the shared grammar. Name comparisons decode escaped pipes in cell source. | planned |
 
 CMP-16.S1 owns the table reader in `scripts/markdown_reader.py`: `_tables` finds each table's lines and `_text_tables` returns them with their line numbers, outside fences and without quote or list markers. `_row_cells` is the one rule that splits a row, for finding a table and for reading its cells: a pipe splits after an even run of backslashes. `_pipe_table` in `scripts/check_structure.py` gives every row the header's width, and its `widths` argument keeps the written cell count for a caller that reports a short or long row.
@@ -35,6 +35,7 @@ CMP-16.S2 starts from S1's commit. It owns the table readers in `scripts/jobs/re
 `_line_scan_slices` in `test_check_z.py` stays a second reader that takes the first field of every line, after blanks, quote marks and one leading pipe, so a plan doc line that opens with a slice id and that `parse_plan` does not declare fails `test_this_tree_is_z_clean_and_declares_what_a_line_scan_finds`.
 Not covered: backticks that pair across two cells of a plan row still hide a slice reference.
 Not covered: an HTML comment that holds a pipe inside a roster row shifts the later cells.
+Not covered: in a quoted plan, a paragraph line without its quote mark between the campaign heading and the table is read as the end of the quote, so check_Z reports the table as under no campaign. A tab after the quote mark does the same.
 On the tree S2 starts from, the `check_structure.py` output, the `roster_rows` rows, the change openers and each document's `parse_plan` result are the same before and after. `thought_openers` differs in three `.md.jinja` files only: rows that open with a template tag split into cells, and tag lines and the prose under one table are read as rows.
 
 CMP-16.S3 starts from S2's commit and rebases on landed CMP-11.S1.
