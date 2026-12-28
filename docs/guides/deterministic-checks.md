@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-26
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -276,6 +276,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `module`, the dotted form of that path's trailing components; each problem is
   one error naming `layers.app.path` or `layers.app.module`. `null` declares no
   composition root, and an absent key is silent until `copier update` brings it.
+  A `_comment` over 160 characters in a JSON file under `config/`, at any depth,
+  or in its `.json.jinja` twin is an error in the template and a warning in a
+  generated project. A git-ignored `.local.` file is not judged.
 - **I. Agent-rules import** — every `CLAUDE.md` is a regular file holding
   exactly `@AGENTS.md` and a newline, never a symlink, and has a sibling
   `AGENTS.md`; every `AGENTS.md` has that sibling `CLAUDE.md` (§5). The error

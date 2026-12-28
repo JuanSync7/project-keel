@@ -29,6 +29,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import check_structure as cs  # noqa: E402
 import expiring_tier  # noqa: E402
 
 import source_tree as st  # noqa: E402
@@ -195,15 +196,17 @@ def _suppress_binding(node, bindings):
     return None
 
 
+_OWN_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
 def _scope_nodes(node):
     """Nodes in one lexical scope, excluding the bodies of nested scopes."""
-    yield node
-    if isinstance(
-        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-    ):
-        return
-    for child in ast.iter_child_nodes(node):
-        yield from _scope_nodes(child)
+    pending = [node]
+    while pending:
+        item = pending.pop()
+        yield item
+        if not isinstance(item, _OWN_SCOPE):
+            pending.extend(reversed(list(ast.iter_child_nodes(item))))
 
 
 def _binding_names(node):
@@ -273,10 +276,20 @@ def _fixed_contexts(tree):
     return contexts
 
 
+def _imports_contextlib(node):
+    """True for the two import statements `_suppress_calls` binds a name from."""
+    if isinstance(node, ast.Import):
+        return any(alias.name == "contextlib" for alias in node.names)
+    return isinstance(node, ast.ImportFrom) and node.module == "contextlib"
+
+
 def _suppress_calls(tree):
     """Calls of contextlib.suppress through imports, star imports or local
     assignment aliases, with bindings kept within their lexical scope."""
     calls = set()
+    # Only an import of contextlib starts a chain of bindings that ends in one.
+    if not any(_imports_contextlib(node) for node in cs.nodes(tree)):
+        return calls
 
     def visit(node, bindings):
         if isinstance(
@@ -414,7 +427,7 @@ def swallow_findings(root):
                 )
         suppress_calls = _suppress_calls(tree)
         contexts = _fixed_contexts(tree)
-        for node in ast.walk(tree):
+        for node in cs.nodes(tree):
             if isinstance(node, ast.ExceptHandler):
                 handlers += 1
                 lines = _clause_lines(node)

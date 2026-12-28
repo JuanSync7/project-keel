@@ -244,6 +244,7 @@ class _Module:
         self._symbols: Dict[
             Optional[_Function], Dict[str, Tuple[str, Optional[str]]]
         ] = {}
+        self._bodies: Dict[Tuple[_Function, FrozenSet[str]], "_Body"] = {}
 
     def _index(
         self,
@@ -280,61 +281,70 @@ class _Module:
         then the module. Unknown local values shadow imported names too."""
         if func in self._symbols:
             return self._symbols[func]
-        scopes: List[ast.Module | _Function] = [self.tree]
-        if func is not None:
-            scopes += list(reversed(self.parents[func])) + [func]
+        # What the enclosing scope sees is read once, then narrowed by this one's own.
+        scope: ast.Module | _Function = self.tree
         out: Dict[str, Tuple[str, Optional[str]]] = {}
-        for scope in scopes:
-            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for arg in (
-                    scope.args.posonlyargs
-                    + scope.args.args
-                    + scope.args.kwonlyargs
-                    + [a for a in (scope.args.vararg, scope.args.kwarg) if a]
-                ):
-                    _shadow(out, arg.arg)
-            for node in source_tree.scope_nodes(scope):
-                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                    _shadow(out, node.id)
-                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    qual = (
-                        self.local_functions.get(scope, {}).get(node.name, node.name)
-                        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
-                        else node.name
-                    )
-                    out[node.name] = (self.path, qual)
-                elif isinstance(node, ast.ClassDef):
-                    _shadow(out, node.name)
-                    out[node.name] = (self.path, "@class:" + self.class_names[node])
-                elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                    imports = source_tree.bindings(
-                        self.root,
-                        self.path,
-                        ast.Module(body=[node], type_ignores=[]),
-                        self.search_roots,
-                    )
-                    for alias in node.names:
-                        local = alias.asname or alias.name.split(".")[0]
-                        out[local] = ("", None)
-                        if isinstance(node, ast.Import) and alias.name == "pytest":
-                            out[local] = ("@pytest", None)
-                        elif (
-                            isinstance(node, ast.ImportFrom)
-                            and node.module == "pytest"
-                            and not node.level
-                        ):
-                            out[local] = ("@pytest", alias.name)
-                        elif local in imports:
-                            out[local] = imports[local]
-                    out.update(
-                        {
-                            name: binding
-                            for name, binding in imports.items()
-                            if "." in name
-                        }
-                    )
+        if func is not None:
+            scope = func
+            out = dict(self.symbols(next(iter(self.parents[func]), None)))
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for arg in (
+                scope.args.posonlyargs
+                + scope.args.args
+                + scope.args.kwonlyargs
+                + [a for a in (scope.args.vararg, scope.args.kwarg) if a]
+            ):
+                _shadow(out, arg.arg)
+        for node in source_tree.scope_nodes(scope):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                _shadow(out, node.id)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                qual = (
+                    self.local_functions.get(scope, {}).get(node.name, node.name)
+                    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    else node.name
+                )
+                out[node.name] = (self.path, qual)
+            elif isinstance(node, ast.ClassDef):
+                _shadow(out, node.name)
+                out[node.name] = (self.path, "@class:" + self.class_names[node])
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                imports = source_tree.bindings(
+                    self.root,
+                    self.path,
+                    ast.Module(body=[node], type_ignores=[]),
+                    self.search_roots,
+                )
+                for alias in node.names:
+                    local = alias.asname or alias.name.split(".")[0]
+                    out[local] = ("", None)
+                    if isinstance(node, ast.Import) and alias.name == "pytest":
+                        out[local] = ("@pytest", None)
+                    elif (
+                        isinstance(node, ast.ImportFrom)
+                        and node.module == "pytest"
+                        and not node.level
+                    ):
+                        out[local] = ("@pytest", alias.name)
+                    elif local in imports:
+                        out[local] = imports[local]
+                out.update(
+                    {name: binding for name, binding in imports.items() if "." in name}
+                )
         self._symbols[func] = out
         return out
+
+    def body(
+        self, func: _Function, consumers: Dict[str, str], handed: FrozenSet[str]
+    ) -> "_Body":
+        """What the helper *func* asserts, read once per way its caller goes on to
+        iterate what it returns; one scan gives every read the same *consumers*."""
+        key = (func, handed)
+        if key not in self._bodies:
+            self._bodies[key] = _read(
+                func, self.symbols(func), consumers, self.binding_index, handed
+            )
+        return self._bodies[key]
 
     def bases(self, cls: str) -> List[str]:
         """Local base classes, resolving nested siblings in their parent."""
@@ -1495,13 +1505,7 @@ class _Judge:
                     for given in resumed
                     if given.startswith(_AWAITED)
                 }
-            body = _read(
-                found[0],
-                helper_module.symbols(found[0]),
-                self.consumers,
-                helper_module.binding_index,
-                frozenset(handed),
-            )
+            body = helper_module.body(found[0], self.consumers, frozenset(handed))
             tautologies.update((target[0], line) for line in body.tautology)
             deeper_real, deeper = self.helpers_assert(
                 body.calls,
@@ -1590,7 +1594,12 @@ def scan(
     judge = _Judge(root, roots, depth, search_roots, consumers)
     count, findings = 0, []
     for path in files:
-        read, found = judge.judge(path)
+        try:
+            read, found = judge.judge(path)
+        except RecursionError as exc:
+            raise source_tree.SourceTreeError(
+                "%s: syntax tree traversal exceeds recursion depth" % path
+            ) from exc
         count += read
         findings.extend(found)
     return count, sorted(findings)

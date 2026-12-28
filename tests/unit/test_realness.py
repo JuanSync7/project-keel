@@ -880,7 +880,8 @@ def test_policy_reads_both_keys(tmp_path):
     )
 
 
-def test_policy_takes_the_defaults_and_says_so(tmp_path, capsys):
+def test_policy_takes_the_defaults_and_says_so(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(config_loader, "_ANNOUNCED", set())
     assert realness.policy(_config(tmp_path, {})) == realness.Policy(("tests/e2e",), {})
     assert "[using default] test_quality.realness.roots" in capsys.readouterr().err
 

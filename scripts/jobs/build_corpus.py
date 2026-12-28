@@ -313,8 +313,11 @@ def _raw_references(text: str, rel: str) -> list:
     refs = []
     base = os.path.dirname(rel).replace(os.sep, "/")
     # A link may wrap onto the next line, so links are read on the paragraph,
-    # as check_Q reads them.
-    prose = [(rel, i, line) for i, line in enumerate(_prose_lines(text), 1)]
+    # as check_Q reads them. Blanking adds no character, so a text without a
+    # bracket holds no link and one without a backtick no span. Neither is
+    # scanned: 83% and 53% of the texts of a minimal project.
+    lines = _prose_lines(text) if "[" in text else []
+    prose = [(rel, i, line) for i, line in enumerate(lines, 1)]
     for _rel, _first, paragraph, _starts in markdown_paragraphs(prose):
         for m in _MD_LINK.finditer(paragraph):
             target = m.group(1) if m.group(1) is not None else m.group(2)
@@ -331,12 +334,13 @@ def _raw_references(text: str, rel: str) -> list:
             " ".join(m.group(0).split()),
             (m.group(1) or "CONVENTIONS.md", base, int(m.group(2))),
         )
-        for m in _SECTION_CITE.finditer(text)
+        for m in _SECTION_CITE.finditer(text if "§" in text else "")
     )
     # A span may wrap onto the next line, so spans are read on the joined
     # paragraph by the rule the drift scans use (check_structure.code_spans);
     # a line break inside a span is not a path character.
-    numbered = [(rel, i, line) for i, line in enumerate(_unfenced_lines(text), 1)]
+    lines = _unfenced_lines(text) if "`" in text else []
+    numbered = [(rel, i, line) for i, line in enumerate(lines, 1)]
     for _rel, _first, paragraph, _starts in markdown_paragraphs(numbered):
         for start, end, width in code_spans(paragraph):
             span = paragraph[start + width : end - width].strip(" ")
@@ -458,13 +462,12 @@ def _doc_and_sections(
         }
     )
     first_section = len(nodes)
-    _sections(body, doc_id, rel, doc_res, visibility, nodes, refs, default)
+    headings = list(_markdown_headings(_unfenced_lines(body), skip_frontmatter=False))
+    _sections(body, headings, doc_id, rel, doc_res, visibility, nodes, refs, default)
     by_line = {n["lineno"]: n["node_id"] for n in nodes[first_section:]}
     counts = {}
     # Every rendered heading consumes a suffix, even one without a section node.
-    for line, _depth, heading in _markdown_headings(
-        _unfenced_lines(body), skip_frontmatter=False
-    ):
+    for line, _depth, heading in headings:
         slug = _heading_slug(heading)
         count = counts.get(slug, 0)
         counts[slug] = count + 1
@@ -489,14 +492,16 @@ def _mask_owner_markers(body: str) -> str:
     return masked
 
 
-def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
+def _sections(
+    body, headings, doc_id, rel, doc_res, doc_visibility, nodes, refs, default
+):
+    """Append the sections of *body*, whose rendered headings are *headings*."""
     lines = body.splitlines()
-    visible = _unfenced_lines(_mask_owner_markers(body))
-    h1_lines = {
-        line
-        for line, depth, _title in _markdown_headings(visible, skip_frontmatter=False)
-        if depth == 1
-    }
+    masked = _mask_owner_markers(body)
+    visible = _unfenced_lines(masked)
+    if masked != body:
+        headings = _markdown_headings(visible, skip_frontmatter=False)
+    h1_lines = {line for line, depth, _title in headings if depth == 1}
     blocks = []
     cur = None
     preamble = []  # the doc's own prose before its first section

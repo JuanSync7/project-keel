@@ -62,6 +62,8 @@ Checks:
      trees visible and still reporting shape errors;
      an undeclared leftover stack/transport dir
      WARNs (CONVENTIONS section 15).
+     A `_comment` over COMMENT_MAX characters in a config/ JSON file or its
+     jinja twin is an error in the template and a WARN in a generated project.
      An optional 'runtimes' block is validated the same way (section 16)
   I. Agent-rules import (ERR): every CLAUDE.md is a regular file holding exactly
      @AGENTS.md and a newline, beside an AGENTS.md, and every AGENTS.md has that
@@ -230,6 +232,7 @@ import shlex
 import sys
 import tokenize
 import unicodedata
+import weakref
 from typing import Any, Dict, List, Optional, Pattern, Set, Tuple, cast
 from urllib.parse import unquote
 
@@ -520,19 +523,24 @@ def _tree_of(text, filename="<unknown>"):
     return _RUN_MEMO[slot]
 
 
-def _nodes(tree):
-    """The nodes of a whole module *tree*, in ast.walk's order, listed once per
-    run: every check that reads Python walks all of them."""
-    if _RUN_MEMO is None:
-        return ast.walk(tree)
-    # The list opens with *tree*, which keeps its id from being reused.
-    slot = (_nodes, id(tree))
-    if slot not in _RUN_MEMO:
-        found = [tree]
-        for node in found:  # grows as it is read, which is ast.walk's queue
-            found.extend(ast.iter_child_nodes(node))
-        _RUN_MEMO[slot] = found
-    return _RUN_MEMO[slot]
+# {tree: every node under it}. A tree that nothing else holds takes its list along.
+_NODES: "weakref.WeakKeyDictionary[ast.AST, List[ast.AST]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def nodes(tree):
+    """ast.walk(*tree*), listed once for as long as *tree* lives: every reader of
+    Python here asks for all the nodes of a module many times. The caller changes
+    neither *tree* nor its nodes afterwards."""
+    below = _NODES.get(tree)
+    if below is None:
+        below = list(ast.iter_child_nodes(tree))
+        for node in below:  # grows as it is read, which is ast.walk's queue
+            below.extend(ast.iter_child_nodes(node))
+        # Without *tree* itself, or the entry would keep its own key alive.
+        _NODES[tree] = below
+    return [tree] + below
 
 
 def walk(root):
@@ -1386,7 +1394,7 @@ def _all_assignment(tree):
     Any other occurrence at any depth refuses the module's export declaration.
     Comments, string contents and attributes on other objects are not names."""
     occurrences = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
         occurrences.extend(node for name in names if name == "__all__")
     occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
@@ -1553,7 +1561,7 @@ def _absolute_import_origins(tree):
     """{name: every dotted origin an absolute import gives it} over the whole
     file, whatever the scope: a superset of what _Module resolves a name to."""
     out: Dict[str, Set[str]] = {}
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
                 head = a.name.split(".")[0]
@@ -1635,7 +1643,7 @@ def check_D():
                 tree = parsed[1]
                 module = None
                 origins = _absolute_import_origins(tree)
-                for node in _nodes(tree):
+                for node in nodes(tree):
                     if isinstance(node, ast.ImportFrom):
                         for finding in _private_submodule_findings(full, node):
                             err(finding)
@@ -1658,7 +1666,7 @@ def check_D():
                         if not _may_reach_a_package(node, origins):
                             continue
                         if module is None:
-                            module = _Module(tree)
+                            module = _once(_Module, tree, ())
                         finding = _private_attribute_finding(full, node, module)
                         if finding:
                             err(finding)
@@ -2319,6 +2327,11 @@ def _subdirs(relpath):
     ]
 
 
+def _in_template():
+    """Whether ROOT is the template: only it holds copier.yml."""
+    return os.path.exists(os.path.join(ROOT, "copier.yml"))
+
+
 def _expect(val, typ, label, default):
     """Return val if it is `typ` (None becomes default); else record an error.
 
@@ -2394,6 +2407,116 @@ def composition_root(app, root):
     return [], os.path.join(root, *parts[: len(parts) - len(dotted)])
 
 
+# The longest comment in keel's config is 143 characters: one sentence and the
+# pointer to its settings reference. The rest is room to reword that sentence, not
+# to add a second one.
+COMMENT_MAX = 160
+_COMMENT_KEY = '"_comment"'
+
+
+def _config_comments(text):
+    """[(where, value)] for each `_comment` key of a config file, in file order:
+    its key path, or `line N _comment` when the text is not JSON, as a jinja twin
+    is not until it is rendered. Pure."""
+    try:
+        todo = [("", json.loads(text))]
+    except (ValueError, RecursionError):
+        return _unparsed_comments(text)
+    found = []
+    while todo:
+        path, node = todo.pop()
+        if isinstance(node, dict):
+            here = [(path + "." + _shown(k) if path else _shown(k), k) for k in node]
+            found.extend((name, node[k]) for name, k in here if k == "_comment")
+            todo.extend((name, node[k]) for name, k in reversed(here))
+        elif isinstance(node, list):
+            items = [("%s[%d]" % (path, i), item) for i, item in enumerate(node)]
+            todo.extend(reversed(items))
+    return found
+
+
+def _unparsed_value(rest):
+    """The JSON value *rest* opens with, or the rest of its line when jinja breaks
+    the value. Pure."""
+    line = rest.split("\n", 1)[0]
+    try:
+        value, end = json.JSONDecoder().raw_decode(rest)
+    except (ValueError, RecursionError):
+        return line
+    # A quote inside `{{ ... }}` ends the string early, and what follows is then
+    # no JSON punctuation and no jinja tag.
+    return value if rest[end:].lstrip()[:1] in ("", ",", "}", "{") else line
+
+
+def _unparsed_comments(text):
+    """_config_comments for text json cannot read: the value after each
+    `"_comment":`. Pure."""
+    found = []
+    at = text.find(_COMMENT_KEY)
+    while at != -1:
+        rest = text[at + len(_COMMENT_KEY) :].lstrip()
+        if rest.startswith(":"):
+            rest = rest[1:].lstrip()
+            value = _unparsed_value(rest)
+            line = text.count("\n", 0, at) + 1
+            found.append(("line %d _comment" % line, value))
+        at = text.find(_COMMENT_KEY, at + 1)
+    return found
+
+
+def _long_comment_findings(files, home):
+    """files: {relpath: text} -> one string per `_comment` over COMMENT_MAX
+    characters, sending its detail to *home*. A comment that is not a string is
+    measured as the JSON it is, so a list of lines is no way round. Pure; the walk
+    and the tier are check_H's."""
+    found = []
+    for relpath in sorted(files):
+        for where, value in _config_comments(files[relpath]):
+            length = len(value if isinstance(value, str) else json.dumps(value))
+            if length > COMMENT_MAX:
+                found.append(
+                    "%s: %s is %d characters, over the limit of %d -- say in one "
+                    "sentence what the block is for, and move the detail to %s"
+                    % (relpath, where, length, COMMENT_MAX, home)
+                )
+    return found
+
+
+def _comment_detail_home():
+    """Where a long comment's detail belongs: the fragment folder that config/project.json
+    `reference_fragments.sets` names for the settings reference, or the reference
+    itself where no set does, as in a generated project."""
+    page = "docs/reference/settings.md"
+    manifest = _read_json_config(os.path.join("config", "project.json"))
+    block = manifest.get("reference_fragments") if isinstance(manifest, dict) else None
+    sets = block.get("sets") if isinstance(block, dict) else None
+    for entry in sets if isinstance(sets, list) else []:
+        if isinstance(entry, dict) and entry.get("output") == page:
+            return "%s/, then run `make assemble-fragments`" % _shown(
+                str(entry.get("folder"))
+            )
+    return page
+
+
+def _judge_config_comments():
+    """check_H's comment rule over every `.json` file and `.json.jinja` twin under
+    config/. A `.local.` file is git-ignored (.gitignore `config/*.local.*`): one
+    person's own, so no gate judges it."""
+    files = {}
+    for dirpath, _, filenames in walk(os.path.join(ROOT, "config")):
+        for name in filenames:
+            if ".local." in name or not name.endswith((".json", ".json.jinja")):
+                continue
+            full = os.path.join(dirpath, name)
+            text = _read_text(full, err)
+            if text is not None:
+                files[rel(full).replace(os.sep, "/")] = text
+    # A project's config is its own, so an update must not fail it for a long
+    # comment.
+    for text in _long_comment_findings(files, _comment_detail_home()):
+        (err if _in_template() else warn)(text)
+
+
 def check_H():
     """Project facts in config/project.json agree with the tree.
 
@@ -2403,6 +2526,9 @@ def check_H():
     it is one whose every declared fact goes unjudged.
     Frontend confinement judges the path when this check runs; a link swapped
     later is not caught.
+    A `_comment` over COMMENT_MAX characters in a config JSON file is an error in
+    the template and a WARN in a project; it is judged even when the manifest is
+    refused or absent.
     A declared tests.cache_dir must be checkout-relative and confined, with no
     empty, . or .. parts. Through left_out_trees, the cache and declared
     structure.excluded_trees entries are excluded only when git tracks nothing
@@ -2414,6 +2540,7 @@ def check_H():
     Stdlib JSON, so it runs under the old pre-commit interpreter (no tomllib).
     See CONVENTIONS section 15.
     """
+    _judge_config_comments()
     manifest = _read_json_config(os.path.join("config", "project.json"))
     if manifest is _REFUSED:
         return  # _read_json_config already reported it
@@ -2837,9 +2964,9 @@ def _foreign_exception_raises(tree, local_tops, stdlib_mods, pragma):
     stdlib module). Builtins (never imported), bare re-raises, raised local
     variables, and pragma-suppressed lines are all excluded — so the rule keys
     on 'foreign import', not on a name suffix (CONVENTIONS §18)."""
-    module = _Module(tree)
+    module = _once(_Module, tree, ())
     out = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if not isinstance(node, ast.Raise):
             continue
         name = _raised_root_name(node.exc)
@@ -3055,7 +3182,7 @@ def _bound_names(node):
 def _binding_lines(tree):
     """Every binding's line, by name, in source order across all scopes."""
     out = {}
-    for node in _nodes(tree):
+    for node in nodes(tree):
         for name in _bound_names(node):
             out.setdefault(name, []).append(node.lineno)
     return {name: sorted(lines) for name, lines in out.items()}
@@ -3069,7 +3196,7 @@ def _binding_map(tree, binding_lines=None):
     if binding_lines is None:
         binding_lines = _binding_lines(tree)
     out = {}
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top = node.module.split(".")[0]
             for a in node.names:
@@ -3185,7 +3312,7 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     binding_lines = _binding_lines(tree)
     binding = _binding_map(tree, binding_lines)
     out = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if not isinstance(node, ast.ClassDef):
             continue
         if not _class_marker_lines(node, marker_cols, lines):
@@ -3219,7 +3346,7 @@ def _orphan_marker_lines(tree, text, marker):
         return []
     lines = text.split("\n")
     attached = set()
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if isinstance(node, ast.ClassDef):
             attached.update(_class_marker_lines(node, marker_cols, lines))
     return sorted(set(marker_cols) - attached)
@@ -3333,7 +3460,7 @@ def _naked_tensor_params(tree, text, base_types):
     shape_lines = _shape_comment_lines(text)
     pragma = _practice_ok_lines(text)
     out = []
-    for fn in ast.walk(tree):
+    for fn in nodes(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         lo, hi = _func_header_span(fn)
@@ -5015,10 +5142,9 @@ def check_O():
     for e_ in _module_header_findings(files, policy):
         err(e_)
     # A project's code is its own, so an update must not fail it for a long
-    # summary; copier.yml marks the template, whose modules are ours.
-    in_template = os.path.exists(os.path.join(ROOT, "copier.yml"))
+    # summary.
     for text in _long_summary_findings(files, policy):
-        (err if in_template else warn)(text)
+        (err if _in_template() else warn)(text)
     texts = {}
     for relpath in sorted(shell):
         text = _read_text(os.path.join(ROOT, relpath), err)
@@ -5487,7 +5613,8 @@ def _link_findings(relpath, text, files, tree, anchors_of=None):
 def _citation_findings(relpath, text, files, tree, sections_of):
     errs = []
     base = posixpath.dirname(relpath)
-    for m in _SECTION_CITE.finditer(text):
+    # A citation holds a section sign; without one the pattern still tries every path.
+    for m in _SECTION_CITE.finditer(text if "§" in text else ""):
         lineno = text.count("\n", 0, m.start(2)) + 1
         if not _ASCII_NUMBER.fullmatch(m.group(2)):
             errs.append(
@@ -6893,9 +7020,9 @@ def _write_sites(tree):
     detector's closed grammar and must be reported as cannot-judge.
     """
     atomic_calls = _atomic_writer_calls(tree)
-    module = _Module(tree)
+    module = _once(_Module, tree, ())
     sites = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
@@ -6998,7 +7125,7 @@ def _atomic_writer_calls(tree):
     """
     calls = {}
     writers = atomic_write.__all__
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if isinstance(node, ast.Import):
             imports = [
                 (a, a.name, True)
@@ -10425,7 +10552,7 @@ class _Module(object):
     binding. A name bound by an import AND another way in one scope is
     ambiguous: the check cannot know which a call means."""
 
-    def __init__(self, tree, helper_modules=(), *, unread=False):
+    def __init__(self, tree, helper_modules, *, unread=False):
         self.tree = tree
         # True when config/project.json is refused: the packaged copy it may
         # declare is unknown, so a name it could declare is taken for one here and
@@ -10439,7 +10566,7 @@ class _Module(object):
         self.scopes = []
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
-        for node in _nodes(tree):
+        for node in nodes(tree):
             for child in ast.iter_child_nodes(node):
                 self.parents[id(child)] = node
         self.top = self._visit(tree, None)
@@ -10871,7 +10998,7 @@ class _Module(object):
         where naming subprocess.Popen is a type, not a spawn."""
         out = set()
         roots = []
-        for node in _nodes(self.tree):
+        for node in nodes(self.tree):
             if isinstance(node, ast.arg) and node.annotation is not None:
                 roots.append(node.annotation)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -10893,7 +11020,7 @@ class _Module(object):
         """[(lineno, origin)] for every spawn API named without being called."""
         typed = self._type_positions()
         out = []
-        for node in _nodes(self.tree):
+        for node in nodes(self.tree):
             if not isinstance(node, (ast.Name, ast.Attribute)):
                 continue
             if not isinstance(node.ctx, ast.Load) or id(node) in typed:
@@ -10948,9 +11075,15 @@ def _spawn_kind(origin):
     return None
 
 
+def _unread_module(tree, helper_modules):
+    """The _Module of *tree* when config/project.json is refused."""
+    return _Module(tree, helper_modules, unread=True)
+
+
 def _parse_module(source, helper_modules=(), *, unread=False):
     try:
-        return _Module(_tree_of(source), helper_modules, unread=unread)
+        read = _unread_module if unread else _Module
+        return _once(read, _tree_of(source), tuple(helper_modules))
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
@@ -10958,11 +11091,11 @@ def _parse_module(source, helper_modules=(), *, unread=False):
 def spawn_sites(source, helper_modules=()):
     """Sorted (lineno, origin) for every call in source that starts a process
     through an API check_X resolves. [] when the source does not parse."""
-    mod = _once(_parse_module, source, tuple(helper_modules))
+    mod = _parse_module(source, helper_modules)
     if mod is None:
         return []
     sites = []
-    for node in _nodes(mod.tree):
+    for node in nodes(mod.tree):
         if isinstance(node, ast.Call):
             api = mod.spawn_api(node)
             if api:
@@ -10986,7 +11119,7 @@ def spawn_findings(source, relpath, helper_modules=()):
     *helper_modules* are the extra names the helper may be imported under, those
     of a packaged copy that verified clean. A source that does not parse yields
     [] -- a syntax error is another check's to report."""
-    mod = _once(_parse_module, source, tuple(helper_modules))
+    mod = _parse_module(source, helper_modules)
     if mod is None:
         return []
     return _spawn_module_findings(mod, relpath)
@@ -11010,7 +11143,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                 % (relpath, lineno, origin, _ADR_0012),
             )
         )
-    for node in _nodes(mod.tree) if calls is None else calls:
+    for node in nodes(mod.tree) if calls is None else calls:
         if not isinstance(node, ast.Call):
             continue
         where = "%s:%d: " % (relpath, node.lineno)
@@ -11236,7 +11369,7 @@ class _SpawnAliases(object):
 
 def _spawn_flow_module(mod, relpath):
     """Add receiver findings and parent-to-extra parameter reachability only."""
-    calls = [node for node in ast.walk(mod.tree) if isinstance(node, ast.Call)]
+    calls = [node for node in nodes(mod.tree) if isinstance(node, ast.Call)]
     aliases = _SpawnAliases(mod)
     resolved = [
         c for c in calls if not mod.spawn_api(c) and _spawn_kind(aliases.origin(c.func))
@@ -11244,6 +11377,8 @@ def _spawn_flow_module(mod, relpath):
     proxy = object.__new__(_Module)
     proxy.__dict__ = dict(mod.__dict__)
     proxy.dotted = aliases.origin
+    # The checks share *mod*; what it found under its own names is not the proxy's.
+    proxy._tainted = None
     found = [
         # The path may hold the same characters, so only the text after it changes.
         relpath + m[len(relpath) :].replace(": `", ": X-FLOW — `", 1)
@@ -11460,7 +11595,7 @@ def _helper_import_findings(source, path, manifest, copy_names):
     mod = _parse_module(source, copy_names)
     if mod is None:
         return []
-    calls = [node for node in ast.walk(mod.tree) if mod.is_helper_call(node)]
+    calls = [node for node in nodes(mod.tree) if mod.is_helper_call(node)]
     if not calls:
         return []
     block = manifest.get("import_layers")
@@ -11606,9 +11741,7 @@ def check_X():
                 spawns
                 or bool(extra)
                 or any(
-                    mod.spawn_api(n)
-                    for n in ast.walk(mod.tree)
-                    if isinstance(n, ast.Call)
+                    mod.spawn_api(n) for n in nodes(mod.tree) if isinstance(n, ast.Call)
                 )
             )
             direct = _spawn_module_findings(mod, path)
@@ -13006,8 +13139,8 @@ def run_checks(root, *, project_checks=True):
     Resets the state a run accumulates (errors, warnings, GOVERNED, the config
     memo, the reported-unreadable and reported-unparseable sets, the deferred
     sources and the accepted project-checks directory) and drops what the run
-    derived (_RUN_MEMO), so two runs in one process share nothing. A source an older interpreter deferred is printed
-    once, after every check, as one warning (_parse_python says why). The template's
+    derived (_RUN_MEMO, _NODES), so two runs in one process share nothing. A source
+    an older interpreter deferred is printed once, after every check, as one warning (_parse_python says why). The template's
     findings are complete before the first project module loads, and each
     module runs against fresh `errors`/`warnings` lists, so a project check that
     empties them hides nothing and what it reports through err()/warn() is its
@@ -13020,7 +13153,7 @@ def run_checks(root, *, project_checks=True):
     refusal, and it propagates to main."""
     global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
     global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
-    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS, _RUN_MEMO
+    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS, _RUN_MEMO, _NODES
     ROOT = os.path.abspath(root)
     errors = []
     warnings = []
@@ -13033,6 +13166,7 @@ def run_checks(root, *, project_checks=True):
     _PARSE_DEFERRED = set()
     _PROJECT_CHECKS = None
     _RUN_MEMO = markdown_reader._RUN_MEMO = {}
+    _NODES = weakref.WeakKeyDictionary()
     # The memo holds every syntax tree, about a million objects, and each full
     # collection visits them all: parsing took 5.4 s with the collector on and
     # 1.1 s with it off. The trees hold no cycle, so dropping the memo frees them.

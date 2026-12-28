@@ -145,7 +145,7 @@ _SECOND_NAME = "scripts." + et.HELPER_MODULE
 def _builtins_names(tree):
     """The names under which *tree* can reach the builtins module."""
     names = {_BUILTINS_GLOBAL}
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.Import):
             names.update(
                 alias.asname or alias.name
@@ -174,7 +174,7 @@ def _expecting_call(tree):
     defines under the same name is not."""
     library, function = _EXPECTING_CALL
     modules, names = set(), set()
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.Import):
             modules.update(
                 alias.asname or alias.name
@@ -213,7 +213,7 @@ def _caught_or_expected(tree, builtins_names):
     there, and is not allowed."""
     allowed = set()
     expecting = _expecting_call(tree)
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         holders = []
         if isinstance(node, ast.ExceptHandler) and node.type is not None:
             holders.append(node.type)
@@ -337,12 +337,12 @@ def _module_names(tree, module):
     leaves none."""
     if any(
         isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
-        for n in ast.walk(tree)
+        for n in cs.nodes(tree)
     ):
         return set()
     module_scope = {id(n) for n in _module_scope_statements(tree.body)}
     good, bad = set(), set()
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         for name, bound in _bound_names(node):
             (good if bound == module and id(node) in module_scope else bad).add(name)
     return good - bad
@@ -438,9 +438,15 @@ def _child_exit_calls(tree):
     child branch (_child_branch) of an if that follows, in the same scope, an
     assignment of os.fork, os.forkpty or pty.fork to a pid name; and the scope
     binds that pid name nowhere else."""
+    if not any(
+        isinstance(node, ast.Attribute) and node.attr == attr
+        for node in cs.nodes(tree)
+        for _module, attr in _CHILD_EXIT
+    ):
+        return set()  # the module names no such exit, so there is nothing to accept
     modules = {m: _module_names(tree, m) for m, _ in (*_FORK_CALLS, *_CHILD_EXIT)}
     accepted = set()
-    scopes = [tree, *(n for n in ast.walk(tree) if isinstance(n, _SCOPE_DEFS))]
+    scopes = [tree, *(n for n in cs.nodes(tree) if isinstance(n, _SCOPE_DEFS))]
     for scope in scopes:
         roots = scope.body
         if isinstance(scope, _SCOPE_DEFS):
@@ -477,7 +483,7 @@ def _child_exit_calls(tree):
 def _exit_imports(tree: ast.AST) -> dict[str, str]:
     """The spellings of exit-related modules and their imported symbols."""
     names = {_BUILTINS_GLOBAL: _BUILTINS_MODULE, "getattr": "builtins.getattr"}
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 head = alias.name.split(".")[0]
@@ -506,7 +512,7 @@ def _exit_symbol(node: ast.AST, imports: dict[str, str]) -> str:
 
 def _parser_names(tree: ast.AST, imports: dict[str, str]) -> tuple[set[str], set[str]]:
     """Parser instance and constructor names, following local aliases and bases."""
-    nodes = list(ast.walk(tree))
+    nodes = list(cs.nodes(tree))
     constructors = {
         name for name, symbol in imports.items() if symbol == "argparse.ArgumentParser"
     }
@@ -566,7 +572,7 @@ def _replays_a_signal(
     if isinstance(sent, ast.Name):
         parents = {
             child: parent
-            for parent in ast.walk(tree)
+            for parent in cs.nodes(tree)
             for child in ast.iter_child_nodes(parent)
         }
         node: ast.AST = call
@@ -620,7 +626,7 @@ def exit_form_findings(
             % (relpath, node.lineno, what, et.HELPER)
         )
 
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if id(node) in allowed:
             continue
         if isinstance(node, ast.Call):
@@ -716,7 +722,7 @@ def message_findings(tree, relpath):
     `**` argument is a finding: the parts could not be counted."""
     out = []
     bindings = et.helper_bindings(tree)
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if not isinstance(node, ast.Call):
             continue
         symbol = et.helper_symbol(node.func, bindings)
@@ -833,7 +839,7 @@ def entry_findings(tree, relpath, quiet_names, *, exercises_helper=False):
     handed = et.finish_calls(tree, bindings)
     covered_main_drops = set()
     in_block = {id(call) for call in handed}
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if (
             isinstance(node, ast.Call)
             and et.helper_symbol(node.func, bindings) == _FINISH
@@ -905,7 +911,7 @@ def helper_findings(root):
         findings.extend(
             "%s:%d: names %s.%s, which %s does not define"
             % (relpath, node.lineno, et.ENUM, node.attr, et.HELPER)
-            for node in ast.walk(tree)
+            for node in cs.nodes(tree)
             if isinstance(node, ast.Attribute)
             and et.helper_symbol(node.value, bindings) == et.ENUM
             and node.attr not in known
@@ -945,7 +951,7 @@ def library_findings(root):
         tree = st.parse(root, relpath)
         bindings = et.helper_bindings(tree)
         entry = {id(n) for block in et.entry_blocks(tree) for n in ast.walk(block)}
-        for node in ast.walk(tree):
+        for node in cs.nodes(tree):
             if not isinstance(node, ast.Call) or id(node) in entry:
                 continue
             name = et.helper_symbol(node.func, bindings)

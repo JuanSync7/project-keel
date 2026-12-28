@@ -32,7 +32,9 @@ def test_the_maximum_is_the_configured_value(tmp_path):
     assert bounded_cache.max_entries(_root(tmp_path, {"cache_max_entries": 7})) == 7
 
 
-def test_an_absent_maximum_takes_the_default_and_says_so(tmp_path, capsys):
+def test_an_absent_maximum_takes_the_default_and_says_so(tmp_path, capsys, monkeypatch):
+    # The loader says it once per process, and an earlier test may have had it said.
+    monkeypatch.setattr(config_loader, "_ANNOUNCED", set())
     assert bounded_cache.max_entries(_root(tmp_path, {})) == bounded_cache.DEFAULT
     assert "[using default] %s" % _KEY in capsys.readouterr().err
 

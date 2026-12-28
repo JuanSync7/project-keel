@@ -46,6 +46,7 @@ from pathlib import Path
 import pytest
 from packaging.requirements import Requirement
 
+import bounded_cache
 import ci_adapters
 import makefile_copy
 import source_tree
@@ -974,18 +975,28 @@ def _too_new_syntax(path: Path) -> list[str]:
     EVALUATED at def time — deleting the future import alone leaves
     `list[str] | None` raising TypeError instead of SyntaxError.
     """
-    source = path.read_text()
+    return [
+        "%s:%s" % (path.name, line)
+        for line in _too_new_lines(path.read_text(), str(path))
+    ]
+
+
+# The questions below ask for the same scripts once per recipe that runs them.
+# Each answer is remembered by the text it read, so an edited file is a new question.
+@bounded_cache.bounded(str(_ROOT))
+def _too_new_lines(text: str, filename: str) -> tuple[str, ...]:
+    """_too_new_syntax's findings in *text*, each without its file name."""
     try:
-        tree = ast.parse(source, str(path), feature_version=PRECOMMIT_PYTHON_FLOOR)
+        tree = ast.parse(text, filename, feature_version=PRECOMMIT_PYTHON_FLOOR)
     except SyntaxError as exc:
-        return ["%s:%d: %s" % (path.name, exc.lineno or 1, exc.msg)]
+        return ("%d: %s" % (exc.lineno or 1, exc.msg),)
     bad = []
     # feature_version accepts parenthesized with-items even at the 3.6 floor.
     # Tokens distinguish that grammar from a parenthesized context expression.
     if PRECOMMIT_PYTHON_FLOOR < (3, 9):
         tokens = [
             token
-            for token in tokenize.generate_tokens(io.StringIO(source).readline)
+            for token in tokenize.generate_tokens(io.StringIO(text).readline)
             if token.type not in {tokenize.COMMENT, tokenize.NL}
         ]
         # Python 3.14's versioned parser accepts debug f-strings at older floors.
@@ -1010,34 +1021,30 @@ def _too_new_syntax(path: Path) -> list[str]:
                     and token.string == "="
                     and delimiters[-1:] == ["{"]
                 ):
-                    bad.append(
-                        "%s:%d: debug f-string (3.8+)" % (path.name, token.start[0])
-                    )
+                    bad.append("%d: debug f-string (3.8+)" % token.start[0])
         nesting, header = 0, False
         for index, token in enumerate(tokens):
-            text = token.string
-            if text in {"(", "[", "{"}:
+            word = token.string
+            if word in {"(", "[", "{"}:
                 nesting += 1
-            elif text in {")", "]", "}"}:
+            elif word in {")", "]", "}"}:
                 nesting -= 1
-            elif nesting == 0 and text == "for":
+            elif nesting == 0 and word == "for":
                 header = True
-            elif nesting == 0 and text == "in" and header:
+            elif nesting == 0 and word == "in" and header:
                 header = False
                 if _bare_starred(tokens[index + 1 :]):
                     bad.append(
-                        "%s:%d: unparenthesized starred for list (3.9+)"
-                        % (path.name, token.start[0])
+                        "%d: unparenthesized starred for list (3.9+)" % token.start[0]
                     )
             elif (
                 PRECOMMIT_PYTHON_FLOOR < (3, 8)
                 and token.type == tokenize.NAME
-                and text in {"return", "yield"}
+                and word in {"return", "yield"}
                 and _bare_starred(tokens[index + 1 :])
             ):
                 bad.append(
-                    "%s:%d: unparenthesized starred %s (3.8+)"
-                    % (path.name, token.start[0], text)
+                    "%d: unparenthesized starred %s (3.8+)" % (token.start[0], word)
                 )
         for index, token in enumerate(tokens[:-1]):
             if token.string != "with" or tokens[index + 1].string != "(":
@@ -1051,10 +1058,7 @@ def _too_new_syntax(path: Path) -> list[str]:
                     if depth == 0:
                         break
                 elif depth == 1 and following.string in {"as", ","}:
-                    bad.append(
-                        "%s:%d: parenthesized with-items (3.9+)"
-                        % (path.name, token.start[0])
-                    )
+                    bad.append("%d: parenthesized with-items (3.9+)" % token.start[0])
                     break
     for node in ast.walk(tree):
         if (
@@ -1062,13 +1066,10 @@ def _too_new_syntax(path: Path) -> list[str]:
             and node.module == "__future__"
             and any(a.name == "annotations" for a in node.names)
         ):
-            bad.append(
-                "%s:%d: `from __future__ import annotations` (3.7+)"
-                % (path.name, node.lineno)
-            )
+            bad.append("%d: `from __future__ import annotations` (3.7+)" % node.lineno)
         if PRECOMMIT_PYTHON_FLOOR < (3, 8) and isinstance(node, ast.Try):
             bad.extend(
-                "%s:%d: `continue` in `finally` (3.8+)" % (path.name, found.lineno)
+                "%d: `continue` in `finally` (3.8+)" % found.lineno
                 for found in _finally_continues(node.finalbody)
             )
         if PRECOMMIT_PYTHON_FLOOR < (3, 9):
@@ -1077,12 +1078,9 @@ def _too_new_syntax(path: Path) -> list[str]:
                 while isinstance(name, ast.Attribute):
                     name = name.value
                 if not isinstance(name, ast.Name):
-                    bad.append(
-                        "%s:%d: decorator expression (3.9+)"
-                        % (path.name, decorator.lineno)
-                    )
+                    bad.append("%d: decorator expression (3.9+)" % decorator.lineno)
         if isinstance(node, ast.NamedExpr):
-            bad.append("%s:%d: walrus operator (3.8+)" % (path.name, node.lineno))
+            bad.append("%d: walrus operator (3.8+)" % node.lineno)
         if (
             PRECOMMIT_PYTHON_FLOOR < (3, 9)
             and isinstance(node, ast.BinOp)
@@ -1097,11 +1095,11 @@ def _too_new_syntax(path: Path) -> list[str]:
                 for operand in (node.left, node.right)
             )
         ):
-            bad.append("%s:%d: dict union (3.9+)" % (path.name, node.lineno))
+            bad.append("%d: dict union (3.9+)" % node.lineno)
         if isinstance(node, ast.Attribute) and node.attr in _NEWER_METHODS:
             bad.append(
-                "%s:%d: method .%s (%s)"
-                % (path.name, node.lineno, node.attr, _NEWER_METHODS[node.attr])
+                "%d: method .%s (%s)"
+                % (node.lineno, node.attr, _NEWER_METHODS[node.attr])
             )
 
     annotations = []
@@ -1120,15 +1118,30 @@ def _too_new_syntax(path: Path) -> list[str]:
                 and node.value.id in _PEP585_BUILTINS
             ):
                 bad.append(
-                    "%s:%d: evaluated `%s[...]` annotation (PEP 585, 3.9+)"
-                    % (path.name, node.lineno, node.value.id)
+                    "%d: evaluated `%s[...]` annotation (PEP 585, 3.9+)"
+                    % (node.lineno, node.value.id)
                 )
             if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
                 bad.append(
-                    "%s:%d: evaluated `X | Y` annotation (PEP 604, 3.10+)"
-                    % (path.name, node.lineno)
+                    "%d: evaluated `X | Y` annotation (PEP 604, 3.10+)" % node.lineno
                 )
-    return bad
+    return tuple(bad)
+
+
+@bounded_cache.bounded(str(_ROOT))
+def _import_statements(
+    text: str, filename: str
+) -> tuple[tuple[int, tuple[str, ...]], ...]:
+    """(level, the names it may load) for each import statement of *text* that
+    _local_imports follows, remembered by the text as _too_new_lines is."""
+    found = []
+    for node in ast.walk(ast.parse(text, filename)):
+        if isinstance(node, ast.Import):
+            found.append((0, tuple(a.name for a in node.names)))
+        elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
+            below = tuple("%s/%s" % (node.module, a.name) for a in node.names)
+            found.append((node.level, (node.module, *below)))
+    return tuple(found)
 
 
 def _local_imports(path: Path) -> list[Path]:
@@ -1144,20 +1157,9 @@ def _local_imports(path: Path) -> list[Path]:
         dirs.insert(0, path.parent)
     if scripts not in path.parents:
         return []
-    tree = ast.parse(path.read_text(), str(path))
     found = []
-    for node in ast.walk(tree):
-        names = []
-        if isinstance(node, ast.Import):
-            names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
-            names = [node.module]
-            names += ["%s/%s" % (node.module, a.name) for a in node.names]
-        search_dirs = (
-            [path.parent]
-            if isinstance(node, ast.ImportFrom) and node.level == 1
-            else dirs
-        )
+    for level, names in _import_statements(path.read_text(), str(path)):
+        search_dirs = [path.parent] if level == 1 else dirs
         for name in names:
             if "." in name:
                 continue
@@ -1396,7 +1398,8 @@ def test_the_structure_gate_prints_no_deprecation_warning():
     found = [shutil.which("python3.%d" % minor) for minor in range(12, 20)]
     if sys.version_info >= (3, 12):
         found.append(sys.executable)
-    newer = [path for path in found if path]
+    # A venv's python is a link to a release found above, which one run judges.
+    newer = list({os.path.realpath(path): path for path in found if path}.values())
     if not newer:
         pytest.skip("no Python 3.12 or later on this host")
     for python in newer:
@@ -1479,7 +1482,13 @@ def _imported_names(path: Path) -> list[tuple[str, bool, bool]]:
     the closed fallback grammar in _optional_import_statement. Nested tries
     qualify independently; broad handlers do not qualify.
     """
-    tree = ast.parse(path.read_text(), str(path))
+    return list(_named_imports(path.read_text(), str(path)))
+
+
+@bounded_cache.bounded(str(_ROOT))
+def _named_imports(text: str, filename: str) -> tuple[tuple[str, bool, bool], ...]:
+    """_imported_names' answer, remembered by the text as _too_new_lines is."""
+    tree = ast.parse(text, filename)
     optional = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Try):
@@ -1507,7 +1516,7 @@ def _imported_names(path: Path) -> list[tuple[str, bool, bool]]:
             out.append(
                 ((node.module or "").split(".")[0], node.level > 0, node in optional)
             )
-    return out
+    return tuple(out)
 
 
 def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
@@ -1661,13 +1670,11 @@ def _help_scripts() -> list[str]:
         for path in source_tree.glob_outside_left_out(
             _ROOT, _ROOT / dirname, "**/*.py"
         ):
-            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-            if any(
-                isinstance(node, ast.Import)
-                and any(alias.name == "argparse" for alias in node.names)
-                or isinstance(node, ast.ImportFrom)
-                and node.module == "argparse"
-                for node in ast.walk(tree)
+            text = path.read_text(encoding="utf-8")
+            # Every worker asks this while it collects, so a file that never says
+            # argparse is not parsed.
+            if "argparse" in text and any(
+                "argparse" in names for _, names in _import_statements(text, str(path))
             ):
                 paths.append(str(path.relative_to(_ROOT)))
     assert paths, "no argparse scripts discovered -- zero help commands judged"

@@ -1,0 +1,6 @@
+- **`make verify` and `make check` take less time.** On a 4-core machine the
+  whole test suite of a freshly generated minimal project takes 80 to 90 s
+  instead of 114 to 129 s, and its `make check` 4.5 s instead of 6.4 s. The
+  structure gate, the corpus build and the tree-wide gate tests read each
+  syntax tree once instead of once per question; every test case still runs.
+  `make verify` does not yet finish in a minute there. (issue #74)
