@@ -119,7 +119,7 @@ def _child(argv, cwd, extra, what):
             % (
                 what,
                 proc.returncode,
-                config_loader.shown(" | ".join(lines[-_TAIL:]), bare=True)
+                " | ".join(config_loader.shown(ln, bare=True) for ln in lines[-_TAIL:])
                 if lines
                 else "no output",
             )

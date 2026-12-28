@@ -268,6 +268,20 @@ def test_failed_clone_redacts_source_in_child_output(tmp_path, monkeypatch, stre
     assert "git clone" in message
 
 
+def test_a_failed_child_hides_only_the_lines_that_hold_an_at_sign(monkeypatch):
+    output = "error: disk is full\nfatal: https://user:sample-token@example.invalid\n"
+    monkeypatch.setattr(
+        ts.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, "", output),
+    )
+    with pytest.raises(ts.SnapshotError) as caught:
+        ts._child(["git"], None, None, "git clone")
+    assert str(caught.value) == (
+        "git clone failed (exit 128): error: disk is full | <hidden: it holds an @>"
+    )
+
+
 @pytest.mark.parametrize("name", ["gitconfig", "copier-settings.yml", "tmp"])
 def test_external_output_preserved(tmp_path, name):
     scratch = tmp_path / "scratch"
