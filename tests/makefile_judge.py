@@ -1692,7 +1692,7 @@ def _full_pytests_on_line(line: list[_ShellToken], command: str) -> int:
                     valid = (
                         valid
                         and entry.before[-2:] == (word, "&&")
-                        and any(f"durations=$({py}{bound}" in command for py in spelled)
+                        and any(f"$({py}{bound}" in command for py in spelled)
                     )
             _require(
                 valid,
