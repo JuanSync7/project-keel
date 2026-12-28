@@ -1,0 +1,37 @@
+name: python-next
+# A second release exposes interpreter differences in keel's suite; generated
+# projects choose their own release coverage, so copier excludes this workflow.
+# Restrict pushes to main so a pull request branch does not run the suite twice.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python_next }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v6
+        with: { node-version: "${{ steps.toolchain.outputs.node }}" }
+      - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
+      - run: make secrets-install
+      - run: make fe-install
+      - run: make site-data
+      - run: make test
+        env:
+          KEEL_REQUIRED_EXTRAS: "template,dev,transport,secrets"
+          # pytest names failures only at the end, which a job stopped at
+          # GitHub's six-hour limit never reaches; -v names each as it happens.
+          PYTEST_ADDOPTS: "-v"

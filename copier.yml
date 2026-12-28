@@ -244,6 +244,10 @@ _exclude:
   # project's added documents may rightly rank above them. Never shipped, so no
   # `_migrations` removal.
   - "tests/integration/test_corpus_ranking.py"
+  # Keel tests its own suite on a second Python release; a project chooses its own
+  # coverage. Never shipped, so no `_migrations` removal.
+  - "tests/integration/test_python_next_wiring.py"
+  - ".github/workflows/python-next.yml"
   # Answer-driven pruning: keep only the chosen frontend stack (the two reference
   # apps are self-contained under src/frontend/<stack>/, so pruning one is clean).
   - "{% if frontend_stack != 'react-vite' %}src/frontend/react-vite{% endif %}"
