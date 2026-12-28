@@ -55,7 +55,7 @@ def test_unreadable_retrieval_fails_before_model(tmp_path, monkeypatch, execute,
         built.append(name)
         return seen
 
-    def run(args, *, root):
+    def run(args, stdin, *, root):
         return 0, out, "retrieval diagnostic"
 
     monkeypatch.setattr("agents.wiki_navigator._brain._run", run)

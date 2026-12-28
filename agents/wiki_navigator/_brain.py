@@ -69,14 +69,13 @@ class Answer:
     dry_run: bool
 
 
-def _run(args, *, root):
+def _run(args, stdin=None, *, root):
     """Invoke a repo script via its CLI with the SAME interpreter running us.
     Bounded by scripts/resource_limits.py run_tool: past config/project.json
     agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
     session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
-    Both keys are read from *root*'s config (this checkout when None).
-    """
-    proc = run_tool([sys.executable] + args, cwd=_REPO, root=root)
+    Both keys are read from *root*'s config (this checkout when None)."""
+    proc = run_tool([sys.executable] + args, cwd=_REPO, stdin_text=stdin, root=root)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -135,9 +134,9 @@ def _retrieve(state):
             str(state["max_nodes"]),
             "--root",
             state["root"],
-            "--",
-            state["question"],
+            "-",  # the question, on stdin: an argument has a size limit
         ],
+        stdin=state["question"],
         root=state["limits_root"],
     )
     if rc != 0:

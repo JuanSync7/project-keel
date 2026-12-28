@@ -1,0 +1,5 @@
+- **A long question to the MCP Q&A server is answered.** The question reached
+  `scripts/query_corpus.py` as a command argument, so one over 128 KiB failed on
+  Linux with "Argument list too long", and any question showed in the process
+  list. `agents/wiki_navigator` now passes it on stdin, which the script reads
+  when its question is `-`.

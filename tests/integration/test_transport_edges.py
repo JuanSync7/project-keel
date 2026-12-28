@@ -25,8 +25,9 @@ sys.path.insert(0, str(_ROOT / "mcp"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import protocol as p  # noqa: E402
+from agents.wiki_navigator import answer  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
-from scripts import config_loader  # noqa: E402
+from scripts import config_loader, resource_limits  # noqa: E402
 from scripts.child_env import build_child_env  # noqa: E402
 
 import optional_deps  # noqa: E402
@@ -148,6 +149,35 @@ def test_a_port_no_socket_has_is_refused_as_usage(port):
     )
     assert done.returncode == ExitCode.USAGE, done.stderr
     assert port + " is not from 0 to 65535" in done.stderr
+
+
+# --- a question of any length ---------------------------------------------------
+
+
+def test_a_question_reaches_the_retrieval_child_off_its_command_line(
+    tmp_path, monkeypatch
+):
+    """An argument is limited to 128 KiB on Linux, so a long question failed with
+    "Argument list too long", and any question showed in the process list."""
+    seen = []
+
+    def run_tool(argv, **kwargs):
+        seen.append(argv)
+        return resource_limits.run_tool(argv, **kwargs)
+
+    monkeypatch.setattr("agents.wiki_navigator._brain.run_tool", run_tool)
+    (tmp_path / "config").mkdir()
+    (tmp_path / config_loader.CONFIG_FILE).write_text("{}", encoding="utf-8")
+    (tmp_path / "n.md").write_text("---\nvisibility: public\n---\n# N\n", "utf-8")
+    node = {"node_id": "n", "path": "n.md", "title": "Naïve", "visibility": "public"}
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki" / "corpus.json").write_text(
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": [node]}), "utf-8"
+    )
+    for pad in ("", "zq " * 100_000):
+        got = answer(pad + "--help naïve", root=str(tmp_path))
+        assert [c.node_id for c in got.citations] == ["n"]
+    assert not [part for argv in seen for part in argv if "naïve" in part]
 
 
 # --- a request body past transports.rest.max_request_bytes ---------------------

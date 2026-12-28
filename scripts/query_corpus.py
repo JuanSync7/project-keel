@@ -204,7 +204,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Read-only retrieval over wiki/corpus.json."
     )
-    ap.add_argument("question", help="the question / keywords to retrieve for")
+    ap.add_argument("question", help="the question; - reads it from stdin")
     ap.add_argument(
         "--corpus",
         default=None,
@@ -303,7 +303,10 @@ def main(argv=None) -> int:
             % (withheld, config_loader.checkout_name(root)),
             file=sys.stderr,
         )
-    hits = rank(nodes, args.question, max_nodes=args.max_nodes)
+    question = args.question
+    if question == "-":
+        question = sys.stdin.buffer.read().decode("utf-8", "replace")
+    hits = rank(nodes, question, max_nodes=args.max_nodes)
     json.dump(hits, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
     return ExitCode.OK
