@@ -2737,6 +2737,16 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("transports", "rest", "max_request_bytes"),
+                "int",
+                1048576,
+                "the bytes a REST request body may hold; a larger one is answered 413",
+                accepts=(
+                    _one_to_most_bytes,
+                    "a value >= 1 and <= %s" % _MOST_BYTES_TEXT,
+                ),
+            ),
+            _row(
                 ("transports", "rest", "port"),
                 "int",
                 8000,
@@ -3559,6 +3569,12 @@ def cors_origins(root: str) -> Tuple[str, ...]:
     which refuses a bad list before the app is imported. Raises ConfigError."""
     path = ("transports", "rest", "cors_origins")
     return tuple(resolve(read(root), rows(path), CONFIG_FILE)[path])
+
+
+def max_request_bytes(root: str) -> int:
+    """*root*'s `transports.rest.max_request_bytes`; read as cors_origins is."""
+    path = ("transports", "rest", "max_request_bytes")
+    return int(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

@@ -7,7 +7,7 @@ summary: `make run-api`: serves the REST API with uvicorn. Memory is capped, and
 uvicorn raises the signal again once it has stopped; scripts/resource_limits.py
 shutdown_owner takes it, so the process does not die by the signal. Under `--reload`
 uvicorn's supervisor owns the signals and the stop line is not written. A refused
-setting, `transports.rest.cors_origins` included, is CONFIG before anything starts,
+setting, `transports.rest` included, is CONFIG before anything starts,
 or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
 FAILED.
 """
@@ -73,12 +73,13 @@ def main(argv=None):
         )
     try:
         config_loader.cors_origins(_ROOT)
+        config_loader.max_request_bytes(_ROOT)
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
-            "the REST server's cross-origin list is refused",
+            "the REST server's settings are refused",
             "; ".join(exc.lines),
-            "list origins in config/project.json transports.rest.cors_origins",
+            "correct each config/project.json transports.rest key the line names",
         )
     try:
         import uvicorn

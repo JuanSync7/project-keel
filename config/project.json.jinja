@@ -527,7 +527,7 @@
     },
     "mcp": {"max_request_bytes": 8388608},
     "grpc": {"host": "127.0.0.1", "port": 50051, "workers": 8},
-    "rest": {"port": 8000, "cors_origins": {% if frontend_stack == "astro" %}["http://localhost:4321", "http://127.0.0.1:4321"]{% else %}[]{% endif %}},
+    "rest": {"port": 8000, "max_request_bytes": 1048576, "cors_origins": {% if frontend_stack == "astro" %}["http://localhost:4321", "http://127.0.0.1:4321"]{% else %}[]{% endif %}},
     "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 10}
   },
   "e2e": {

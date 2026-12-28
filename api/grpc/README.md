@@ -10,7 +10,7 @@ tags: []
 summary: Thin gRPC transport (HTTP/2 + protobuf) over the backend domain.
 id: api-grpc-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -30,7 +30,8 @@ python server.py  # serves on 127.0.0.1:50051
 
 The server speaks without TLS, so config/project.json `transports.grpc.host`
 ships as loopback. Set it to `0.0.0.0` or `::` to listen on every interface,
-behind a proxy that ends TLS.
+behind a proxy that ends TLS. gRPC refuses a message over 4 MiB, its own default,
+with RESOURCE_EXHAUSTED; `transports.rest.max_request_bytes` does not apply here.
 
 - `proto/thing.proto` — service + messages (mirror `src/shared/`).
 - `server.py` — servicer; `CreateThing` calls `backend.do_thing` (thin).

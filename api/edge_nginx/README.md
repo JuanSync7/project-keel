@@ -27,5 +27,6 @@ committed (see the placeholder paths).
 
 - `nginx.conf` — HTTP->HTTPS redirect + TLS server + `proxy_pass`.
   A commented `grpc_pass` block shows the gRPC variant.
+  `client_max_body_size` is config/project.json `transports.rest.max_request_bytes`.
   Needs nginx 1.25.1 or later, which added the `http2` directive: 1.24 (measured)
   refuses the file. There, write `listen 443 ssl http2;` and drop `http2 on;`.

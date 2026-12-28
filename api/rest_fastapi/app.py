@@ -2,7 +2,7 @@
 title: REST API (FastAPI)
 layer: backend
 public_api: no
-summary: Thin FastAPI transport over the backend domain; auto OpenAPI. A browser page on another origin may read GET answers only when config/project.json `transports.rest.cors_origins` lists that origin (scripts/config_loader.py cors_origins); an empty list adds no CORS header.
+summary: Thin FastAPI transport over the backend domain; auto OpenAPI. A page on another origin may read GET answers only when config/project.json `transports.rest.cors_origins` lists that origin; empty adds no CORS header. A request body past `transports.rest.max_request_bytes` is answered 413.
 """
 
 from __future__ import annotations
@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 import runpy
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 _ROOT = Path(__file__).resolve().parents[2]
 _imports = runpy.run_path(str(_ROOT / "scripts" / "import_paths.py"))
@@ -39,6 +40,51 @@ with _imports["project_imports"](str(_ROOT)):
 # serves the template's name — which is what it did.
 _NAME, _TITLE = project_identity(str(_ROOT))
 app = FastAPI(title="%s API" % _TITLE, version="0.0.0")
+
+
+def body_limit(app: Any, limit: int) -> Any:
+    """ASGI middleware that answers 413 for a body of more than *limit* bytes: at
+    once when its Content-Length says so, else when the bytes counted pass it."""
+    text = "the request body is over %d bytes" % limit
+    refusal = JSONResponse({"detail": text}, 413)
+
+    async def limited(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            return await app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > limit:
+            return await refusal(scope, receive, send)
+        seen, started, refused = 0, False, False
+
+        async def counted() -> Any:
+            nonlocal seen, started, refused
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                if not started:
+                    started = refused = True
+                    await refusal(scope, receive, send)
+                raise HTTPException(413, text)  # a route that is reading stops
+            return message
+
+        async def answer(message: Any) -> None:
+            nonlocal started
+            if not refused:  # one answer to a request: the 413 is out
+                started = True
+                await send(message)
+
+        try:
+            await app(scope, counted, answer)
+        except Exception:
+            if not refused:
+                raise
+
+    return limited
+
+
+# Added first, so it runs inside CORS and its 413 carries those headers. A
+# middleware of the project's own that reads bodies goes above this line.
+app.add_middleware(body_limit, limit=config_loader.max_request_bytes(str(_ROOT)))
 
 # A frontend that proxies /api is on this origin and needs no entry; one that
 # calls the API across origins does. GET only: a listed page reads, never writes.

@@ -2570,6 +2570,14 @@ version rather than a bare commit:
   that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
   in its place.
 - The launcher's printed and recorded key now also hides a password joined to its name by a colon, and the password in a user option's `name:password` value.
+- **The REST API refuses a request body over 1 MiB.** Only the shipped nginx
+  configuration had a limit, by nginx's own default, so a server reached
+  directly read a body of any size into memory. The new config/project.json key
+  `transports.rest.max_request_bytes` (1048576) holds on every route: a larger
+  body is answered 413 with a JSON `detail`, on its `Content-Length` or as soon
+  as the bytes that arrived pass the limit. `api/edge_nginx/nginx.conf` now
+  states the same number. A project whose clients send larger bodies raises
+  both, or gets 413 after the update.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
