@@ -1182,12 +1182,25 @@ def _bottom_import_layer():
     return [_ROOT / rel for rel in bottom if rel.endswith(".py")]
 
 
+def _claims_the_old_interpreter():
+    """Every script whose own text says it is 3.6-safe. Copier's jobs and the
+    setup programs are no hook, so only what they say puts them here. A comment
+    that says it of another file enrols its own file too: word that differently."""
+    found = [
+        path
+        for path in sorted((_ROOT / "scripts").rglob("*.py"))
+        if "3.6-safe" in path.read_text(encoding="utf-8")
+    ]
+    assert found, "no script says it is 3.6-safe -- zero items"
+    return found
+
+
 def _precommit_python3_surface():
-    """Every pre-commit `python3` entry, every file of the bottom import layer,
+    """Every script that says it is 3.6-safe, every pre-commit `python3` entry, every file of the bottom import layer,
     and each sibling module either reaches by import, at any depth."""
     out = set()
     waiting = [_ROOT / entry for entry in _precommit_python3_entries()]
-    waiting += _bottom_import_layer()
+    waiting += _bottom_import_layer() + _claims_the_old_interpreter()
     while waiting:
         path = waiting.pop()
         if path not in out:
@@ -1216,6 +1229,8 @@ def test_the_old_interpreter_surface_reaches_sibling_imports():
     assert "scripts/config_loader.py" in surface, surface
     for path in _bottom_import_layer():
         assert path.is_file(), "%s is in import_layers.order[0] and absent" % path
+    # Copier's first migration is no hook and no layer; its own claim puts it here.
+    assert "scripts/jobs/keep_edited_retired.py" in surface, surface
 
 
 def test_the_old_interpreter_surface_is_closed_under_sibling_imports():
@@ -1243,7 +1258,8 @@ def test_precommit_python3_entries_run_on_the_documented_old_interpreter():
     for path in _precommit_python3_surface():
         offenders += _too_new_syntax(path)
     assert not offenders, (
-        "pre-commit `python3` entry points must be legal at Python %d.%d "
+        "pre-commit `python3` entry points, and each script that says it is "
+        "3.6-safe, must be legal at Python %d.%d "
         "(docs/guides/deterministic-checks.md): \n  %s"
         % (PRECOMMIT_PYTHON_FLOOR + (("\n  ").join(offenders),))
     )

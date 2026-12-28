@@ -1,0 +1,7 @@
+- **Each script that says it is 3.6-safe is held to it.** The old-interpreter
+  test read only the pre-commit hooks, the bottom import layer and what they
+  import, so `scripts/jobs/keep_edited_retired.py` called `str.removesuffix`,
+  which needs Python 3.9, under a header that says 3.6. `copier update` runs
+  that job on Python 3.10 or newer and never met it; a run by hand on an older
+  `python3` did. `tests/integration/test_gate_scope.py` now also reads every
+  script whose own text makes the claim.

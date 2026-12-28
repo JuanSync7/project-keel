@@ -815,7 +815,11 @@ def _newly_unshipped(src, ref, places):
         parent = entry.rpartition("/")[0]
         held = _tree(src, _resolve(src, ref), [parent], full_tree=True)
         # copier matches the path a file renders to, so a twin's suffix is dropped.
-        rendered = {p.removesuffix(_TEMPLATE_SUFFIX) for p in held}
+        # A slice, not str.removesuffix: this module stays 3.6-safe.
+        rendered = {
+            p[: -len(_TEMPLATE_SUFFIX)] if p.endswith(_TEMPLATE_SUFFIX) else p  # noqa: FURB188 -- removesuffix needs Python 3.9
+            for p in held
+        }
         found.update(
             path
             for path in rendered
