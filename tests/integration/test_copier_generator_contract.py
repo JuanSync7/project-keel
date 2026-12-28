@@ -12,8 +12,10 @@ The case that plants a red collection runs only in a private user namespace. It 
 where the host cannot make one, and fails on any other fault.
 """
 
+import argparse
 import ast
 import errno
+import importlib
 import json
 import os
 import re
@@ -882,6 +884,37 @@ def test_a_reordered_stamp_migration_is_named_not_passed():
     assert "not an after-stage" in _stamp_order_fault(
         good[:2] + [(stamp[0], "x")] + good[3:]
     )
+
+
+class _Parsed(Exception):
+    """A script's own parser accepted its arguments."""
+
+
+def _script_commands():
+    """Each `_tasks` and `_migrations` command of copier.yml, as its argument list."""
+    if not (_ROOT / "copier.yml").is_file():
+        return []  # a generated project, where this module skips
+    text = _yaml_keys_and_values((_ROOT / "copier.yml").read_text())
+    lists = [
+        ln[ln.index("[") :] for ln in text.splitlines() if "_copier_python }}" in ln
+    ]
+    return [json.loads(one)[1:] for one in lists if ".py" in one]
+
+
+@pytest.mark.parametrize("command", _script_commands(), ids=lambda c: " ".join(c)[-60:])
+def test_each_update_command_is_one_its_script_accepts(command, monkeypatch):
+    """copier stops an update at the first command that fails, half done."""
+    parse = argparse.ArgumentParser.parse_args
+
+    def parsed(self, args=None, namespace=None):
+        parse(self, args, namespace)
+        raise _Parsed
+
+    script = _ROOT / command[0]
+    monkeypatch.syspath_prepend(str(script.parent))
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", parsed)
+    with pytest.raises(_Parsed):
+        importlib.import_module(script.stem).main(command[1:])
 
 
 def test_declared_copier_floor_covers_every_feature_the_template_uses():
