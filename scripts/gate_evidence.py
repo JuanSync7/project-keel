@@ -28,7 +28,7 @@ or `-t` it passes the flag on and writes nothing.
 `--alongside` names goals that may run beside the others (config: the Makefile's
 GATE_ALONGSIDE). The first goal always runs alone. The record is the one the same
 goals give one after another: a goal after the first failing one, in the order
-given, is not-run, even when it had started. SIGTERM and SIGHUP end every goal
+given, is not-run, even when it had started. SIGTERM, SIGHUP and SIGQUIT end every goal
 that is running, then this process.
 """
 
@@ -96,7 +96,7 @@ _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
 _STOP_GRACE_S = 5
 _POLL_S = 0.05
 _STOP_SIGNALS = tuple(
-    getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)
+    getattr(signal, n) for n in ("SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, n)
 )
 
 
@@ -271,7 +271,7 @@ def _stopped_by(number, handler):
 
 @contextlib.contextmanager
 def _stop_signals():
-    """While inside, SIGTERM and SIGHUP raise _Stopped, so the goals are ended;
+    """While inside, each of _STOP_SIGNALS raises _Stopped, so the goals are ended;
     the signal is then sent again under the handler it had, and this process
     ends as it would have. An ignored signal (nohup) stays ignored."""
     if threading.current_thread() is not threading.main_thread():

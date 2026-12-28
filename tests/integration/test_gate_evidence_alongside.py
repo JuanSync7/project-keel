@@ -238,6 +238,7 @@ def test_the_record_and_the_exit_are_those_of_the_goals_run_in_turn(
         (signal.SIGINT, 130),
         (signal.SIGTERM, -signal.SIGTERM),
         (signal.SIGHUP, -signal.SIGHUP),
+        (signal.SIGQUIT, -signal.SIGQUIT),
     ],
 )
 @pytest.mark.parametrize("alongside", ["side", ""])

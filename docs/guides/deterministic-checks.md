@@ -2158,8 +2158,8 @@ a prompt in one fails and does not wait. When the gate has a terminal, `PAGER` a
 - **The record does not depend on timing.** It is the record the same goals give
   one after another, and so is the exit code: the first failing goal's, in the
   order above.
-- **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM and SIGHUP end the
-  goals and then the writer itself, and the record stays red.
+- **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM, SIGHUP and
+  SIGQUIT (Ctrl-\) end the goals and then the writer itself, and the record stays red.
 
 The Makefile's `GATE_ALONGSIDE` names the goals that may do this.
 `make verify GATE_ALONGSIDE=` runs every goal in turn. A name that is not one of

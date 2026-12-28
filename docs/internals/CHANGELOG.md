@@ -2169,6 +2169,8 @@ version rather than a bare commit:
   stopped one that read the terminal or changed its settings, `git log` with its
   pager included. With a terminal, a goal now gets a session of its own and no
   terminal to open, and `PAGER` and `GIT_PAGER` are `cat`.
+- SIGQUIT (Ctrl-\) ends every goal of `make verify`, as Ctrl-C, SIGTERM and
+  SIGHUP do. It ended the evidence writer alone and left the goals running.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
