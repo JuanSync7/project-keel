@@ -2172,6 +2172,7 @@ version rather than a bare commit:
 - The commit-subject refusal lists the types to choose from, and the endpoint gate prints the `@pytest.mark.endpoint(...)` line a scenario needs. Both named only the rule, so the reader had to search for the words.
 - A project whose path contains a space passes its own test suite. 43 tests failed there: they handed make, or a `#!` line, the unquoted path of `.venv/bin/python`.
 - The README no longer says `models/` can be deleted. Following its steps left `make typecheck` and the unit tests failing, because agents, evals, `mcp/` and `scripts/` import that package.
+- The `pip install` command that `make check-venv` prints runs as pasted when the path of the project contains a space.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
