@@ -2311,6 +2311,8 @@ version rather than a bare commit:
   blank reply for one of them is a case error, not a low score.
 - A question or prompt that holds half a surrogate pair reaches the child process as its
   backslash escape, where it ended in `UnicodeEncodeError`.
+- `scripts/refactor_practice.py --runtime` refuses an engine name it does not know
+  with a usage error, exit 2, instead of a traceback.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

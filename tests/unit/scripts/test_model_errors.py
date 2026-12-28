@@ -102,3 +102,12 @@ def test_a_blank_reply_is_no_answer(reply):
         triage("payload", execute=True, backend=blank)
     with pytest.raises(IncompleteReply, match="blank"):
         synthesize("q", [node], backend=blank, served=("public",))
+
+
+def test_an_unknown_runtime_is_a_usage_error(capsys):
+    from scripts import refactor_practice
+
+    with pytest.raises(SystemExit) as ended:
+        refactor_practice.main(["p", "--runtime", "no-such-engine"])
+    assert ended.value.code == 2
+    assert "no-such-engine" in capsys.readouterr().err

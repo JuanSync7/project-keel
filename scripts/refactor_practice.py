@@ -48,7 +48,7 @@ from models import (  # noqa: E402
     ModelUnavailable,
     RunNotApproved,
 )
-from runtimes import ResumeRefused  # noqa: E402
+from runtimes import ResumeRefused, list_runtimes  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
     ChildTimedOut,
@@ -110,7 +110,10 @@ def main(argv=None):
         "repo); not with --corpus" % corpus_level.CORPUS_PATH,
     )
     ap.add_argument(
-        "--runtime", default=None, help="runtime engine name (default: inprocess)"
+        "--runtime",
+        default=None,
+        choices=list_runtimes(),
+        help="runtime engine name (default: inprocess)",
     )
     ap.add_argument("--json", action="store_true", help="emit the report as JSON")
     args = ap.parse_args(argv)
