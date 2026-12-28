@@ -584,6 +584,23 @@ def test_a_file_name_is_judged_as_the_literal_file_sqlite_opens_without_uri(
     assert ig.classify("sqlite3.connect", (name,), _rule(), (inside,)) is None
 
 
+def test_a_file_name_whose_literal_folder_is_absent_is_judged_as_its_uri_alone(
+    tmp_path, monkeypatch
+):
+    """coverage opens its data file as `file:<absolute path>` with uri=True. Read
+    literally that is a file below a folder named `file:`, which sqlite never
+    makes, so it counts only where that folder exists."""
+    inside = _inside(tmp_path)
+    out = _outside(tmp_path)
+    monkeypatch.chdir(str(out))
+    name = "file:%s/a.db" % inside
+    assert ig.classify("sqlite3.connect", (name,), _rule(), (inside,)) is None
+    literal = Path(str(out), name)
+    literal.parent.mkdir(parents=True)
+    got = ig.classify("sqlite3.connect", (name,), _rule(), (inside,))
+    assert got is not None and (got.axis, got.target) == ("stores", str(literal))
+
+
 def test_a_database_outside_the_roots_is_a_stores_violation(tmp_path, monkeypatch):
     inside = _inside(tmp_path)
     out = _outside(tmp_path)
