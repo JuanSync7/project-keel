@@ -2243,6 +2243,9 @@ version rather than a bare commit:
   used to end a dry run with a traceback and exit 1, though a dry run never blocks
   its event. A triage reply that UTF-8 cannot hold is printed with an escape
   instead of being lost.
+- The index enforcer stores a model's summary on one line. A reply of several
+  lines was stored as it came, so a heading in it became a heading of
+  `wiki/llms.txt`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
