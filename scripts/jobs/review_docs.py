@@ -549,15 +549,25 @@ def thought_openers(text):
     are left out; a code span is read as one word."""
     out = []
     previous = None
-    rows = {at: row for table in _text_tables(text) for at, row in table}
+    rows = {
+        at: (row, len(_row_cells(table[0][1])[1]))
+        for table in _text_tables(text)
+        for at, row in table
+    }
     for i, raw in enumerate(unfenced_lines(text), 1):
         line = INLINE_CODE.sub(_SPAN_WORD, raw)
         if not line.strip():
             previous = None
             continue
-        if i in rows:
-            # Split the row as written: a pipe inside a code span splits it.
-            for cell in _row_cells(rows[i])[1]:
+        if i in rows or line.lstrip().startswith("|"):
+            # Split a table row as written (a pipe inside a code span splits
+            # it) and drop the cells past its header's width, as GitHub does.
+            # A pipe-led line in no table keeps every cell, and so does a row
+            # a template tag opens: the tag is no cell of the rendered row.
+            row, width = rows.get(i, (line, None))
+            if row.lstrip().startswith("{%"):
+                width = None
+            for cell in _row_cells(row)[1][:width]:
                 segment = INLINE_CODE.sub(_SPAN_WORD, cell).strip()
                 out.extend((i, s) for s in _sentences(_OWN_NUMBER.sub("", segment)))
             previous = None

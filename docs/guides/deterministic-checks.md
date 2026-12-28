@@ -794,7 +794,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   plan doc is a Markdown document whose frontmatter `kind` is a plan kind and
   that holds a table whose first header cell is the slice column. The table is
   read as GFM reads it, as check_S's is, so its outer pipes are optional and a
-  delimiter row of another width than the header makes it no table. The check
+  delimiter row of another width than the header makes it no table. A campaign
+  heading is read indented or quoted too, and a quoted one scopes only a table
+  inside its quote. The check
   errors on a row whose first cell is not a slice id (the message shows the
   expected form), on a slice table under no campaign heading or under a
   heading that names two campaigns, on a row of another campaign, on a slice

@@ -12529,10 +12529,14 @@ def parse_plan(text, policy, own_name):
             start = lines[at - 1].find(source)
             line, end = prose[at - 1], start + len(source)
             prose[at - 1] = line[:start] + " " * len(source) + line[end:]
+    # A heading is read where a table is: indented up to three spaces, or quoted.
+    body, marks = _contained(lines)
+    quoted = [sum(quote for quote, _column in stack) for stack in marks]
     headings = {}
-    for i, line in enumerate(lines):
-        if _ATX_HEADING.fullmatch(line):
-            level = len(line) - len(line.lstrip("#"))
+    for i, line in enumerate(body):
+        if _ATX_HEADING_ANY.fullmatch(line) and quoted[i] == len(marks[i]):
+            title = line.lstrip(" ")
+            level = len(title) - len(title.lstrip("#"))
             campaigns = sorted(
                 {
                     n
@@ -12542,20 +12546,20 @@ def parse_plan(text, policy, own_name):
             )
             headings[i] = (level, campaigns)
     out_tables = []
-    stack = []
-    heading_lines = sorted(headings)
-    hpos = 0
     for table in tables:
         header, rows = table[0][0] - 1, table[2:]
-        while hpos < len(heading_lines) and heading_lines[hpos] < header:
-            idx = heading_lines[hpos]
-            level, campaigns = headings[idx]
-            while stack and stack[-1][0] >= level:
+        stack = []
+        for idx, (level, campaigns) in headings.items():
+            depth = quoted[idx]
+            # A quoted heading reaches only the tables its quote still holds,
+            # and never closes a heading quoted less than itself.
+            if idx >= header or (depth and depth > min(quoted[idx : header + 1])):
+                continue
+            while stack and stack[-1][0] >= level and stack[-1][1] >= depth:
                 stack.pop()
-            stack.append((level, idx, campaigns))
-            hpos += 1
+            stack.append((level, depth, idx, campaigns))
         scope = None
-        for _level, idx, campaigns in reversed(stack):
+        for _level, _depth, idx, campaigns in reversed(stack):
             if campaigns:
                 scope = {"line": idx + 1, "campaigns": campaigns}
                 break

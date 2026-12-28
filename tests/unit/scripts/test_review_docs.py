@@ -384,7 +384,7 @@ def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
         ('| Rule | Text |\n|---|---|\n| R | It is a step ("2. Now run X"). |', []),
         ("| Rule | Text |\n|---|---|\n| R | Reads a \\| Now b. |", []),
         (
-            "| Rule | Text |\n|---|---|\n| R | Reads a \\\\| Now b. |",
+            "| Rule | Text | B |\n|---|---|---|\n| R | Reads a \\\\| Now b. |",
             [("a.md", 3, "now")],
         ),
         ("| Rule | Text |\n|---|---|\n| R | It reads it, e.g. now twice. |", []),
@@ -396,8 +396,16 @@ def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
         ("> |a|b|\n> |-|-|\n> |x|Removed y|", [("a.md", 3, "removed")]),
         ("|a|b|\n|-|-|\n|`x|Removed`|", [("a.md", 3, "removed")]),
         ("|a|b|\n|-|-|\n{% if x %}|y|Removed z|", [("a.md", 3, "removed")]),
-        ("See\n| x | Removed y", []),
+        ("See\n| x | Removed y", [("a.md", 2, "removed")]),
         ("|a|\n|-|\n| `x. Removed y` |", []),
+        (
+            "1. Item\n\n    | M | Text |\n    |---|---|\n    | x | Removed y |\n",
+            [("a.md", 5, "removed")],
+        ),
+        ("Text\n|---|\n| Removed y |\n", [("a.md", 3, "removed")]),
+        ("See\n| x | `a | Removed y`", []),
+        ("M | Text\n---|---\nx|reads|Removed ghosts\n", []),
+        ("|M|\n|-|\n|reads|Removed ghosts|\n", []),
     ],
     ids=[
         "cell-sentence",
@@ -413,6 +421,11 @@ def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
         "template-tag-row",
         "no-delimiter-row",
         "sentence-in-a-code-span",
+        "table-under-a-list-item",
+        "borderless-one-column-header",
+        "code-span-outside-a-table",
+        "cell-past-the-header",
+        "cell-past-a-one-column-header",
     ],
 )
 def test_a_sentence_inside_a_table_cell_opens_a_thought(tmp_path, text, expected):
