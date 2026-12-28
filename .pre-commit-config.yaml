@@ -81,3 +81,4 @@ repos:
     hooks:
       - id: ruff
       - id: ruff-format
+        args: [--target-version=py310]  # the Makefile's PY_FORMAT

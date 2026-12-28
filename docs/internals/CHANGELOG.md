@@ -678,6 +678,10 @@ version rather than a bare commit:
   `config/own-hosts.example.json` are now one sentence each, and what they said
   about a setting is in `docs/reference/settings.md` (#87).
 
+- Keel's own unit tests run every week, and on demand, on the oldest and the newest
+  Python it claims (issue #52): `requires-python`'s floor and `canary.python_newest`,
+  through `scripts/check_toolchain.py versions --python floor|newest`. The job is in
+  the keel-only `.github/workflows/canary.yml`, so no project receives it.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -2294,6 +2298,14 @@ version rather than a bare commit:
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
+- A new project whose Python floor is 3.14 or later passes its first `make lint`.
+  ruff takes its target from `requires-python` and from 3.14 on rewrites
+  `except (A, B):`, so 42 files keel ships were reported as unformatted. `make fmt`,
+  `make fmt-check` and the commit hook name `py310`, keel's own floor. Both
+  spellings pass, so a project that already reformatted its files changes nothing.
+- Two more readers use keel's own limit of 100 nested JSON containers, so every
+  Python gives one answer: an MCP tool result nested deeper is a tool error, and
+  a `_comment` in a config file nested deeper is named by its line.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

@@ -34,6 +34,18 @@ _INVALID_REQUEST = -32600
 _INVALID_PARAMS = -32602
 
 
+def test_a_result_nested_past_keels_limit_is_a_tool_error_on_every_python():
+    """json.dumps alone refuses a depth that differs by release (2000 raises on
+    3.11 and is written on 3.14)."""
+    nested = []
+    for _ in range(2000):
+        nested = [nested]
+    tool = p.Tool("deep", "", {"type": "object"}, lambda arguments: nested)
+    result = p.ToolServer(name="probe", tools=[tool]).call_tool("deep", {})
+    assert result["isError"] is True
+    assert "cannot be written as JSON" in result["content"][0]["text"], result
+
+
 @pytest.fixture()
 def server():
     return p.ToolServer(name="probe", tools=[])

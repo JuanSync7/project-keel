@@ -250,3 +250,28 @@ def test_a_project_generated_with_a_raised_floor_passes_its_toolchain_gate(tmp_p
     )
     assert ran.returncode == 0, ran.stdout[-4000:] + ran.stderr[-2000:]
     assert "1 passed" in ran.stdout, ran.stdout[-2000:]
+
+
+def test_a_project_whose_floor_is_the_newest_python_is_formatted_on_day_one(tmp_path):
+    """From 3.14 on ruff rewrites `except (A, B):`, so the first `make lint` of
+    such a project named 42 of the files it had just been given."""
+    dest = tmp_path / "proj"
+    _copy(
+        dest,
+        project_name="demo_proj",
+        backend_python=">=3.14",
+        toolchain_python="3.14",
+        frontend_stack="none",
+    )
+    # The recipe itself, without `check-python`, which refuses this interpreter.
+    # `ruff check` reads the same floor, so both halves of `make lint-py` run.
+    for target in ("fmt-check", "lint-py"):
+        ran = subprocess.run(
+            ["make", "-o", "check-python", "PY=" + sys.executable, target],
+            cwd=str(dest),
+            env=build_child_env(root=str(dest)),
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        assert ran.returncode == 0, ran.stdout[-4000:] + ran.stderr[-2000:]

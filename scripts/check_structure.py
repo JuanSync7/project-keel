@@ -2422,6 +2422,7 @@ def _config_comments(text):
     is not until it is rendered. Pure."""
     try:
         todo = [("", json.loads(text))]
+        config_loader.check_json_depth(todo[0][1])
     except (ValueError, RecursionError):
         return _unparsed_comments(text)
     found = []

@@ -1,0 +1,1 @@
+| `PY_FORMAT` | flag | `--target-version=py310` | a `ruff format` flag | `make fmt`, `make fmt-check` | Sets the Python release ruff formats for: keel's own floor, so a project on 3.14 or later keeps the files it was given. The `ruff-format` hook in `.pre-commit-config.yaml` must name the same one. | the release the linter judges for: `pyproject.toml` `requires-python` | always |

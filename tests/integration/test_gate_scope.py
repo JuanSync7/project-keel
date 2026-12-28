@@ -68,6 +68,10 @@ pytestmark = pytest.mark.integration
 # key in config/project.json (see the pass-3 report) — that file is machine-checked
 # and owned elsewhere.
 PRECOMMIT_PYTHON_FLOOR = (3, 6)
+_FORMAT_TARGET = "--target-version=py310"
+# tomllib is stdlib from 3.11 only. Below that its readers import tomli, which the
+# `dev` extra names, so a scan must give the floor the same answer.
+_STDLIB = sys.stdlib_module_names | {"tomllib"}
 
 # PEP 585 generics: illegal in an EVALUATED annotation below 3.9.
 _PEP585_BUILTINS = frozenset(["list", "dict", "tuple", "set", "frozenset", "type"])
@@ -151,12 +155,25 @@ def test_lint_gates_formatting_over_every_code_root():
     )
 
 
+def test_every_formatter_call_names_keels_own_floor():
+    """ruff takes its target from requires-python, so a project whose floor is
+    3.14 would be told to rewrite the files keel ships. The hook and the two make
+    targets name one release instead, or a commit and the gate would disagree."""
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    calls = [ln for ln in makefile.splitlines() if "-m ruff format" in ln]
+    assert len(calls) == 2 and all("$(PY_FORMAT)" in ln for ln in calls), calls
+    assert "PY_FORMAT := %s\n" % _FORMAT_TARGET in makefile
+    hooks = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    assert "id: ruff-format\n        args: [%s]" % _FORMAT_TARGET in hooks
+
+
 def test_the_corpus_is_actually_formatted():
     """Wiring the check proves the recipe; this proves the CORPUS. Same split as
     test_ruff_is_clean_over_every_code_root — pass 3's lesson was that a ruleset can be
     provably SELECTED and never provably APPLIED."""
     r = subprocess.run(
-        [sys.executable, "-m", "ruff", "format", "--check"] + list(cs.CODE_ROOTS),
+        [sys.executable, "-m", "ruff", "format", _FORMAT_TARGET, "--check"]
+        + list(cs.CODE_ROOTS),
         cwd=str(_ROOT),
         capture_output=True,
         text=True,
@@ -1783,7 +1800,7 @@ def _third_party_imports(root):
             else:
                 continue
             heads = {name.split(".")[0] for name in names}
-            found |= {(rel, h) for h in heads - own - sys.stdlib_module_names}
+            found |= {(rel, h) for h in heads - own - _STDLIB}
     return found
 
 
