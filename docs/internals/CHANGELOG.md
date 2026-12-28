@@ -2187,6 +2187,8 @@ version rather than a bare commit:
   gives every other file, so a checkout a group shares stays writable.
 - `copier update` resolves a conflict that is only a document's date in a
   repository with sha256 object names too. The job exited 2 there.
+- The `openai-compatible` model backend accepts a complete reply whose
+  `finish_reason` is `eos`, a value some servers send where others send `stop`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
