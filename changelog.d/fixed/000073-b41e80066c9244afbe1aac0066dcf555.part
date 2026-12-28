@@ -1,0 +1,1 @@
+- A project generated in a folder that a repository above it ignores is stamped with the generation day. `scripts/jobs/restamp_docs.py` asked that repository for its worklist, got an empty one and left the template's dates, so the project's first commit was stale.
