@@ -118,6 +118,19 @@ def test_a_shipped_line_that_is_gone_runs_every_target(project):
     }
 
 
+def test_no_digest_can_read_as_a_credential(tmp_path):
+    """A secret scanner takes ten or more token characters in a row, beside a name
+    such as `secret-scan`, for a credential when they are mixed enough. Whether a bare
+    digest is mixed enough changes with every edit, so none may offer such a run."""
+    rules = "".join("secret-%d:\n\t@echo %d\n" % (n, n) for n in range(50))
+    record = job.shipped(str(_tree(tmp_path, Makefile=rules + _MAKEFILE)))
+    digests = [*record["programs"].values(), *record["targets"].values()]
+    assert len(digests) > 50
+    for digest in digests + record["shared"]:
+        spaced = "".join(c if c.isalnum() or c in "_.=+/-" else " " for c in digest)
+        assert len(spaced.split()[0]) < 10, digest
+
+
 def test_main_writes_the_record_and_names_a_template_it_cannot_read(
     project, tmp_path_factory, monkeypatch, capsys
 ):
