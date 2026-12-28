@@ -9,7 +9,7 @@ tags: [adr, template, tests, copier]
 summary: "A test that proves a tool keel ships and judges no file a project's author writes stays in the template: tests/unit/scripts/, the tests of the test helpers, about 40 modules of tests/integration/ and the helpers only they use. A module that also judges project files ships, or its judging test moves to a small one that does; the planted cases of a gate that ships are in test_<name>_proof.py, which one glob leaves out. A script header or a practice names a test left behind as template-test:<path>, which resolves on the file in the template and on the recorded _commit in a project. copier.yml _exclude is the one list; an update removes each listed test the project never changed, keeps and names a changed one, and leaves the project's own tests alone."
 id: docs-adr-0033-tests-of-keel-s-own-scripts-stay-in-the-template
 created: 2026-12-25
-updated: 2026-12-26
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -65,8 +65,8 @@ and check_T and check_V refuse a path that is not on disk.
   needs no line of its own. The objection below to a name pattern does not hold
   here, because a proof is a new file and the gate stays where it was. The proof imports the gate; the gate never imports the
   proof. A case that is the only judge of something in a project stays in the
-  gate: the commit-message hook in `test_work_trailers.py` is one. Fifteen gates are
-  split.
+  gate: the commit-message hook in `test_work_trailers.py` is one. Seventeen gates
+  are split.
 - **A test only the template can run goes in the proof too.** Such a test reads
   `copier.yml` or a `.jinja` twin and skips in every project, so it leaves with the
   checker code only it uses. A test some answer or some state of a project runs
@@ -103,8 +103,9 @@ and check_T and check_V refuse a path that is not on disk.
   script to that. `test_script_copy.py` wanted a project's test to copy scripts
   through the helper: a copy that lacks an import fails in that test itself.
 
-- A minimal project's fifteen split gates hold about 11,300 fewer lines. One planted
-  fault or more per gate gave the same findings before and after the split.
+- The first fifteen split gates hold about 11,300 fewer lines in a minimal project,
+  and the two split after them about 1,020. One planted fault or more per gate gave
+  the same findings before and after the split.
 - An update merges a split gate as it merges any file. A project that changed none of
   the moved cases loses them. One that changed a moved case, or added a test at the
   end of the file, gets one conflict whose new side is empty.
