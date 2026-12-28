@@ -10,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-12-22
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -105,9 +105,9 @@ present. Missing or mistyped required fields raise `ToolReportUnreadable`,
 except the missing `applied` stop described above.
 
 An `IncompleteReply` from the backend declines that chunk and logs its path
-and reason; the next chunk continues. A `ModelStartError` stops the run and
+and reason; the next chunk continues. Any other `ModelFailed` stops the run and
 the CLI reports a failure (exit 1) with that reason. Neither is an unavailable
-backend skip. Both errors are public `RuntimeError` subclasses in `models`.
+backend skip. `models` exports both.
 
 The report's `declined` field names each chunk id and file the model declined,
 including an empty or unusable edit reply and `IncompleteReply`. These chunks

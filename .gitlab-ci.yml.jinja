@@ -23,6 +23,9 @@ test:
   # which a slower runner can pass; a runner's own maximum still caps it. Set
   # your own length.
   timeout: 5h
+  # A newer pipeline on the same ref cancels this one while the project keeps
+  # "Auto-cancel redundant pipelines" on, which is GitLab's default.
+  interruptible: true
   script:
     - index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
     - make secrets-install

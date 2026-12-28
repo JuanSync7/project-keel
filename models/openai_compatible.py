@@ -6,7 +6,7 @@ summary: Talks to any model server that speaks the OpenAI chat-completions API: 
 
 Absent and broken are different answers. An endpoint that cannot be reached is
 ModelUnavailable. One that answers with an error, a redirect, a body that is not a
-chat completion, or a reply over `models.max_reply_bytes` is a RuntimeError naming
+chat completion, or a reply over `models.max_reply_bytes` is a ModelFailed naming
 the endpoint and the class of fault, never the server's own text. A reply cut short,
 by a stated `finish_reason` other than `stop` or `eos`, is IncompleteReply.
 
@@ -46,7 +46,7 @@ from typing import IO, Any, Callable, Dict, List, Optional, Tuple
 from scripts import config_loader
 from scripts.child_env import canonical_host_entry, load_policy
 
-from .contracts import IncompleteReply, ModelBackend, ModelUnavailable
+from .contracts import IncompleteReply, ModelBackend, ModelFailed, ModelUnavailable
 from .limits import max_reply_bytes, timeout_seconds
 from .redaction import declared_secrets, redact
 
@@ -455,7 +455,7 @@ def _urlopen(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)  # own, checked URL
 
 
-class _ResponseError(RuntimeError):
+class _ResponseError(ModelFailed):
     """An HTTP call failed; only the endpoint, error class and status leave it."""
 
 
@@ -623,9 +623,9 @@ class OpenAICompatible(ModelBackend):
                 )
             reply = choice["message"]["content"]
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
-            raise RuntimeError(
+            raise ModelFailed(
                 "unexpected response from %s: %s" % (_endpoint(url), _shape(data))
             ) from exc
         if not isinstance(reply, str):
-            raise RuntimeError("non-text reply: %s" % type(reply).__name__)
+            raise ModelFailed("non-text reply: %s" % type(reply).__name__)
         return redact(reply, secrets)

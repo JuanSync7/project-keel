@@ -1333,6 +1333,13 @@ version rather than a bare commit:
   (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
   If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name
   `derived-files`.
+- **A test that may be skipped no longer proves an endpoint or a second run.** The endpoint gate
+  (`tests/integration/test_e2e_coverage.py`) and `tests/integration/test_idempotence.py` hold
+  their tests to the rule `make trace` uses. If one of yours names an endpoint or `@covers` a
+  writer and has a `skipif`, an `importorskip` or an `xfail`, let it always run, or give the
+  endpoint an `e2e.exempt` reason. The helper `_require` is gone: delete its call from your cases.
+- The generated GitLab job is `interruptible`, so a newer pipeline on the same ref cancels the
+  running one, as the GitHub workflow already does.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2294,6 +2301,15 @@ version rather than a bare commit:
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
+- A model call that fails ends an agent's command line in one line, never a traceback: a model
+  process that exits with an error, runs out of time or writes too much, and an endpoint that
+  answers with an error. `models.ModelFailed` is the shared class; an adapter you added should
+  raise it, or a subclass, instead of `RuntimeError`. An unknown `--model`, or one the settings
+  do not allow, is refused with exit 2 before the run starts.
+- `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
+  `models.IncompleteReply` instead of returning it as an answer.
+- A question or prompt that holds half a surrogate pair reaches the child process as its
+  backslash escape, where it ended in `UnicodeEncodeError`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

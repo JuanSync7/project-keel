@@ -7,8 +7,8 @@ summary: Hands an event's payload to the triage agent when a session or turn end
 
 With `--execute`, a cap of 0 or a conflict hunk is refused (exit 2). A refused
 setting is exit 14; so is a conflict hunk in a dry run, because a trigger may read
-exit 2 as a request to block its event. An incomplete reply, a backend that will not
-start or a second call is exit 1. An unavailable model is a stated skip at exit 0.
+exit 2 as a request to block its event. A model that cannot be built is exit 2; a
+model call that fails, or a second call, is exit 1. An unavailable model is a stated skip at exit 0.
 """
 
 from __future__ import annotations
@@ -27,12 +27,17 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import config_loader  # noqa: E402
 import model_budget  # noqa: E402
 from agents.triage import triage  # noqa: E402  (after sys.path setup)
+from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    IncompleteReply,
-    ModelStartError,
+    ModelFailed,
     ModelUnavailable,
+    RunNotApproved,
+)
+from scripts.resource_limits import (  # noqa: E402
+    ChildOutputTooLarge,
+    ChildTimedOut,
 )
 
 # triage sends exactly one prompt per run (evals/_doers.py prompt_sha256 holds
@@ -40,6 +45,7 @@ from models import (  # noqa: E402
 _CALLS = 1
 
 
+@child_env_errors
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Triage an event payload; preview by default, run the model with --execute."
@@ -75,15 +81,16 @@ def main(argv: list[str] | None = None) -> int:
                 exc.on,
                 exc.next_step,
             )
-        chosen = model_budget.announce("on_stop_triage", args.model)
-        if chosen is not None:
-            sys.stderr.write(chosen + "\n")
     payload = args.payload
     if payload == "-":  # any bytes, or a closed stdin: the trigger chose them
         if isinstance(sys.stdin, io.TextIOWrapper):
             sys.stdin.reconfigure(errors="replace")
         payload = "" if sys.stdin is None else sys.stdin.read()
     try:
+        if args.execute:
+            chosen = model_budget.announce("on_stop_triage", args.model)
+            if chosen is not None:
+                sys.stderr.write(chosen + "\n")
         reply = triage(
             payload,
             execute=args.execute,
@@ -92,6 +99,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         # A reply can hold half a surrogate pair, which print would refuse.
         print(reply.encode("utf-8", "backslashreplace").decode("utf-8"))
+    except RunNotApproved as exc:
+        what, on, next_step = exc.parts
+        return report(ExitCode.USAGE, "on_stop_triage: " + what, on, next_step)
     except CallCapReached as exc:
         what, on, next_step = model_budget.stopped(exc, None)
         return report(ExitCode.FAILED, "on_stop_triage: " + what, on, next_step)
@@ -109,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
-    except (IncompleteReply, ModelStartError) as exc:
+    except (ModelFailed, ChildTimedOut, ChildOutputTooLarge) as exc:
         return report(
             ExitCode.FAILED,
             "on_stop_triage: model call failed",

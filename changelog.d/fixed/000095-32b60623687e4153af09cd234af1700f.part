@@ -1,0 +1,2 @@
+- `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
+  `models.IncompleteReply` instead of returning it as an answer.

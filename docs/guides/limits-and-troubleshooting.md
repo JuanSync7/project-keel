@@ -325,7 +325,7 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   back to, `DEFAULT_MODEL` in `models/registry.py` and `DEFAULT_RUNTIME` in
   `runtimes/registry.py`, are not compared with them.
 - **What an e2e scenario asserts.** `tests/integration/test_e2e_coverage.py`
-  proves that a scenario names each endpoint with the `endpoint` marker. It
+  proves that a scenario that always runs names each endpoint with the `endpoint` marker. It
   does not prove the scenario asserts anything about the endpoint's result.
 - **What a test that names a requirement asserts.** `make trace`
   (`scripts/trace_requirements.py`) proves that a collected test which always
@@ -360,9 +360,10 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
     class the reader cannot resolve; a set-up hook inherited from a base class.
   - A parameter list that is not a literal and turns out empty.
 
-  The endpoint and rerun-proof gates ask only `nonrunning_tests`, whether the
-  source says the test never runs. The template's tests run samples of these
-  forms with real pytest and compare.
+  The endpoint gate and `tests/integration/test_idempotence.py` hold their tests to
+  the same rule. The rule does not reach another file a `rerun_proof:` names:
+  check_V proves only that the file exists. The template's tests run samples of
+  these forms with real pytest and compare.
 - **A marker `make trace` cannot see.** `scripts/pytest_markers.py` reads a
   marker call written as `<name>.mark.req(...)` or, after
   `from pytest import mark`, as `mark.req(...)`, on a collected test, a

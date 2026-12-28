@@ -994,17 +994,19 @@ def scan_tests(
 
     files = _files_under(root, policy.tests_root, "tests_root", _TEST_SUFFIX, enters)
 
+    def conftest(rel: str) -> ast.Module | None:
+        return parsed(rel) if rel in files else None
+
     for rel in files:
         if not pytest_markers.file_collected(rel, rule[2]):
             continue
         tree = parsed(rel)
         applies = pytest_markers.marked_tests(tree, marker, rule)
-        above = {"extra:" + name: ("", "") for name in policy.owed}
-        for end in [i for i, char in enumerate(rel) if char == "/" and applies]:
-            conftest = rel[:end] + "/conftest.py"
-            if conftest in files:
-                above = pytest_markers.skip_helpers(parsed(conftest), conftest, above)
-        skippable = pytest_markers.skippable_tests(tree, rule, rel, above)
+        skippable = {}
+        if applies:
+            skippable = pytest_markers.skippable_tests(
+                tree, rule, rel, policy.owed, conftest
+            )
         called = set()
         for node in ast.walk(tree):
             if not (

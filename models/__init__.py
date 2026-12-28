@@ -24,7 +24,13 @@ from .budget import (
     approved_session_cap,
     check_session_total,
 )
-from .contracts import IncompleteReply, ModelBackend, ModelStartError, ModelUnavailable
+from .contracts import (
+    IncompleteReply,
+    ModelBackend,
+    ModelFailed,
+    ModelStartError,
+    ModelUnavailable,
+)
 from .redaction import HIDDEN, RedactedText, declared_secrets, redact
 from .registry import ModelChoice, choose_model, get_model, list_models
 
@@ -36,6 +42,7 @@ __all__ = [
     "IncompleteReply",
     "ModelBackend",
     "ModelChoice",
+    "ModelFailed",
     "ModelMeter",
     "ModelStartError",
     "ModelUnavailable",

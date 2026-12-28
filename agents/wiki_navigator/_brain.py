@@ -18,7 +18,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from agents.tree_runtime import runtime_for
-from models import ModelBackend, ModelMeter, get_model
+from models import IncompleteReply, ModelBackend, ModelMeter, get_model
 from runtimes import END, MODEL_CALL, READ_ONLY, Edge, Plan, Step, get_runtime
 from scripts import config_loader, corpus_level, tool_reports
 from scripts.resource_limits import run_tool
@@ -180,13 +180,17 @@ def synthesize(
     """The agent's one model call: answer *question* from the visible members of
     *nodes* (retrieved corpus nodes) on *backend*, citing each by node_id, and
     return the reply stripped. Raises ContextRefused with three diagnostic parts
-    when no visible node remains, before calling the backend. A node at a level outside *served* (None reads
+    when no visible node remains, before calling the backend, and IncompleteReply
+    for a blank reply. A node at a level outside *served* (None reads
     ``corpus.served_visibilities``) is dropped here as well as at retrieval, so
     no caller can send one. The plan's synthesize step and the eval harness
     (evals/_doers.py) both call it."""
     visible = _visible(nodes, served)
     _require_context(visible, "the visible corpus nodes supplied to synthesize")
-    return backend.run(_answer_prompt(question, visible)).strip()
+    reply = backend.run(_answer_prompt(question, visible)).strip()
+    if not reply:
+        raise IncompleteReply("the model returned a blank reply")
+    return reply
 
 
 def _synthesize(state, meter):

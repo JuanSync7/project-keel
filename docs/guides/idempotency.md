@@ -209,7 +209,8 @@ Pick the cheapest rung that actually proves the claim:
 
 That file derives its worklist from the headers: every module naming it as
 `rerun_proof:` must have a case, marked `@covers <path>` in the case's
-docstring, and a module that names it with no case fails the suite. A proof that
+docstring, and a module that names it with no case fails the suite. A case that
+may be skipped is no proof, so it does not count. A proof that
 silently covers nothing is the defect the declaration exists to prevent, so the
 proof is not allowed to be one.
 

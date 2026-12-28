@@ -748,10 +748,17 @@ def skip_helpers(tree, rel, inherited):
     return known
 
 
-def skippable_tests(tree, rule, rel, inherited):
+def skippable_tests(tree, rule, rel, owed, conftest):
     """{test: (where, what)} for each test of the file *rel* that may end without
-    a pass; one parameter case nothing may stop is enough to leave it out.
-    *inherited* is `skip_helpers` of the conftests above."""
+    a pass; one parameter case nothing may stop is enough to leave it out. *owed*
+    names the extras this project always installs; *conftest* gives the tree of the
+    `conftest.py` at a path, or None where there is none."""
+    inherited = {"extra:" + name: ("", "") for name in owed}
+    for end in [i for i, char in enumerate(rel) if char == "/"]:
+        above = rel[:end] + "/conftest.py"
+        parsed = conftest(above)
+        if parsed is not None:
+            inherited = skip_helpers(parsed, above, inherited)
     resolve = _import_resolver(tree, guess=True)
     known = skip_helpers(tree, rel, inherited)
     stopped = nonrunning_tests(tree, rule)

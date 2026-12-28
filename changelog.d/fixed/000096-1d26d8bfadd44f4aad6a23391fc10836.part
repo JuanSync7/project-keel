@@ -1,0 +1,2 @@
+- A question or prompt that holds half a surrogate pair reaches the child process as its
+  backslash escape, where it ended in `UnicodeEncodeError`.

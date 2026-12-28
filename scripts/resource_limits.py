@@ -1005,7 +1005,8 @@ def run_bounded(
     credential names, read from *root*'s config) for at most *timeout* seconds,
     keeping at most *max_output_bytes* of each stream; *timeout_source* and
     *output_source* name where the caller configures each limit, for the
-    refusal. The child runs supervised (see supervised): the call waits on its
+    refusal. A character of *stdin_text* that UTF-8 cannot hold is sent as its
+    backslash escape. The child runs supervised (see supervised): the call waits on its
     exit and, with /proc and os.waitid, sends SIGKILL to what it left in its
     session after a short settle. Without either capability, leftovers may
     be reported but left running because their session identity is no longer
@@ -1044,7 +1045,9 @@ def run_bounded(
                 PipeReader(proc.stderr, max_output_bytes, session.kill),
             ]
             if stdin_text is not None and proc.stdin is not None:
-                writer = _Writer(proc.stdin, stdin_text.encode("utf-8"))
+                writer = _Writer(
+                    proc.stdin, stdin_text.encode("utf-8", "backslashreplace")
+                )
                 writer.start()
             if session.wait_exit(deadline) is None:
                 timed_out = True

@@ -44,8 +44,7 @@ from agents.practice_refactor import (  # noqa: E402  (after sys.path setup)
 from child_env_entry import child_env_errors  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    IncompleteReply,
-    ModelStartError,
+    ModelFailed,
     ModelUnavailable,
     RunNotApproved,
 )
@@ -154,11 +153,12 @@ def main(argv=None):
                 exc.on,
                 exc.next_step,
             )
-        chosen = model_budget.announce("refactor_practice", args.model)
-        if chosen is not None:
-            sys.stderr.write(chosen + "\n")
 
     try:
+        if args.execute:
+            chosen = model_budget.announce("refactor_practice", args.model)
+            if chosen is not None:
+                sys.stderr.write(chosen + "\n")
         report = refactor(
             args.practice,
             execute=args.execute,
@@ -207,7 +207,7 @@ def main(argv=None):
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
-    except (IncompleteReply, ModelStartError) as exc:
+    except ModelFailed as exc:
         return exit_codes.report(
             exit_codes.ExitCode.FAILED,
             "refactor_practice: model call failed",

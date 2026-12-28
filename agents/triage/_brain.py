@@ -7,7 +7,7 @@ summary: Builds a triage prompt and (only when authorized) runs it on a model, h
 
 from __future__ import annotations
 
-from models import CountedModel, ModelBackend, get_model
+from models import CountedModel, IncompleteReply, ModelBackend, get_model
 
 __all__ = ["triage"]
 
@@ -45,7 +45,7 @@ def triage(
     ``models.CountedModel``, so a count of 0 raises ``models.CallCapReached``
     with no call made. An execute run on a ``model`` needs it (ValueError
     without); a caller handing in ``backend`` holds that backend to its own
-    count, as the eval harness does.
+    count, as the eval harness does. A blank reply raises ``IncompleteReply``.
     """
     if model is not None and backend is not None:
         raise ValueError("pass model or backend, not both")
@@ -59,4 +59,7 @@ def triage(
     chosen = backend or get_model(model)
     if max_model_calls is not None:
         chosen = CountedModel(chosen, max_model_calls)
-    return chosen.run(prompt)
+    reply = chosen.run(prompt)
+    if not reply.strip():
+        raise IncompleteReply("the model returned a blank reply")
+    return reply

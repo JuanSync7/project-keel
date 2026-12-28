@@ -467,8 +467,8 @@ def _load(path, *, github=False):
 def gitlab_document(root: Path) -> dict[str, Any]:
     """The .gitlab-ci.yml keel ships under *root*, as YAML reads it: the
     `test` job's image is `ci_pipeline.gitlab_image` filled from `toolchain`,
-    its script the configured steps, its timeout GITLAB_TIMEOUT (which a
-    project may change or drop, GITLAB_PLACEMENT_KEYS), and `GIT_DEPTH` is "0" for the same
+    its script the configured steps, its timeout GITLAB_TIMEOUT and `interruptible`
+    (which a project may change or drop, GITLAB_PLACEMENT_KEYS), and `GIT_DEPTH` is "0" for the same
     reason ci.yml checks out with fetch-depth: 0."""
     toolchain_keys = tuple(
         k.path for k in config_loader.KEYS if k.path[0] == "toolchain"
@@ -483,6 +483,7 @@ def gitlab_document(root: Path) -> dict[str, Any]:
                 "ci_pipeline.gitlab_image", block["gitlab_image"], toolchain
             ),
             "timeout": GITLAB_TIMEOUT,
+            "interruptible": True,
             "script": [gitlab_line(step) for step in block["steps"]],
         },
     }

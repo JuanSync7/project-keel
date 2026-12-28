@@ -10,7 +10,7 @@ tags: []
 summary: Model backends the app/agents run on — adapters + registry behind one contract.
 id: models-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -30,7 +30,7 @@ those models live and how each is launched.
 | `budget.py` | The model-call budget a run is held to: `CountedModel` wraps any backend and raises `CallCapReached` on the call past the approved count without reaching it, `ModelMeter` builds one run's counted backend on its first call, `approve_resume` raises `RunNotApproved` for a saved run on another model or with more calls left than approved, `approve_same_flags` raises it for a saved run resumed with other flags than it was started with, `approved_cap` reads config/project.json `agents.max_model_calls`, and `SessionBudget` holds a long-lived caller (`mcp/qa_server.py`) to a total across all its runs, refusing with `SessionCapReached` the run whose bound would pass `agents.max_session_model_calls`, read by `approved_session_cap` | Choosing the model — `registry.py`; ending the process — each CLI turns the raise into an exit code; the eval harness's case cap — `evals.live.max_calls`, which `evals/_run.py` holds with a subclass of `CountedModel` |
 | `claude_code_headless.py` | The `claude-code-headless` backend: shells out to `claude -p --model <m>` with the prompt on stdin and returns stdout, text-only by construction: the argv adds `--tools ""` (no built-in tool), `--restricted` (ignores user, project and local settings files), `--safe-mode` (no hooks, plugins, skills or CLAUDE.md), `--strict-mcp-config` (no MCP server), `--permission-prompts none` and `--no-session-persistence`, each a line of the CLI's own `--help`, and the child runs in an empty temporary directory removed after the call, so the settings the CLI finds on a host never decide what the model may do. The help documents no flag that caps turns; with no tool a call is one turn. An explicitly relative binary is resolved against the caller's directory before changing cwd; a bare name uses PATH. Non-text stdout is refused by type name only. A binary that is not on PATH, or that this user may not run, raises `ModelUnavailable` (absent); other start errors raise public `ModelStartError` with the error code; a non-zero exit raises `RuntimeError` (broken). Errors judge stderr line by line and hide it whole when any line carries a house credential shape, before truncation (`scripts/child_env.py` `carries_credential`). The CLI child gets the allowlisted environment plus `models.credential_env["claude-code-headless"]` (config/project.json, via `scripts/child_env.py`); a name the parent lacks is absent | Any HTTP endpoint — that is `openai_compatible.py`; offline tests or dry runs — that is `fake.py`; choosing which backend runs — `registry.py` |
 | `config/` | Per-model configuration defaults (`default.example.toml`: default model name, launch flags), committed as examples only | API keys or any secret — those come from the environment (`api_key_env`), never a file here; which credential names a CLI child receives — config/project.json `models.credential_env`; the name→adapter map — `registry.py` |
-| `contracts.py` | The `ModelBackend` ABC every adapter implements (`run(prompt, **opts) -> str`) and the public `RuntimeError` subclasses `IncompleteReply` (unfinished answer), `ModelStartError` (process start failure) and `ModelUnavailable` (absent backend), the owned error for a backend that cannot run here — distinct from one that ran and failed | Provider logic of any kind — an adapter; selection — `registry.py` |
+| `contracts.py` | The `ModelBackend` ABC every adapter implements (`run(prompt, **opts) -> str`) and the public `RuntimeError` subclasses `ModelFailed` (a call that gave no usable answer; `IncompleteReply`, an unfinished or blank answer, and `ModelStartError`, a process start failure, are its subclasses) and `ModelUnavailable` (absent backend), the owned error for a backend that cannot run here — distinct from one that ran and failed | Provider logic of any kind — an adapter; selection — `registry.py` |
 | `fake.py` | The `fake` backend: deterministic, offline, no network and no binary; a supplied non-text reply is refused by type name only — what tests and disconnected development run on | Real inference; it echoes a canned answer, so a green run on `fake` proves the plumbing, not the model |
 | `limits.py` | `timeout_seconds(adapter)`: the seconds one call of an adapter may take, its entry in config/project.json `models.timeout_seconds`, and `max_reply_bytes()`: the most one reply may hold, `models.max_reply_bytes`, both read through `scripts/config_loader.py`; an adapter with no timeout entry is `config_loader.NotSet`, a `ConfigError` naming the key and the entry to add, never an unbounded call | Ending the call — each adapter applies the limit itself; which adapter runs — `registry.py` |
 | `openai_compatible.py` | The `openai-compatible` backend: any server speaking the OpenAI chat-completions wire format (OpenAI, Ollama, vLLM, an internal gateway) via stdlib `urllib`, key from the environment variable `api_key_env` names, which must be listed in config/project.json `models.credential_env.openai-compatible`; that, a `base_url` that is not an http or https URL with a host and no user part, query or fragment, written without a space, a control character, a backslash or a non-ASCII letter, and a `base_url` whose host `models.allowed_hosts.openai-compatible` does not list, is a `ValueError` at construction. An unreachable endpoint (refused, no route, unknown host) raises `ModelUnavailable`; a redirect is refused as a `RuntimeError`; an HTTP error status from a reachable one is a `RuntimeError` naming the endpoint and the code, never the server's reason phrase; every HTTP-call exception is an owned error carrying only the endpoint, exception class and HTTP status when present, without the original message or displayed chain; only `stop` or null/absent `finish_reason` is accepted; every other reason raises public `IncompleteReply` with that reason before content is read; tool-call replies have no supported text completion here; a body ending before its announced `Content-Length` raises the sanitized response error naming `IncompleteRead`; non-text content is refused by type name only; an unexpected reply is described by its type and member count, never by a member's name; a reply body past `models.max_reply_bytes` is a `RuntimeError`, read no further than one byte past the cap; a call still running `models.timeout_seconds.openai-compatible` seconds after it started is ended, each name resolution, connect, send and read waiting only the time left: `ModelUnavailable` while connecting or sending, an owned `RuntimeError` naming only the endpoint and exception class while reading the reply. Checks decoded HTTP responses with `config_loader.check_json_depth`; nesting past `JSON_MAX_DEPTH` raises the existing sanitized response error, naming only the endpoint and `RecursionError`. | The Claude Code CLI — that is `claude_code_headless.py`; holding a key — the environment does; choosing where the key may go — config/project.json `models.allowed_hosts` does |
@@ -48,26 +48,26 @@ that is a defect, and it stays loud.
 ## Model-call failure paths
 
 The contract method is `run()`. There is no `complete()` method in this tree.
-`IncompleteReply` and `ModelStartError` are public `RuntimeError` subclasses,
-exported by `models`. The direct callers under `agents/` and `evals/` are:
+Every failed call is a `ModelFailed`; `IncompleteReply` and `ModelStartError` are its
+subclasses, all exported by `models`. An adapter you add raises it too. The direct callers under `agents/` and `evals/` are:
 
-| Caller | Incomplete reply or process start failure |
+| Caller | Incomplete reply or another failed call |
 |--------|------------------------------------------|
-| `agents/doc_reviewer/_brain.py` `_propose` | Logs the chunk path and incomplete reason, declines it and continues; start errors propagate to the entry point |
-| `agents/doc_reviewer/_step.py` `propose` | Logs and returns `None` for an incomplete reply; start errors propagate |
-| `agents/practice_refactor/_brain.py` `propose` | Logs and returns `None` for an incomplete reply, so the plan continues; start errors propagate |
-| `agents/index_enforcer/_brain.py` `summarize_gap` | Propagates either named error before assigning a summary; the eval harness records a case error |
-| `agents/wiki_navigator/_brain.py` `synthesize` | Propagates either named error; the eval harness records a case error and the MCP tool server returns `isError: true` |
-| `agents/triage/_brain.py` `triage` | Propagates either named error; its hook reports exit 1 and the eval harness records a case error |
-| `evals/_doers.py` `_prompt` | Propagates either named error to the harness |
-| `evals/_run.py` `_Counting.run` | Retains an incomplete reason even when an edit doer declines; `run_live` records a case error, continues and emits no candidate for that case; start errors follow the same case-error path |
+| `agents/doc_reviewer/_brain.py` `_propose` | Logs the chunk path and incomplete reason, declines it and continues; other failures propagate to the entry point |
+| `agents/doc_reviewer/_step.py` `propose` | Logs and returns `None` for an incomplete reply; other failures propagate |
+| `agents/practice_refactor/_brain.py` `propose` | Logs and returns `None` for an incomplete reply, so the plan continues; other failures propagate |
+| `agents/index_enforcer/_brain.py` `summarize_gap` | Propagates each named error before assigning a summary; the eval harness records a case error |
+| `agents/wiki_navigator/_brain.py` `synthesize` | Raises `IncompleteReply` for a blank reply and propagates each named error; the eval harness records a case error and the MCP tool server returns `isError: true` |
+| `agents/triage/_brain.py` `triage` | Raises `IncompleteReply` for a blank reply and propagates each named error; its hook reports exit 1 and the eval harness records a case error |
+| `evals/_doers.py` `_prompt` | Propagates each named error to the harness |
+| `evals/_run.py` `_Counting.run` | Retains an incomplete reason even when an edit doer declines; `run_live` records a case error, continues and emits no candidate for that case; other failures follow the same case-error path |
 
 There are no direct model calls in `scripts/`, including its `hooks/` directory.
 `scripts/doc_review.py`, `scripts/refactor_practice.py`,
 `scripts/hooks/on_stop_doc_review.py` and `scripts/hooks/on_stop_triage.py`
-report either escaped named error through the exit helper at exit 1, with the
-reason and no traceback. `scripts/run_evals.py` reports the harness results.
-Public agent library functions propagate a start failure to their caller.
+report an escaped `ModelFailed` through the exit helper at exit 1, with the
+reason and no traceback; a model that cannot be built is exit 2 before the run. `scripts/run_evals.py` reports the harness results.
+Public agent library functions propagate a failure to their caller.
 
 `agents/` depend on this dir: an agent asks the registry for a
 backend by name and calls `.run(prompt)`. To add a provider (an

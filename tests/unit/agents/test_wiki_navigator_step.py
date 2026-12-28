@@ -275,7 +275,9 @@ def _one_node_corpus(tmp_path):
     return str(path)
 
 
-@pytest.mark.parametrize("question", ["--help", "--root=elsewhere", "-alpha"])
+@pytest.mark.parametrize(
+    "question", ["--help", "--root=elsewhere", "-alpha", "alpha \ud800"]
+)
 def test_option_shaped_question_is_retrieved_as_text(tmp_path, question):
     path = Path(_one_node_corpus(tmp_path))
     corpus = json.loads(path.read_text("utf-8"))
