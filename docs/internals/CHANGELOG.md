@@ -2307,7 +2307,8 @@ version rather than a bare commit:
   raise it, or a subclass, instead of `RuntimeError`. An unknown `--model`, or one the settings
   do not allow, is refused with exit 2 before the run starts.
 - `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
-  `models.IncompleteReply` instead of returning it as an answer.
+  `models.IncompleteReply` instead of returning it as an answer. In the evals, a recorded
+  blank reply for one of them is a case error, not a low score.
 - A question or prompt that holds half a surrogate pair reaches the child process as its
   backslash escape, where it ended in `UnicodeEncodeError`.
 ### Security

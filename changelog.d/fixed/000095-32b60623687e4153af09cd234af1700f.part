@@ -1,2 +1,3 @@
 - `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
-  `models.IncompleteReply` instead of returning it as an answer.
+  `models.IncompleteReply` instead of returning it as an answer. In the evals, a recorded
+  blank reply for one of them is a case error, not a low score.
