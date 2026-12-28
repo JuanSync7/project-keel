@@ -294,7 +294,7 @@ def _running(argv, root, extra, grace, log=None):
             # The signal a terminal would send it, which pytest cleans up after.
             # A SIGTERM or SIGHUP has ended the session before it gets here.
             session.signal(signal.SIGINT)
-            session.wait_exit(time.monotonic() + grace)
+            session.let_exit(time.monotonic() + grace)
             raise
         finally:
             session.end()
@@ -340,18 +340,24 @@ def _follow(session, log):
     """Copy *log* to stdout from its start until the child of *session* has
     exited; its status."""
     sys.stdout.flush()
-    at = 0
+    at, end, code = 0, None, None
     while True:
-        code = session.exit_status()  # before the read, so the last one misses nothing
-        data = os.pread(log.fileno(), 65536, at)
-        while data:
+        if end is None:
+            code = session.exit_status()  # before the size, so end misses nothing
+            if code is not None:
+                # A descendant may go on writing: copy no further than this.
+                end = os.fstat(log.fileno()).st_size
+        data = os.pread(
+            log.fileno(), 65536 if end is None else min(65536, end - at), at
+        )
+        if data:
             at += len(data)
             sys.stdout.buffer.write(data)
-            data = os.pread(log.fileno(), 65536, at)
-        sys.stdout.buffer.flush()
-        if code is not None:
+            sys.stdout.buffer.flush()
+        elif end is None:
+            time.sleep(_POLL_S)
+        else:
             return code
-        time.sleep(_POLL_S)
 
 
 def run_goals(
@@ -378,7 +384,8 @@ def run_goals(
     After the first failure the rest are not-run, unless *keep_going*.
 
     The goals in *alongside* start once the first goal has passed and run beside
-    the rest; the output of each is shown whole, after the others. They run in
+    the rest; the output of each is shown after the others, up to where its log ends when
+    its exit is seen. They run in
     turn like the rest with a *runner* and off POSIX. A failing goal ends each
     one that comes after it."""
     if runner is None and grace is None:

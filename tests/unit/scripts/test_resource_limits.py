@@ -161,6 +161,24 @@ def test_reaped_leader_without_proc_or_waitid_still_probes_its_group(
     assert sent == [(123, 0)]
 
 
+@pytest.mark.parametrize("use_waitid", [False, True])
+def test_let_exit_keeps_the_leader_unreaped(
+    monkeypatch: pytest.MonkeyPatch, *, use_waitid: bool
+) -> None:
+    if not use_waitid:
+        monkeypatch.delattr(os, "waitid")
+    session = resource_limits.ChildSession(0)
+    with resource_limits.supervised(session):
+        resource_limits.start_child(
+            session, [_PY, "-c", "pass"], None, subprocess.DEVNULL, None
+        )
+        started = time.monotonic()
+        session.let_exit(started + 30)
+        assert time.monotonic() - started < 20
+        assert session.held() and session.proc.returncode is None
+        session.end()
+
+
 def test_default_runner_without_proc_returns_the_exited_leaders_status(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
