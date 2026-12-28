@@ -2229,8 +2229,8 @@ version rather than a bare commit:
 - A goal of `make verify` that uses the terminal no longer hangs the gate. The
   kernel stops a background process group that reads its terminal or changes
   the settings, and nothing continued it. Each goal runs in a session of its own
-  and cannot open `/dev/tty`, and when the gate has a terminal `PAGER` and
-  `GIT_PAGER` are `cat` for its goals.
+  and cannot open `/dev/tty`, and `PAGER` and `GIT_PAGER` are `cat` for its
+  goals.
 - check_M also refuses a `# ruff: disable[CODE]` comment that nothing closes, and a `# ruff: file-ignore[CODE]` comment, when a code is not declared for that path in `config/practices.json` `rulesets.ruff.per_file_ignores`. Such a comment hides a rule for the rest of the file, as `# ruff: noqa` does. A project that has one sees a new error naming the file and line: declare the code, or close the range with `# ruff: enable[CODE]`.
 - The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
 - Evidence and eval runners refuse unavailable git inside a repository before writing reports or removing stale artifacts; outside a repository their no-git behavior is preserved.

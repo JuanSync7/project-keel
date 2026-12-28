@@ -272,9 +272,11 @@ def test_failed_clone_redacts_source_in_child_output(tmp_path, monkeypatch, stre
 def test_a_failed_child_hides_only_the_lines_that_hold_an_at_sign(monkeypatch):
     output = "error: disk is full\nfatal: https://user:sample-token@example.invalid\n"
     monkeypatch.setattr(
-        ts.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, "", output),
+        ts.resource_limits,
+        "run_bounded",
+        lambda argv, *args, **kwargs: subprocess.CompletedProcess(
+            argv, 128, "", output
+        ),
     )
     with pytest.raises(ts.SnapshotError) as caught:
         ts._child(["git"], None, None, "git clone")

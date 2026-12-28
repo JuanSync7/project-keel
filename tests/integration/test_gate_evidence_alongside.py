@@ -374,9 +374,7 @@ def _read_out(proc, master):
 
 @pytest.mark.parametrize("alongside", ["side", ""])
 @pytest.mark.parametrize("terminal", [True, False])
-def test_goals_page_through_cat_only_when_the_writer_has_a_terminal(
-    made, terminal, alongside
-):
+def test_goals_page_through_cat_with_and_without_a_terminal(made, terminal, alongside):
     """A pager that found the terminal through stderr would wait for a key."""
     repo, env = made
     _script(repo, side='echo "pagers=$GIT_PAGER,$PAGER"\n')
@@ -392,7 +390,7 @@ def test_goals_page_through_cat_only_when_the_writer_has_a_terminal(
             start_new_session=True,
             timeout=_HANG_S,
         ).stdout
-    assert ("pagers=cat,cat" if terminal else "pagers=,") in text
+    assert "pagers=cat,cat" in text
 
 
 @pytest.mark.parametrize("alongside", ["side", ""])

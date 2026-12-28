@@ -2206,8 +2206,8 @@ continues both.
 starts and runs beside the other goals, which still run one after another. Their
 output comes first, as they produce it; the output of `test` follows, whole. It
 goes through a file, so pytest does not colour it. A goal cannot open `/dev/tty`:
-a prompt in one fails and does not wait. When the gate has a terminal, `PAGER` and
-`GIT_PAGER` are `cat` for its goals.
+a prompt in one fails and does not wait. `PAGER` and `GIT_PAGER` are `cat` for its
+goals.
 
 - **A failing goal stops the run.** The session of `test` is ended, SIGTERM first
   and SIGKILL after the grace named above, and the record says `not-run` for it.

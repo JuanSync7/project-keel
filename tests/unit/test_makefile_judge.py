@@ -5,6 +5,7 @@ summary: Small fixture Makefiles exercise guarded parsing, recipe expansion, mak
 
 from __future__ import annotations
 
+import shlex
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -1336,6 +1337,23 @@ def test_a_non_ascii_interpreter_path_in_an_assignment_is_accepted(
         f'{sys.executable} -m pytest --keel-full-gate --durations "$durations"'
     )
     assert judge.assert_full_pytests(command) == 1
+
+
+def test_an_interpreter_path_with_a_space_counts_only_when_quoted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "executable", "/opt/my python/bin/python")
+
+    def command(spelled: str) -> str:
+        return (
+            f"durations=$({spelled} scripts/config_get.py tests.durations) && "
+            f"{shlex.quote(sys.executable)} -m pytest --keel-full-gate "
+            '--durations "$durations"'
+        )
+
+    assert judge.assert_full_pytests(command(shlex.quote(sys.executable))) == 1
+    with pytest.raises(AssertionError, match="Unjudged pytest option value"):
+        judge.assert_full_pytests(command(sys.executable))
 
 
 @pytest.mark.parametrize(

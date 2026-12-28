@@ -73,6 +73,7 @@ from corpus_level import (  # noqa: E402
 )
 from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
+from module_identity import register_module  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -988,6 +989,8 @@ def main(argv=None) -> int:
     )
     return ExitCode.OK
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())

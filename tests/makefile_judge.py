@@ -1681,8 +1681,17 @@ def _full_pytests_on_line(line: list[_ShellToken], command: str) -> int:
                     not equals or option.startswith("--")
                 )
                 if option == "--durations" and "$" in value:
-                    binding = f"durations=$({shlex.quote(sys.executable)} scripts/config_get.py tests.durations)"
-                    valid = valid and entry.before[-2:] == (binding, "&&")
+                    # The raw path also counts when the shell reads it as one word.
+                    spelled = [shlex.quote(sys.executable)]
+                    if shlex.split(sys.executable) == [sys.executable]:
+                        spelled.append(sys.executable)
+                    valid = valid and entry.before[-2:] in [
+                        (
+                            f"durations=$({py} scripts/config_get.py tests.durations)",
+                            "&&",
+                        )
+                        for py in spelled
+                    ]
             _require(
                 valid,
                 "Unjudged pytest option value",
