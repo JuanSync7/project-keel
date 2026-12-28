@@ -523,8 +523,7 @@ def main(argv=None, root=None):
             _helper.ExitCode.USAGE,
             "child_env_copy: a path the copy would write through is a link",
             "; ".join(links),
-            "remove the link by hand (this script deletes nothing), then "
-            "run it again",
+            "remove the link by hand (this script deletes nothing), then run it again",
         )
     unreadable = [m for kind, m in copy.faults if kind == "unreadable"]
     if unreadable:
