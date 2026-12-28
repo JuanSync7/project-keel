@@ -9,12 +9,16 @@ The goals wait for each other's files, never for a length of time, so a test tha
 two goals at once can only pass when they do run at once.
 """
 
+import fcntl
 import json
 import os
+import pty
 import shutil
 import signal
 import subprocess
 import sys
+import termios
+import threading
 import time
 from pathlib import Path
 
@@ -272,6 +276,69 @@ def test_a_stop_signal_ends_every_goal_and_leaves_a_red_record(
     record = json.loads(gate_record._record_path(repo).read_text("utf-8"))
     assert record["reasons"] == ["incomplete"], record
     assert {t["result"] for t in record["targets"]} == {"not-run"}
+
+
+def _on_a_terminal(made, alongside):
+    """The writer in the foreground of a terminal of its own, and that terminal."""
+    repo, env = made
+    master, slave = pty.openpty()
+    try:
+        proc = subprocess.Popen(
+            _argv(alongside, ("first", "fast", "side")),
+            cwd=str(repo),
+            env=dict(env, TERM="xterm"),
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            start_new_session=True,
+            preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
+        )
+    finally:
+        os.close(slave)
+    return proc, master
+
+
+def _read_out(proc, master):
+    """What was written to the terminal until its last writer closed it. The writer
+    is killed after _HANG_S, which ends the read as well."""
+    text = b""
+    watchdog = threading.Timer(_HANG_S, proc.kill)
+    watchdog.start()
+    try:
+        while True:
+            try:
+                data = os.read(master, 65536)
+            except OSError:  # noqa: DROP001 -- Linux: every writer has closed it
+                break
+            if not data:
+                break
+            text += data
+    finally:
+        watchdog.cancel()
+        os.close(master)
+        proc.wait()
+    return text.decode("utf-8", "replace")
+
+
+@pytest.mark.parametrize("alongside", ["side", ""])
+@pytest.mark.parametrize(
+    "use",
+    [
+        "read key </dev/tty",
+        "stty -echo </dev/tty",
+        "bash -ic true",
+        "git --paginate log --format=the-log",
+    ],
+    ids=["reads", "sets", "interactive-shell", "pager"],
+)
+def test_a_goal_that_uses_the_terminal_does_not_stop_the_gate(made, use, alongside):
+    """The kernel stops a background group that touches its session's terminal,
+    and nothing would continue it."""
+    notes = _script(made[0], side=use + "\necho goal-over; touch side.over\n")
+    text = _read_out(*_on_a_terminal(made, alongside))
+    assert (notes / "side.over").exists(), text
+    assert "goal-over" in text
+    assert ("the-log" in text) == ("the-log" in use), text
 
 
 @pytest.mark.parametrize("named", ["sidle", "first"])

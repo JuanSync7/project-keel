@@ -2164,6 +2164,11 @@ version rather than a bare commit:
   commit-subject rule; they are `chore:` commits now.
 - `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 - A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.
+- A goal of `make verify` that uses the terminal no longer hangs the gate. Goals
+  ran in a background process group of the terminal's session, so the kernel
+  stopped one that read the terminal or changed its settings, `git log` with its
+  pager included. With a terminal, a goal now gets a session of its own and no
+  terminal to open, and `PAGER` and `GIT_PAGER` are `cat`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

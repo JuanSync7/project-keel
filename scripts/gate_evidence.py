@@ -295,14 +295,28 @@ def _stop_signals():
             signal.signal(n, handler or signal.SIG_DFL)
 
 
+def _has_terminal():
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+    except OSError:  # noqa: DROP001 -- the session has no terminal
+        return False
+    return True
+
+
 def _start(argv, root, added, running, log=None):
     """Start *argv* with the allowlisted environment plus *added* and no input,
     and add it to *running*. It gets a process group of its own, so that ending
-    the goal ends what its recipes started. Not a session of its own:
-    scripts/run_make_target.py ends what is in its session. With *log*, its
-    output goes there."""
-    held, child = None, None
-    if os.name == "posix":
+    the goal ends what its recipes started. With *log*, its output goes there.
+
+    With a terminal it gets a session of its own too: only the group in front may
+    use a session's terminal, and the kernel stops any other for good. Without
+    one it stays in this session, whose rest scripts/run_make_target.py ends."""
+    held, child, own = None, None, os.setpgrp if os.name == "posix" else None
+    if own and _has_terminal():
+        own = os.setsid
+        # A pager would wait for a key.
+        added = {"extra": dict(added.get("extra", {}), GIT_PAGER="cat", PAGER="cat")}
+    if own:
         # Blocked until *running* names the child: a stop that lands between the
         # fork and that line would leave a goal nobody ends.
         held = signal.pthread_sigmask(
@@ -310,7 +324,7 @@ def _start(argv, root, added, running, log=None):
         )
 
         def child():
-            os.setpgid(0, 0)
+            own()
             signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
     try:

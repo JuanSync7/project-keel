@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -2148,7 +2148,9 @@ with config/project.json `evidence.dir` = `.evidence`.
 **What runs at the same time.** `preflight` runs alone. Once it has passed, `test`
 starts and runs beside the other goals, which still run one after another. Their
 output comes first, as they produce it; the output of `test` follows, whole. It
-goes through a file, so pytest does not colour it. No goal reads the terminal.
+goes through a file, so pytest does not colour it. A goal cannot open `/dev/tty`:
+a prompt in one fails and does not wait. When the gate has a terminal, `PAGER` and
+`GIT_PAGER` are `cat` for its goals.
 
 - **A failing goal stops the run.** `test` and every process in its group are
   ended, SIGTERM first and SIGKILL five seconds later, and the record says
