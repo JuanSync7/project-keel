@@ -311,12 +311,20 @@ def worklist(root, today, skipped=None):
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
     )
     try:
+        if git_tree.head_commit(root) is None:
+            paths.update(_split(_git(root, "ls-files", "-z", "--", "*.md")))
+        else:
+            # Asked of git, not taken from the records below: they leave out a changed
+            # document nobody can read, which has to be reported.
+            changed = review_docs.modified_paths(root, brought=set())
+            if changed is None:
+                raise RestampError("git gave no list of changed files")
+            paths.update(p for p in changed if p.endswith(".md"))
         records = review_docs.collect(root)
     except git_tree.GitFailedError as exc:
         raise _unreadable_git(exc) from exc
     if records is None:
         raise RestampError("git gave no list of governed documents")
-    paths.update(relpath for relpath, _u, _last, modified in records if modified)
     floors = {relpath: last_commit for relpath, _u, last_commit, _m in records}
     for finding in review_docs.stale_findings(records, today.isoformat()):
         paths.add(finding["path"])
