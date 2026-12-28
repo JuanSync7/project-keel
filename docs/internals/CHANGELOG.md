@@ -1299,6 +1299,14 @@ version rather than a bare commit:
   in the template, so a minimal project loses about 1,020 lines and no gate.
   **On update**, a project that changed none of the moved cases merges cleanly; the
   upgrade guide says what an edited one does (issue #74, ADR-K-0033).
+- **Keel's own CI runs its test suite on five machines at once.**
+  `.github/workflows/suite-shards.yml` deals the suite out with
+  `tests/suite_shards.py`, and its last job, `suite`, fails unless the shares
+  together finished every collected case exactly once. On one machine the suite
+  took 61 and 102 minutes for the same commit. A push whose branch has an open
+  pull request no longer runs the suite a second time. A generated project gets
+  neither file and runs `make test` in `ci.yml` as before; that step now carries
+  an `if:` that holds only where `suite-shards.yml` is absent.
 - BREAKING: the gRPC server refuses calls past `transports.grpc.maximum_concurrent_rpcs` instead of queuing them without end. Left out, the limit is 32 or the worker count if that is higher; a set value below the worker count is refused. **Action:** if your project sets `transports.grpc.workers` above 32, set `maximum_concurrent_rpcs` to at least that value when you update, or leave the key out.
 - A generated project no longer receives the tests that only prove keel's own tools: the planted-fault cases of its gates, the end-to-end runs of the doc reviewer, the practice refactorer and the agent resume and stop paths, and, without the `edge_nginx` transport, the nginx edge test; the gates that judge your files still ship.
 ### Fixed
