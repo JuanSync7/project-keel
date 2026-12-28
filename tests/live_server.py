@@ -241,14 +241,16 @@ def rest_dir(root):
     return os.path.join(root, path)
 
 
-def _served_name(root, rest_dir_path, app):
-    """*app* named from *root*, as serve.py names it (`api.rest_fastapi.app:app`).
-    Under its bare name the transport's app.py is the module `app`, and src/app
-    cannot be imported."""
-    folder = os.path.relpath(str(rest_dir_path), str(root))
+def _served(root, rest_dir_path, app):
+    """(*app* named from *root*, the directory it is imported from, what follows that
+    on sys.path), all as serve.py has them, so an import made late in a startup or a
+    handler finds what it finds there: src/app, not the transport's app.py."""
+    root, rest = str(root), str(rest_dir_path)
+    folder = os.path.relpath(rest, root)
     if folder == os.curdir or folder.startswith(os.pardir):
-        return app
-    return ".".join(folder.split(os.sep)) + "." + app
+        return app, rest, []
+    name = ".".join(folder.split(os.sep)) + "." + app
+    return name, root, [os.path.join(root, "scripts"), os.path.join(root, "src"), rest]
 
 
 def loopback_opener():
@@ -316,7 +318,8 @@ _UNWINDLESS = tuple(
 # the server must end, so app imports see the normal module search and cache.
 _SERVER_LAUNCHER = """
 import _thread, os, runpy, sys
-fd = int(sys.argv.pop(1))
+fd, *beside = sys.argv.pop(1).split(os.pathsep)
+fd = int(fd)
 os.set_inheritable(fd, False)
 def watch_parent():
     try:
@@ -326,7 +329,7 @@ def watch_parent():
         import signal
         os.killpg(os.getpgrp(), signal.SIGKILL)
 _thread.start_new_thread(watch_parent, ())
-sys.path[0] = os.getcwd()
+sys.path[:1] = [os.getcwd(), *beside]
 runpy._run_module_as_main("uvicorn")
 """
 
@@ -368,7 +371,7 @@ class _Handle:
         self.env = env
         self.pid = pid
         self.port = port
-        self._timeout = request_timeout_s
+        self.timeout = request_timeout_s
         self._opener = loopback_opener()
 
     def request(self, method, path, body=None, headers=None):
@@ -382,7 +385,7 @@ class _Handle:
             self.base_url + path, data=data, headers=headers, method=method
         )
         try:
-            with self._opener.open(req, timeout=self._timeout) as resp:
+            with self._opener.open(req, timeout=self.timeout) as resp:
                 return resp.status, dict(resp.headers), resp.read()
         except urllib.error.HTTPError as exc:
             with exc:
@@ -436,7 +439,9 @@ def live_server(
     ready_timeout_s = (
         config["ready_timeout_s"] if ready_timeout_s is None else ready_timeout_s
     )
-    app = _served_name(root, rest_dir_path, config["app"]) if app is None else app
+    app_dir, beside = str(rest_dir_path), []
+    if app is None:
+        app, app_dir, beside = _served(root, rest_dir_path, config["app"])
     env = server_env(root)
     host = config["host"]
     port = free_port(host)
@@ -446,7 +451,7 @@ def live_server(
         "-",
         app,
         "--app-dir",
-        str(rest_dir_path),
+        app_dir,
         "--host",
         host,
         "--port",
@@ -463,7 +468,7 @@ def live_server(
         try:
             try:
                 proc = subprocess.Popen(
-                    cmd[:2] + [str(parent_read)] + cmd[2:],
+                    cmd[:2] + [os.pathsep.join([str(parent_read), *beside])] + cmd[2:],
                     cwd=str(root),
                     env=build_child_env(root=str(root), extra=env),
                     stdin=launcher,
@@ -503,8 +508,6 @@ def _load_app(rest_dir_path, app):
     # find_spec does not execute the named module, but imports its parents:
     # validate each parent before looking up a child that could import it.
     parts = module_name.split(".")
-    # Last, as a server started from this folder has it: a sibling by bare name.
-    sys.path.append(os.path.join(str(rest_dir_path), *parts[:-1]))
     for length in range(1, len(parts) + 1):
         name = ".".join(parts[:length])
         spec = importlib.util.find_spec(name)
@@ -641,20 +644,30 @@ def _walk_routes(kind, app_dir_path, app, *, factory=False, document=False):
 def rest_routes(root, rest_dir_path, timeout_s, app=None):
     """The `_walk_routes` record of the REST app, built in a child process so
     importing the app touches neither this process's modules nor its sys.path.
-    *app* defaults to `e2e.server.app`, the object the scenario server loads,."""
+    *app* defaults to `e2e.server.app`, the object the scenario server loads."""
+    app_dir, more = str(rest_dir_path), {"env": server_env(root)}
     if app is None:
-        app = _served_name(root, rest_dir_path, load_server_config(root)["app"])
-        rest_dir_path = root
-    env = server_env(root)
-    return app_routes(root, rest_dir_path, app, timeout_s, kind=_REST_KIND, env=env)
+        app = load_server_config(root)["app"]
+        app, app_dir, more["beside"] = _served(root, rest_dir_path, app)
+    return app_routes(root, app_dir, app, timeout_s, kind=_REST_KIND, **more)
 
 
 def app_routes(
-    root, app_dir_path, app, timeout_s, *, kind, factory=False, document=False, env=None
+    root,
+    app_dir_path,
+    app,
+    timeout_s,
+    *,
+    kind,
+    factory=False,
+    document=False,
+    env=None,
+    beside=(),
 ):
     """The `_walk_routes` record of the app `module:attribute` names, imported
     from *app_dir_path*, built in a child process by the walker of *kind*.
-    *factory* and *document* are `_walk_routes`'s; *env* is what the child gets more."""
+    *factory* and *document* are `_walk_routes`'s; *env* is what the child gets more, and
+    *beside* what follows *app_dir_path* on its sys.path."""
     try:
         proc = subprocess.run(
             [
@@ -665,6 +678,7 @@ def app_routes(
                 kind,
                 _FLAG[factory],
                 _FLAG[document],
+                *beside,
             ],
             cwd=str(root),
             env=build_child_env(root=str(root), extra=env),
@@ -741,16 +755,18 @@ def mcp_exchange(root, path, messages, timeout_s, extra_env=None):
 
 if __name__ == "__main__":
     # The child `app_routes` starts: argv is the app directory, the app, its
-    # kind, and the factory and document flags.
-    sys.stdout.write(
-        json.dumps(
+    # kind, the factory and document flags, and what follows on sys.path. Stdout
+    # carries the answer alone: whatever the app prints there goes to stderr.
+    sys.path[:0] = sys.argv[6:]
+    with os.fdopen(os.dup(1), "w", encoding="utf-8") as answer:
+        os.dup2(2, 1)
+        json.dump(
             _walk_routes(
                 sys.argv[3],
                 sys.argv[1],
                 sys.argv[2],
                 factory=sys.argv[4] == _FLAG[True],
                 document=sys.argv[5] == _FLAG[True],
-            )
+            ),
+            answer,
         )
-        + "\n"
-    )

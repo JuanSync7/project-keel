@@ -17,9 +17,9 @@ import sys
 # real, installed service (`pip install -e .`) drops these two lines.
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
-sys.path.append(os.path.join(_ROOT, "api", "rest_fastapi"))  # last: it holds an app.py
+sys.path.insert(0, _ROOT)
 
-from aad import build_aad_router, card_to_aad  # noqa: E402
+from api.rest_fastapi.aad import build_aad_router, card_to_aad  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 
 from backend.agent_surface import (  # noqa: E402

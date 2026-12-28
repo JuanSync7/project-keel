@@ -177,9 +177,8 @@ async def request():
     scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1',
              'method': 'GET', 'scheme': 'http', 'path': '/openapi.json',
              'raw_path': b'/openapi.json', 'query_string': b'', 'headers': []}
-    application = sys.modules['api.rest_fastapi.app'].app
-    async with application.router.lifespan_context(application):
-        await config.loaded_app(scope, receive, send)
+    # No startup: a project's own may import src/, which this path does not hold.
+    await config.loaded_app(scope, receive, send)
     assert messages[0]['status'] == 200
     document = json.loads(b''.join(m.get('body', b'') for m in messages))
     assert '/health' in document['paths']
@@ -221,6 +220,8 @@ def test_documented_agent_wiring_in_a_path_loaded_scratch_app(tmp_path, document
     root = tmp_path / "project"
     rest = root / "api/rest_fastapi"
     script_copy.copy_transport(root, _ROOT)
+    # A project's own catch-all route would answer for the wiring judged here.
+    (rest / "project_api.py").unlink(missing_ok=True)
     (root / "config").mkdir()
     shutil.copyfile(_ROOT / "config/project.json", root / "config/project.json")
     setup = """

@@ -5,29 +5,39 @@ layer: n/a
 summary: A client drives the REST transport's own routes - the health probe and creating a thing - over HTTP against the real server process, not an in-process client. These routes ship in every project, so this scenario survives the showcase prune.
 """
 
+from contextlib import closing
+from fnmatch import fnmatch
+from http.client import HTTPConnection
+
 import pytest
 
 pytestmark = [pytest.mark.e2e]
 
 
+def _answer(server, path):
+    """(status, media type) of a GET with no token or parameter. A redirect is the
+    answer, not followed, and the body is left unread: a stream has no end."""
+    address = server.base_url.partition("//")[2]
+    with closing(HTTPConnection(address, timeout=server.timeout)) as connection:
+        connection.request("GET", path)
+        answer = connection.getresponse()
+        return answer.status, answer.getheader("content-type", "").split(";")[0]
+
+
 def _undeclared(server):
-    """(path, status, media type) of each GET route whose answer to a caller with
-    no token its contract does not declare: 200, 401 or 403, and any 4xx from a
-    route that takes parameters, since none is sent."""
+    """(path, status, media type) of each GET route whose answer its contract does
+    not declare, by its own rules: a status, its class (`4XX`) or `default`, and a
+    media type or range where the contract names one."""
     wrong = []
     for path, item in sorted(server.json("GET", "/openapi.json")[1]["paths"].items()):
         route = item.get("get")
         if route is None:
             continue
-        status, headers, _body = server.request("GET", path)
-        media = headers.get("content-type", "").split(";")[0]
-        declared = route["responses"].get(str(status), {})
-        # FastAPI writes no media type for a status declared by description alone.
-        content = declared.get("content", {} if status == 200 else {media: {}})
-        allowed = status in (200, 401, 403) or (
-            400 <= status < 500 and route.get("parameters")
-        )
-        if not (declared and allowed and media in content):
+        status, media = _answer(server, path)
+        names = (str(status), "%dXX" % (status // 100), "default")
+        declared = [route["responses"][n] for n in names if n in route["responses"]]
+        content = declared[0].get("content") if declared else ()
+        if content is not None and not any(fnmatch(media, kind) for kind in content):
             wrong.append((path, status, media))
     return wrong
 

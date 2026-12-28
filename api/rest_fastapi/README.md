@@ -80,7 +80,12 @@ def greeting(request: Request):
     return {"greeting": request.app.state.greeting}
 ```
 
-Name what a test server needs in config/project.json `e2e.server.env`, or
-`e2e.server.secret_env` for a secret, and give a route that asks for a token
-`responses={401: {}}`. Serve the app through `serve.py`: started as `app:app` from
-this directory, it takes the name of the `src/app` package.
+- Read a setting in the startup, not at import: `make check-openapi` imports this
+  file with none set. Add a row for it to `docs/reference/settings.md`.
+- Name what a test server needs in config/project.json `e2e.server.env`, or
+  `e2e.server.secret_env` for a secret.
+- Declare each status a GET route answers, such as `responses={401: {}}`.
+- A catch-all route here takes every GET below its mount in `app.py`, not `/health`.
+- Import a second file beside this one as `api.rest_fastapi.<name>`.
+- Serve the app through `serve.py`: started as `app:app` from this directory, it
+  takes the name of the `src/app` package.

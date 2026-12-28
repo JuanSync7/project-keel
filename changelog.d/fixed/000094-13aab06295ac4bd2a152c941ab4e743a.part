@@ -1,7 +1,8 @@
 - **A project's own GET route may ask for a token.** The showcase's contract test
   judged every route of the app and failed one that answers 401. It judges the
   showcase's routes, still at 200 alone, and `tests/e2e/test_rest_over_socket.py`
-  holds every GET route to a status and media type its contract declares. The
+  holds every GET route to a status and media type its contract declares, whatever
+  they are; it follows no redirect and reads no body, so a stream does not hold it. The
   tests that run the REST app from a scratch directory copy its whole folder, so
   a module beside `app.py` no longer breaks them, and
   `tests/unit/backend/test_showcase.py` passes when it runs alone.

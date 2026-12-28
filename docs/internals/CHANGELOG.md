@@ -692,6 +692,7 @@ version rather than a bare commit:
   `api/rest_fastapi/app.py` mounts the `router` of `project_api.py` when a project
   writes that file, and the router's `lifespan` runs at startup. The template ships
   no `project_api.py`, so `copier update` leaves it alone while it updates `app.py`.
+  `/health` stays above that router, so a catch-all route in it cannot hide the probe.
   A project that added its routes to `app.py` changes nothing.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
@@ -2349,7 +2350,8 @@ version rather than a bare commit:
 - **A project's own GET route may ask for a token.** The showcase's contract test
   judged every route of the app and failed one that answers 401. It judges the
   showcase's routes, still at 200 alone, and `tests/e2e/test_rest_over_socket.py`
-  holds every GET route to a status and media type its contract declares. The
+  holds every GET route to a status and media type its contract declares, whatever
+  they are; it follows no redirect and reads no body, so a stream does not hold it. The
   tests that run the REST app from a scratch directory copy its whole folder, so
   a module beside `app.py` no longer breaks them, and
   `tests/unit/backend/test_showcase.py` passes when it runs alone.
@@ -2372,8 +2374,9 @@ version rather than a bare commit:
 - **A transport can import `src/app`.** `from app import X` in a transport found
   `api/rest_fastapi/app.py` when an editable install listed `src/` after the entry
   script's folder, and always under the end-to-end server. `project_imports` puts
-  the checkout's folders first, and the tests serve the app under the name
-  `serve.py` uses, `api.rest_fastapi.app:app`. Shipped tests put the transport's
+  the checkout's folders first, and the tests start the app under the name and the
+  import path `serve.py` gives it, `api.rest_fastapi.app:app`, so an import inside a
+  startup or a handler finds the package too. Shipped tests put the transport's
   folder last on the import path, so a test of `src/app` run after them finds the
   package. A server started as `app:app` from the transport's folder still takes
   the name. `serve.py` no longer blames the port alone for a failed startup, `make
