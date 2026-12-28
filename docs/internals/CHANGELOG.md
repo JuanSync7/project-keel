@@ -2222,6 +2222,9 @@ version rather than a bare commit:
   used to start, exit 0 when stopped and take part of the first one's calls; it
   now ends with FAILED and names the address, as any address that cannot be
   bound does.
+- An MCP server whose client goes away before its answer is written now ends the
+  session and exits 0, as it does when stdin closes, instead of failing with a
+  traceback.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

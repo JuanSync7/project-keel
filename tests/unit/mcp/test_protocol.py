@@ -18,6 +18,7 @@ import io
 import json
 import os
 import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -847,3 +848,26 @@ def test_a_request_limit_out_of_bound_is_refused_before_serving(
         p.config_loader.WrongValue, match=r"transports\.mcp\.max_request_bytes"
     ):
         p.run_stdio_server(server, root=str(tmp_path))
+
+
+# --- a client that is gone ----------------------------------------------------
+
+
+def test_a_client_gone_before_its_answer_ends_the_session_quietly():
+    """The client's end of the pipe closes while a request is in flight: that is
+    the end of the session, as a closed stdin is, never a traceback or the
+    interpreter's own failed flush at exit."""
+    child = subprocess.Popen(
+        [sys.executable, str(_ROOT / "mcp" / "action_server.py")],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=dict(os.environ),
+    )
+    child.stdout.close()
+    child.stdin.write(_list_request(1).encode() + b"\n")
+    child.stdin.close()
+    err = child.stderr.read().decode()
+    child.stderr.close()
+    assert child.wait(timeout=30) == 0, err
+    assert "Traceback" not in err and "BrokenPipe" not in err, err

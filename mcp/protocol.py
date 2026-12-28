@@ -14,6 +14,7 @@ request takes effect after its response.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -417,8 +418,8 @@ def serve_stdio(
     max_bytes: Optional[int] = None,
 ) -> None:
     """Run the server over newline-delimited JSON-RPC on stdin/stdout until
-    stdin ends, or, with *owner*, until a stop signal: at once while waiting
-    for a line, after the response while handling one. *stdin* is a binary
+    stdin ends or the client stops reading, or, with *owner*, until a stop
+    signal: at once while waiting for a line, after the response while handling one. *stdin* is a binary
     stream, so a byte that is not UTF-8 is a line to refuse rather than an
     error of the read; *max_bytes* bounds one line, this checkout's
     transports.mcp.max_request_bytes when None.
@@ -445,8 +446,13 @@ def serve_stdio(
             continue
         response = _answer(server, line)
         if response is not None:
-            tx.write(json.dumps(response) + "\n")
-            tx.flush()
+            try:
+                tx.write(json.dumps(response) + "\n")
+                tx.flush()
+            except BrokenPipeError:  # noqa: DROP001 -- the client is gone, which ends the session as a closed stdin does
+                # The unsent bytes stay buffered and would fail again at exit.
+                os.dup2(os.open(os.devnull, os.O_WRONLY), tx.fileno())
+                return
 
 
 def run_stdio_server(server: ToolServer, root: Optional[str] = None) -> None:
