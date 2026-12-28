@@ -38,7 +38,7 @@ def test_fill_rebuild_fill_keeps_unchanged_generated_summaries(tmp_path, monkeyp
             prompts.append(prompt)
             return "Generated summary."
 
-    def run(args):
+    def run(args, root):
         if args[0] == "scripts/jobs/build_corpus.py":
             return job.main(args[1:]), "", ""
         return 0, "[]", ""

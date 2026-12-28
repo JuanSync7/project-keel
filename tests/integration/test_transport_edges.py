@@ -165,7 +165,7 @@ def test_a_question_reaches_the_retrieval_child_off_its_command_line(
         seen.append(argv)
         return resource_limits.run_tool(argv, **kwargs)
 
-    monkeypatch.setattr("agents.wiki_navigator._brain.run_tool", run_tool)
+    monkeypatch.setattr("agents.gated_edits.run_tool", run_tool)
     (tmp_path / "config").mkdir()
     (tmp_path / config_loader.CONFIG_FILE).write_text("{}", encoding="utf-8")
     (tmp_path / "n.md").write_text("---\nvisibility: public\n---\n# N\n", "utf-8")

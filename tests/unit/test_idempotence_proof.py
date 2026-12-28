@@ -27,14 +27,16 @@ pytestmark = pytest.mark.unit
         'import pytest\n@pytest.mark.skipif(True, reason="disabled")\ndef test_writer():\n    """@covers scripts/writer.py"""\n',
         'import pytest\npytestmark = pytest.mark.skip(reason="disabled")\ndef test_writer():\n    """@covers scripts/writer.py"""\n',
         'import pytest\ndef test_writer():\n    """@covers scripts/writer.py"""\n    pytest.skip("disabled")\n',
+        # A condition pytest evaluates at run time may skip the case.
+        "import pytest\n@pytest.mark.skipif('False', reason='expression')\n"
+        'def test_writer():\n    """@covers scripts/writer.py"""\n',
         'from pytest import skip as stop\ndef test_writer():\n    """@covers scripts/writer.py"""\n    stop("disabled")\n',
     ],
 )
-def test_a_nonrunning_case_is_not_a_proof(tmp_path, monkeypatch, source):
+def test_a_nonrunning_case_is_not_a_proof(tmp_path, source):
     path = tmp_path / "test_proof.py"
     path.write_text(source, encoding="utf-8")
-    monkeypatch.setattr(proof, "__file__", str(path))
-    assert proof._covered_here() == set()
+    assert proof._covered_here(str(path)) == set()
 
 
 @pytest.mark.parametrize(
@@ -42,17 +44,15 @@ def test_a_nonrunning_case_is_not_a_proof(tmp_path, monkeypatch, source):
     [
         "",
         "import pytest\n@pytest.mark.skipif(False, reason='conditional')\n",
-        "import pytest\n@pytest.mark.skipif('False', reason='expression')\n",
     ],
 )
-def test_a_collected_case_is_a_proof(tmp_path, monkeypatch, decorator):
+def test_a_collected_case_is_a_proof(tmp_path, decorator):
     path = tmp_path / "test_proof.py"
     path.write_text(
         decorator + 'def test_writer():\n    """@covers scripts/writer.py"""\n',
         encoding="utf-8",
     )
-    monkeypatch.setattr(proof, "__file__", str(path))
-    assert proof._covered_here() == {"scripts/writer.py"}
+    assert proof._covered_here(str(path)) == {"scripts/writer.py"}
 
 
 def test_the_projects_collection_names_decide_which_case_is_a_proof(
@@ -62,11 +62,10 @@ def test_the_projects_collection_names_decide_which_case_is_a_proof(
     path.write_text(
         'def proof_writer():\n    """@covers scripts/writer.py"""\n', encoding="utf-8"
     )
-    monkeypatch.setattr(proof, "__file__", str(path))
     rule = proof.pytest_markers.CollectionRule(
         ("proof_",), ("Test",), ("test_*.py",), ()
     )
     monkeypatch.setattr(
         proof.pytest_markers, "collection_rule_from_ini", lambda *args: rule
     )
-    assert proof._covered_here() == {"scripts/writer.py"}
+    assert proof._covered_here(str(path)) == {"scripts/writer.py"}
