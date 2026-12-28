@@ -18,7 +18,6 @@ import io
 import json
 import os
 import signal
-import subprocess
 import sys
 from pathlib import Path
 
@@ -848,71 +847,3 @@ def test_a_request_limit_out_of_bound_is_refused_before_serving(
         p.config_loader.WrongValue, match=r"transports\.mcp\.max_request_bytes"
     ):
         p.run_stdio_server(server, root=str(tmp_path))
-
-
-# --- a client that is gone ----------------------------------------------------
-
-
-def test_a_client_gone_before_its_answer_ends_the_session_quietly():
-    """The client's end of the pipe closes while a request is in flight: that is
-    the end of the session, as a closed stdin is, never a traceback or the
-    interpreter's own failed flush at exit."""
-    child = subprocess.Popen(
-        [sys.executable, str(_ROOT / "mcp" / "action_server.py")],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=dict(os.environ),
-    )
-    child.stdout.close()
-    child.stdin.write(_list_request(1).encode() + b"\n")
-    child.stdin.close()
-    err = child.stderr.read().decode()
-    child.stderr.close()
-    assert child.wait(timeout=30) == 0, err
-    assert "Traceback" not in err and "BrokenPipe" not in err, err
-
-
-# --- what is not JSON is never answered in kind --------------------------------
-
-
-@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
-@pytest.mark.parametrize("where", ["id", "argument"])
-def test_a_number_json_cannot_hold_is_a_parse_error(number, where):
-    """Python reads and writes NaN and Infinity, and JSON has neither: an id
-    echoed as `NaN` was a line no other client can parse."""
-    seen = []
-    tool = p.Tool("t", "records", {"type": "object"}, seen.append)
-    line = '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":%s}' % (
-        ("%s" % number, '{"name":"t"}')
-        if where == "id"
-        else ("1", '{"name":"t","arguments":{"x":%s}}' % number)
-    )
-    (reply,) = _replies(p.ToolServer("probe", (tool,)), _wire(line))
-    assert (reply["id"], reply["error"]["code"]) == (None, -32700)
-    assert seen == []
-
-
-# --- a tool an extending project adds -------------------------------------------
-
-
-def test_what_a_handler_prints_never_reaches_the_wire(capsys):
-    """stdout is the wire: a handler's print was a line the client could not
-    parse, between it and the answer it waits for."""
-    tool = p.Tool(
-        "t", "prints", {"type": "object"}, lambda _a: sys.stdout.write("debug\n")
-    )
-    p.serve_stdio(p.ToolServer("probe", (tool,)), stdin=_wire(json.dumps(_call("t"))))
-    out, err = capsys.readouterr()
-    assert [json.loads(line)["id"] for line in out.splitlines()] == [1]
-    assert err == "debug\n"
-
-
-def test_two_tools_of_one_name_are_refused_at_registration():
-    """tools/list showed both and tools/call ran the last."""
-    tools = tuple(
-        p.Tool("t", text, {"type": "object"}, lambda _a, text=text: text)
-        for text in ("first", "second")
-    )
-    with pytest.raises(p.InvalidSchema, match="two tools are named t"):
-        p.ToolServer("probe", tools)

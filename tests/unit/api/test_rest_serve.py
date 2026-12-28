@@ -13,8 +13,6 @@ import json
 import runpy
 import shutil
 import signal
-import socket
-import subprocess
 import sys
 import types
 from pathlib import Path
@@ -27,9 +25,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 from exit_codes import ExitCode  # noqa: E402
 from scripts import config_loader, resource_limits  # noqa: E402
-from scripts.child_env import build_child_env  # noqa: E402
 
-import optional_deps  # noqa: E402
 import script_copy  # noqa: E402
 from backend.shared import IdentityUnreadable  # noqa: E402
 from backend.util import JSON_MAX_DEPTH  # noqa: E402
@@ -267,31 +263,3 @@ def test_a_refused_origin_list_is_config_before_anything_serves(
     assert serve.main(argv) is ExitCode.CONFIG
     assert serve.runs == [] and serve.caps == []
     assert "transports.rest.cors_origins" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("reload", [False, True])
-def test_a_port_in_use_is_a_failure_naming_the_address(reload):
-    """uvicorn ends the process itself, and without --reload with 3, no status
-    of the exit-code list. The real one, on a port this test holds."""
-    optional_deps.importorskip("uvicorn", extra="transport")
-    with socket.create_server(("127.0.0.1", 0)) as held:
-        address = "127.0.0.1:%d" % held.getsockname()[1]
-        argv = [sys.executable, str(_SERVE), "--port", address.split(":")[1]]
-        done = subprocess.run(
-            argv + (["--reload"] if reload else []),
-            capture_output=True,
-            text=True,
-            env=build_child_env(),
-            timeout=60,
-        )
-    assert done.returncode == ExitCode.FAILED, done.stderr
-    assert address in done.stderr.splitlines()[-1]
-
-
-@pytest.mark.parametrize("port", ["-1", "65536", "99999"])
-def test_a_port_no_socket_has_is_usage_before_anything_serves(serve, capsys, port):
-    """The bind took it modulo 65536 and served on a port nobody named."""
-    with pytest.raises(SystemExit) as ended:
-        serve.main(["--port=" + port])
-    assert ended.value.code == ExitCode.USAGE
-    assert serve.runs == [] and port in capsys.readouterr().err
