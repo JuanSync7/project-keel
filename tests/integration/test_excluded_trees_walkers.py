@@ -749,8 +749,8 @@ _INVENTORY = {
     ),
     "scripts/corpus_level.py": (
         (
-            ("sorted_tree", "os.walk(root, onerror=_refuse_listing(root))"),
-            ("walk_markdown", "os.walk(root, onerror=_refuse_listing(root))"),
+            ("sorted_tree", "os.walk(root, onerror=refuse)"),
+            ("walk_markdown", "os.walk(root, onerror=refuse)"),
         ),
         "reader",
         "walk_markdown and sorted_tree take the left-out set from their caller and skip it",
