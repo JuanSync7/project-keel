@@ -239,7 +239,7 @@ def test_only_a_ruff_range_comment_costs_a_token_scan(text, tokenized):
         if token.type == cs.tokenize.COMMENT
     ]
     assert any(opens) is tokenized
-    assert (cs._RUFF_RANGE_OPENS.search(text) is not None) is tokenized
+    assert cs._may_open_ruff_range(text) is tokenized
 
 
 def _raise(exc):

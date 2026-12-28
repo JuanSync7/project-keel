@@ -4647,10 +4647,6 @@ def _parses(text):
     return True
 
 
-# Every comment _open_ruff_ranges reports, so a text without one is not tokenized.
-_RUFF_RANGE_OPENS = re.compile(r"#\s*ruff\s*:\s*(?:disable|file-ignore)\s*\[")
-
-
 def _ruff_range(comment):
     """(action, codes) of a `# ruff: ACTION[CODE, ...]` comment, else None."""
     name, _, rest = comment[1:].partition(":")
@@ -4659,6 +4655,16 @@ def _ruff_range(comment):
     if name.strip() != "ruff" or not opened or not closed:
         return None
     return action.strip(), tuple(c.strip() for c in codes.split(",") if c.strip())
+
+
+def _may_open_ruff_range(text):
+    """True when a line of *text* is a comment _open_ruff_ranges may report, or
+    looks like one inside a string; where none is, *text* need not be tokenized."""
+    return ("disable" in text or "file-ignore" in text) and any(
+        (_ruff_range(line) or ("",))[0] in ("disable", "file-ignore")
+        for line in text.split("\n")
+        if line.startswith("#")
+    )
 
 
 def _open_ruff_ranges(tokens):
@@ -4718,7 +4724,7 @@ def _ruff_source_findings(practices):
             if fnmatch.fnmatchcase(path, pattern) and _is_name_list(codes)
             for code in codes
         }
-        ranged = _RUFF_RANGE_OPENS.search(text) is not None
+        ranged = _may_open_ruff_range(text)
         if not (ranged or _RUFF_FILE_DIRECTIVE.search(text)) and _parses(text):
             continue
         try:
