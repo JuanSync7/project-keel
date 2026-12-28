@@ -2249,6 +2249,9 @@ version rather than a bare commit:
 - Concurrent requests to the showcase API no longer slow each other down: 16
   searches from four clients took 21.8 s and now take 3.2 s, as from one client
   (measured over this repository's corpus). One thread at a time reads the tree.
+- `api/edge_nginx` says which nginx its configuration needs: `http2 on;` is
+  refused by nginx 1.24, which some distributions still install, and the older
+  spelling is named beside it.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
