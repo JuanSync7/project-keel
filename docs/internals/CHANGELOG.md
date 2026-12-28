@@ -2185,6 +2185,8 @@ version rather than a bare commit:
   back while the update was uncommitted.
 - A file `copier update` puts back keeps the group write permission the umask
   gives every other file, so a checkout a group shares stays writable.
+- `copier update` resolves a conflict that is only a document's date in a
+  repository with sha256 object names too. The job exited 2 there.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

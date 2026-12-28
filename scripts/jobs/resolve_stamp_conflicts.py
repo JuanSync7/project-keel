@@ -120,7 +120,6 @@ _MD = ".md"
 _DATE_FORMAT = "%Y-%m-%d"
 ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 _SCHEMA = re.compile(r"schema:[ \t]+[A-Za-z0-9][A-Za-z0-9_./-]*[ \t]*\r?\n\Z")
-_NULL_SHA = "0" * 40
 
 
 class JobError(Exception):
@@ -473,7 +472,8 @@ def run(root):
             failed.append("%s: %s" % (rel, e))
             continue
         mode, sha = stages["2"]
-        staged.append("0 %s\t%s\0%s %s 0\t%s\0" % (_NULL_SHA, rel, mode, sha, rel))
+        null = "0" * len(sha)  # 40, or 64 in a sha256 repository
+        staged.append("0 %s\t%s\0%s %s 0\t%s\0" % (null, rel, mode, sha, rel))
         resolved.append(rel)
     if staged:
         # One call, mode-0 removal before the stage-0 entry, as copier records

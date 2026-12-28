@@ -101,7 +101,7 @@ def _conflict(project, sides_dir, env, rel, base, theirs, style):
     assert r.returncode > 0, "no conflict for %s: %r" % (rel, r.stderr)
     staged = _git(project, env, "ls-files", "--stage", "--", rel).decode()
     mode, sha, _ = staged.split("\t")[0].split()
-    lines = ["0 %s\t%s" % ("0" * 40, rel), "%s %s 2\t%s" % (mode, sha, rel)]
+    lines = ["0 %s\t%s" % ("0" * len(sha), rel), "%s %s 2\t%s" % (mode, sha, rel)]
     for stage, path in ((1, base_path), (3, theirs_path)):
         blob = _git(project, env, "hash-object", "-w", str(path)).decode().strip()
         lines.append("%s %s %d\t%s" % (mode, blob, stage, rel))
@@ -114,7 +114,7 @@ def _conflict(project, sides_dir, env, rel, base, theirs, style):
     )
 
 
-def _repo(tmp_path, conflicts, style="merge"):
+def _repo(tmp_path, conflicts, style="merge", object_format="sha1"):
     """(project, env): a committed project, then *conflicts* applied as copier's
     inline update leaves them."""
     work = tmp_path / "gitwork"
@@ -124,7 +124,15 @@ def _repo(tmp_path, conflicts, style="merge"):
     project.mkdir()
     sides = tmp_path / "sides"
     sides.mkdir()
-    _git(project, env, "init", "-q", "-b", "main")
+    _git(
+        project,
+        env,
+        "init",
+        "-q",
+        "-b",
+        "main",
+        "--object-format=" + object_format,
+    )
     for rel, text in _CLEAN.items():
         _write(project, rel, text)
     for rel, (_, ours, _) in sorted(conflicts.items()):
@@ -150,6 +158,15 @@ def _job(project, env, *argv):
 def _unmerged(project, env):
     out = _git(project, env, "ls-files", "-u", "-z").decode()
     return sorted({e.split("\t", 1)[1] for e in out.split("\0") if "\t" in e})
+
+
+def test_a_stamp_conflict_is_resolved_in_a_sha256_repository(tmp_path):
+    texts = (_doc("2026-01-01"), _doc("2026-02-02"), _doc("2026-03-03"))
+    project, env = _repo(tmp_path, {"docs/a.md": texts}, object_format="sha256")
+    result = _job(project, env)
+    assert result.returncode == 0, result.stderr
+    assert _unmerged(project, env) == [], result.stderr
+    assert (project / "docs/a.md").read_text("utf-8") == texts[2]
 
 
 @pytest.mark.parametrize("style", ["merge", "diff3", "zdiff3"])
