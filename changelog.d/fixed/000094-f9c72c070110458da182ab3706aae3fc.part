@@ -1,0 +1,10 @@
+- **A transport can import `src/app`.** `from app import X` in a transport found
+  `api/rest_fastapi/app.py` when an editable install listed `src/` after the entry
+  script's folder, and always under the end-to-end server. `project_imports` puts
+  the checkout's folders first, and the tests serve the app under the name
+  `serve.py` uses, `api.rest_fastapi.app:app`. Shipped tests put the transport's
+  folder last on the import path, so a test of `src/app` run after them finds the
+  package. A server started as `app:app` from the transport's folder still takes
+  the name. `serve.py` no longer blames the port alone for a failed startup, `make
+  help` says which frontend proxies `/api`, and the README lists each file that
+  replacing the example touches.

@@ -18,6 +18,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import signal
 import socket
 import subprocess
@@ -53,6 +54,7 @@ __all__ = [
     "loopback_opener",
     "mcp_exchange",
     "rest_dir",
+    "server_env",
 ]
 
 _MANIFEST = os.path.join("config", "project.json")
@@ -86,16 +88,21 @@ def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def load_e2e_config(root):
-    """config/project.json's `e2e` block, refused by name when absent."""
+def _configured(root, *keys):
+    """([the value of each of *keys*], the manifest) of *root*'s config."""
     try:
         manifest = config_loader.read(str(root))
         got = config_loader.resolve(
-            manifest, config_loader.rows((_BLOCK,)), _MANIFEST, environ={}
+            manifest, config_loader.rows(*keys), _MANIFEST, environ={}
         )
     except config_loader.ConfigError as exc:
         raise LiveServerError("; ".join(exc.lines)) from exc
-    block = got[(_BLOCK,)]
+    return [got[key] for key in keys], manifest
+
+
+def load_e2e_config(root):
+    """config/project.json's `e2e` block, refused by name when absent."""
+    (block,), manifest = _configured(root, (_BLOCK,))
     if not isinstance(block, dict):
         raise LiveServerError("%s has no `%s` object" % (_MANIFEST, _BLOCK))
     return block, manifest
@@ -145,14 +152,7 @@ def load_apps_config(root):
     module is imported from (relative to *root*), the `module:attribute` that
     names it, whether that attribute is a factory the gate calls to get the app,
     and the `kind` of deriver that reads its routes (one of APP_KINDS)."""
-    try:
-        manifest = config_loader.read(str(root))
-        got = config_loader.resolve(
-            manifest, config_loader.rows((_BLOCK, _APPS)), _MANIFEST, environ={}
-        )
-    except config_loader.ConfigError as exc:
-        raise LiveServerError("; ".join(exc.lines)) from exc
-    apps = got[(_BLOCK, _APPS)]
+    (apps,), _manifest = _configured(root, (_BLOCK, _APPS))
     where = "%s.%s" % (_BLOCK, _APPS)
     for name, entry in apps.items():
         key = "%s.%s" % (where, name)
@@ -221,25 +221,34 @@ def load_mcp_config(root):
     return timeout, dict(env)
 
 
+def server_env(root):
+    """The variables a REST server under test starts with: `e2e.server.env`, and
+    for each name in `e2e.server.secret_env` a random value, new at each call, so
+    no secret's value is ever committed."""
+    keys = [(_BLOCK, _SERVER, key) for key in ("env", "secret_env")]
+    (plain, hidden), _manifest = _configured(root, *keys)
+    return {**plain, **{name: secrets.token_urlsafe(32) for name in hidden}}
+
+
 def rest_dir(root):
     """The REST transport's directory, from `transports.available.rest`."""
-    _block, manifest = load_e2e_config(root)
-    try:
-        got = config_loader.resolve(
-            manifest,
-            config_loader.rows(("transports", "available")),
-            _MANIFEST,
-            environ={},
-        )
-    except config_loader.ConfigError as exc:
-        raise LiveServerError("; ".join(exc.lines)) from exc
-    available = got[("transports", "available")]
+    (available,), _manifest = _configured(root, ("transports", "available"))
     path = available.get(_REST)
     if not isinstance(path, str) or not path:
         raise LiveServerError(
             "%s: `transports.available.%s` names no directory" % (_MANIFEST, _REST)
         )
     return os.path.join(root, path)
+
+
+def _served_name(root, rest_dir_path, app):
+    """*app* named from *root*, as serve.py names it (`api.rest_fastapi.app:app`).
+    Under its bare name the transport's app.py is the module `app`, and src/app
+    cannot be imported."""
+    folder = os.path.relpath(str(rest_dir_path), str(root))
+    if folder == os.curdir or folder.startswith(os.pardir):
+        return app
+    return ".".join(folder.split(os.sep)) + "." + app
 
 
 def loopback_opener():
@@ -351,19 +360,21 @@ def _stopped_on_termination(proc, stop_timeout_s):
 
 
 class _Handle:
-    """What a scenario holds: the base URL, the pid and a request method."""
+    """What a scenario holds: the base URL, the pid, a request method and `env`,
+    the `server_env` the server started with, so a caller can send its token."""
 
-    def __init__(self, base_url, pid, port, request_timeout_s):
+    def __init__(self, base_url, pid, port, request_timeout_s, env):
         self.base_url = base_url
+        self.env = env
         self.pid = pid
         self.port = port
         self._timeout = request_timeout_s
         self._opener = loopback_opener()
 
-    def request(self, method, path, body=None):
+    def request(self, method, path, body=None, headers=None):
         """(status, headers, body bytes); an HTTP error status is returned,
         not raised. A dict or list *body* is sent as JSON."""
-        data, headers = None, {}
+        data, headers = None, dict(headers or {})
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = _JSON
@@ -377,9 +388,9 @@ class _Handle:
             with exc:
                 return exc.code, dict(exc.headers), exc.read()
 
-    def json(self, method, path, body=None):
+    def json(self, method, path, body=None, headers=None):
         """(status, decoded JSON body)."""
-        status, _headers, raw = self.request(method, path, body)
+        status, _headers, raw = self.request(method, path, body, headers)
         return status, json.loads(raw.decode("utf-8"))
 
 
@@ -425,7 +436,8 @@ def live_server(
     ready_timeout_s = (
         config["ready_timeout_s"] if ready_timeout_s is None else ready_timeout_s
     )
-    app = config["app"] if app is None else app
+    app = _served_name(root, rest_dir_path, config["app"]) if app is None else app
+    env = server_env(root)
     host = config["host"]
     port = free_port(host)
     base_url = "http://%s:%d" % (_url_host(host), port)
@@ -453,7 +465,7 @@ def live_server(
                 proc = subprocess.Popen(
                     cmd[:2] + [str(parent_read)] + cmd[2:],
                     cwd=str(root),
-                    env=build_child_env(root=str(root)),
+                    env=build_child_env(root=str(root), extra=env),
                     stdin=launcher,
                     stdout=log,
                     stderr=subprocess.STDOUT,
@@ -470,7 +482,9 @@ def live_server(
                     _wait_ready(
                         proc, log, base_url + probe_path, config, ready_timeout_s
                     )
-                    yield _Handle(base_url, proc.pid, port, config["request_timeout_s"])
+                    yield _Handle(
+                        base_url, proc.pid, port, config["request_timeout_s"], env
+                    )
             finally:
                 _stop_group(proc, config["stop_timeout_s"])
         finally:
@@ -489,6 +503,8 @@ def _load_app(rest_dir_path, app):
     # find_spec does not execute the named module, but imports its parents:
     # validate each parent before looking up a child that could import it.
     parts = module_name.split(".")
+    # Last, as a server started from this folder has it: a sibling by bare name.
+    sys.path.append(os.path.join(str(rest_dir_path), *parts[:-1]))
     for length in range(1, len(parts) + 1):
         name = ".".join(parts[:length])
         spec = importlib.util.find_spec(name)
@@ -507,8 +523,12 @@ def _require_under(spec, directory, name):
     resolves to that module, not the app's file, and the walk would judge the
     wrong thing."""
     base = os.path.realpath(str(directory))
+    # Of a namespace package, the part searched first: a module found in another
+    # part is refused when its own spec comes here.
     found = (
-        [spec.origin] if spec.origin else list(spec.submodule_search_locations or [])
+        [spec.origin]
+        if spec.origin
+        else list(spec.submodule_search_locations or [])[:1]
     )
     if found and all(
         os.path.realpath(path) == base
@@ -621,17 +641,20 @@ def _walk_routes(kind, app_dir_path, app, *, factory=False, document=False):
 def rest_routes(root, rest_dir_path, timeout_s, app=None):
     """The `_walk_routes` record of the REST app, built in a child process so
     importing the app touches neither this process's modules nor its sys.path.
-    *app* defaults to `e2e.server.app`, the object the scenario server loads."""
-    app = load_server_config(root)["app"] if app is None else app
-    return app_routes(root, rest_dir_path, app, timeout_s, kind=_REST_KIND)
+    *app* defaults to `e2e.server.app`, the object the scenario server loads,."""
+    if app is None:
+        app = _served_name(root, rest_dir_path, load_server_config(root)["app"])
+        rest_dir_path = root
+    env = server_env(root)
+    return app_routes(root, rest_dir_path, app, timeout_s, kind=_REST_KIND, env=env)
 
 
 def app_routes(
-    root, app_dir_path, app, timeout_s, *, kind, factory=False, document=False
+    root, app_dir_path, app, timeout_s, *, kind, factory=False, document=False, env=None
 ):
     """The `_walk_routes` record of the app `module:attribute` names, imported
     from *app_dir_path*, built in a child process by the walker of *kind*.
-    *factory* and *document* are `_walk_routes`'s."""
+    *factory* and *document* are `_walk_routes`'s; *env* is what the child gets more."""
     try:
         proc = subprocess.run(
             [
@@ -644,7 +667,7 @@ def app_routes(
                 _FLAG[document],
             ],
             cwd=str(root),
-            env=build_child_env(root=str(root)),
+            env=build_child_env(root=str(root), extra=env),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,

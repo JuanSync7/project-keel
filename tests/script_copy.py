@@ -157,3 +157,15 @@ def copy_with_imports(dest, root, relpaths, *, recipes=()):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copy(os.path.join(str(root), *rel.split("/")), target)
     return written
+
+
+def copy_transport(dest, root, directory="api/rest_fastapi"):
+    """Copy the transport folder *directory* of *root* whole into *dest*, so a module
+    a project put beside app.py comes too, and link src/ and scripts/ from *root*."""
+    shutil.copytree(
+        os.path.join(root, directory),
+        os.path.join(dest, directory),
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    for name in ("src", "scripts"):
+        os.symlink(os.path.join(root, name), os.path.join(dest, name))

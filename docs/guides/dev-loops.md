@@ -467,7 +467,8 @@ key and two runs never collide. It is ready when `e2e.server.probe_path`
 every `e2e.server.probe_interval_s` (`0.1`); each request is bounded by
 `e2e.server.request_timeout_s` (`30`); and its process group gets SIGTERM, then
 SIGKILL after `e2e.server.stop_timeout_s` (`10`), even when the scenario
-fails, and when SIGTERM or SIGHUP ends the test run itself. An MCP scenario takes `mcp_session`, which speaks JSON-RPC to the real
+fails, and when SIGTERM or SIGHUP ends the test run itself. The app starts with
+the variables `e2e.server.env` and `e2e.server.secret_env` give it. An MCP scenario takes `mcp_session`, which speaks JSON-RPC to the real
 server over its stdio with `e2e.mcp_env` added to its environment. A marker
 counts only on a test pytest collects or in a `pytestmark`; one anywhere
 else is red. An endpoint

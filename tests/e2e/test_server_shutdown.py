@@ -220,7 +220,9 @@ def test_the_rest_server_exits_zero_on_sigterm():
         proc = subprocess.Popen(
             [sys.executable, str(serve), "--host", host, "--port", str(port)],
             cwd=str(_ROOT),
-            env=build_child_env(root=str(_ROOT)),
+            env=build_child_env(
+                root=str(_ROOT), extra=live_server.server_env(str(_ROOT))
+            ),
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,

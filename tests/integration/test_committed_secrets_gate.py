@@ -45,6 +45,7 @@ _LOADER = "scripts/config_loader.py"
 _DOTENV_ROW = ("secrets", "dotenv_files")
 _JSON_ROW = ("secrets", "json_files")
 _ALLOWLIST_ROW = ("child_env",)
+_SERVER_ROW = ("e2e", "server", "secret_env")
 # The only placeholders: .env.example ships a secret name with an empty
 # value, and a JSON config writes "not set" as "" or null. Anything else under
 # a secret name is a value, `changeme` and `${OTHER}` included.
@@ -92,14 +93,16 @@ def secret_names(keys):
 
 
 def policy(root, keys=config_loader.KEYS):
-    """{dotenv, json, allowlist, credentials}: the patterns, child_env.names and
-    every models.credential_env name of *root*'s config/project.json. Raises
+    """{dotenv, json, allowlist, credentials, server}: the patterns, child_env.names,
+    every models.credential_env name and the e2e.server.secret_env names, which are
+    secret with no KEYS row, of *root*'s config/project.json. Raises
     SecretGateError for a config the loader refuses."""
     try:
         manifest = config_loader.read(str(root))
         got = config_loader.resolve(
             manifest,
-            [k for k in keys if k.path in (_DOTENV_ROW, _JSON_ROW, _ALLOWLIST_ROW)],
+            [k for k in keys if k.path in (_DOTENV_ROW, _JSON_ROW, _ALLOWLIST_ROW)]
+            + list(config_loader.rows(_SERVER_ROW)),
             config_loader.CONFIG_FILE,
             environ={},
         )
@@ -124,6 +127,7 @@ def policy(root, keys=config_loader.KEYS):
         "json": list(got[_JSON_ROW]),
         "allowlist": sorted(allowlist),
         "credentials": sorted({n for v in credentials.values() for n in v}),
+        "server": sorted(got[_SERVER_ROW]),
     }
 
 
@@ -168,7 +172,7 @@ def rule_findings(rules, keys):
             "child; name it in models.credential_env instead",
         )
         for name in rules["allowlist"]
-        if any(k.secret for k in by_env.get(name, []))
+        if name in rules["server"] or any(k.secret for k in by_env.get(name, []))
     )
     return out
 
@@ -363,6 +367,7 @@ def judge(root, keys=config_loader.KEYS):
             "%s KEYS has no secret row -- zero secret names to judge" % _LOADER
         )
     rules = policy(root, keys)
+    names.update(rules["server"])
     files, in_repo = candidates(root)
     found = set(rule_findings(rules, keys))
     judged = {"names": sorted(names), "json": [], "dotenv": []}

@@ -120,7 +120,8 @@ def main(argv=None):
                 ExitCode.FAILED,
                 "the REST server could not start",
                 "%s:%d" % (args.host, args.port),
-                "read uvicorn's error above; a port in use needs another --port",
+                "read the error above: a startup that failed names what it needs, and "
+                "a port in use needs another --port",
             )
     return ExitCode.OK
 

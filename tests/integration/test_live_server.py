@@ -14,6 +14,7 @@ extra.
 import contextlib
 import json
 import os
+import runpy
 import signal
 import socket
 import subprocess
@@ -21,11 +22,13 @@ import sys
 import time
 from pathlib import Path
 
+import git_tree
 import pytest
 from scripts.child_env import build_child_env
 
 import live_server
 import optional_deps
+import script_copy
 
 optional_deps.importorskip("uvicorn", extra="transport")
 optional_deps.importorskip("fastapi", extra="transport")
@@ -232,3 +235,154 @@ def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
             str(_ROOT), str(app_dir), module + ":app", timeout, kind="fastapi-openapi"
         )
     assert not sentinel.exists(), "external module executed before refusal"
+
+
+_NEEDS_A_TOKEN = """
+import os
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Header, HTTPException
+
+@asynccontextmanager
+async def startup(app):
+    app.state.told = os.environ["GREETING"], os.environ["API_TOKEN"]
+    yield
+
+app = FastAPI(lifespan=startup)
+
+@app.get("/health")
+def health():
+    return {}
+
+@app.get("/mine")
+def mine(authorization: str = Header("")):
+    if authorization != "Bearer " + app.state.told[1]:
+        raise HTTPException(401)
+    return {"greeting": app.state.told[0]}
+"""
+
+
+def _service(root, **server):
+    """A scratch project whose REST app reads two variables when it starts."""
+    data = json.loads((_ROOT / "config/project.json").read_text(encoding="utf-8"))
+    data["e2e"]["server"].update(server)
+    rest = root / data["transports"]["available"]["rest"]
+    rest.mkdir(parents=True, exist_ok=True)
+    (rest / "app.py").write_text(_NEEDS_A_TOKEN, encoding="utf-8")
+    (root / "config").mkdir(exist_ok=True)
+    (root / "config/project.json").write_text(json.dumps(data), encoding="utf-8")
+    return str(root), str(rest)
+
+
+def test_a_service_that_needs_a_secret_starts_and_answers_its_caller(tmp_path):
+    root, rest = _service(tmp_path, env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
+    seen = set()
+    for _run in range(2):
+        with live_server.live_server(root, rest) as server:
+            token = server.env["API_TOKEN"]
+            assert server.request("GET", "/mine")[0] == 401
+            headers = {"Authorization": "Bearer " + token}
+            answer = server.json("GET", "/mine", headers=headers)
+            assert answer == (200, {"greeting": "hi"})
+            seen.add(token)
+    assert len(seen) == 2 and all(len(token) >= 32 for token in seen), seen
+    walked = live_server.rest_routes(root, rest, 30)["routes"]
+    assert "/mine" in {route["path"] for route in walked}
+
+
+# In place of uvicorn: imports the app serve.py names and runs its startup.
+_STUB_UVICORN = """
+import importlib, sys
+from fastapi.testclient import TestClient
+
+def run(app, **_options):
+    module, _, name = app.partition(":")
+    with TestClient(getattr(importlib.import_module(module), name)) as client:
+        sys.stdout.write(client.get("/greeting").text)
+"""
+
+
+@pytest.fixture
+def own_routes(tmp_path):
+    """A scratch project with the README's project_api.py, which also imports the
+    composition root by its bare name."""
+    text = (_ROOT / "api/rest_fastapi/README.md").read_text(encoding="utf-8")
+    module = text.split("```python\n", 1)[1].split("```", 1)[0]
+    root, stub = tmp_path / "project", tmp_path / "stub"
+    # Shipping one would hand the file to `copier update`.
+    assert not (_ROOT / "api/rest_fastapi/project_api.py").exists()
+    script_copy.copy_transport(root, _ROOT)
+    _service(root, env={"GREETING": "hi"})
+    (root / "api/rest_fastapi/app.py").write_bytes(
+        (_ROOT / "api/rest_fastapi/app.py").read_bytes()
+    )
+    (root / "api/rest_fastapi/project_api.py").write_text(
+        module + "\n\nfrom app import __all__ as composed  # noqa: E402\n",
+        encoding="utf-8",
+    )
+    stub.mkdir()
+    (stub / "uvicorn.py").write_text(_STUB_UVICORN, encoding="utf-8")
+    return root, stub
+
+
+def test_the_projects_own_routes_and_startup_run_in_every_server(own_routes):
+    root, stub = own_routes
+    rest = live_server.rest_dir(str(root))
+    with live_server.live_server(str(root), rest) as server:
+        assert server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+        assert server.json("GET", "/health")[0] == 200
+    walked = live_server.rest_routes(str(root), rest, 30)["routes"]
+    assert "/greeting" in {route["path"] for route in walked}
+    # src/ after serve.py's own folder, where an editable install puts it.
+    path = os.pathsep.join([str(stub), str(root / "src")])
+    served = subprocess.run(
+        [sys.executable, os.path.join(rest, "serve.py"), "--port", "1"],
+        cwd=str(root),
+        env=build_child_env(extra={"PYTHONPATH": path, "GREETING": "hi"}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (served.returncode, served.stdout) == (0, '{"greeting":"hi"}'), served.stderr
+
+
+def test_no_module_puts_the_transport_folder_first_on_the_import_path():
+    """Its app.py would answer `from app import X` in every module loaded later in
+    the same process, a project's own tests of src/app included."""
+    ahead = [
+        rel
+        for rel in git_tree.candidate_files(str(_ROOT))
+        if rel.endswith(".py") and rel != "tests/integration/test_live_server.py"
+        for line in (_ROOT / rel).read_text(encoding="utf-8").splitlines()
+        if "sys.path.insert(0" in line and "rest_fastapi" in line
+    ]
+    assert ahead == []
+
+
+def test_a_route_that_answers_an_undeclared_status_is_named(tmp_path):
+    rule = runpy.run_path(str(_ROOT / "tests/e2e/test_rest_over_socket.py"))
+    root, rest = _service(tmp_path, env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
+    app = Path(rest) / "app.py"
+    for source, wrong in (
+        (_NEEDS_A_TOKEN, [("/mine", 401, "application/json")]),
+        (_NEEDS_A_TOKEN.replace('"/mine"', '"/mine", responses={401: {}}'), []),
+        (_NEEDS_A_TOKEN.replace("401", "500"), [("/mine", 500, "application/json")]),
+    ):
+        app.write_text(source, encoding="utf-8")
+        with live_server.live_server(root, rest) as server:
+            assert rule["_undeclared"](server) == wrong
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        {"env": []},
+        {"secret_env": "API_TOKEN"},
+    ],
+    ids=["not-a-map", "not-a-list"],
+)
+def test_a_server_variable_the_harness_cannot_give_is_refused(tmp_path, server):
+    root, _rest = _service(tmp_path, **server)
+    with pytest.raises(
+        live_server.LiveServerError, match=r"e2e\.server\.(secret_)?env"
+    ):
+        live_server.server_env(root)

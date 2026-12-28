@@ -41,7 +41,7 @@ _OPTIONAL_MODULES = ("fastapi", "pydantic")
 
 def _schema() -> dict:
     """Build the JSON Schema from the pydantic AadDescriptor model."""
-    sys.path.insert(0, os.path.join(_ROOT, "api", "rest_fastapi"))
+    sys.path.append(os.path.join(_ROOT, "api", "rest_fastapi"))  # last: has app.py
     from aad import AAD_VERSION, AadDescriptor  # imported here so --help needs no deps
 
     schema = AadDescriptor.model_json_schema()

@@ -11,7 +11,6 @@ own limits. tests/e2e/test_server_shutdown.py starts the real server.
 import importlib.util
 import json
 import runpy
-import shutil
 import signal
 import sys
 import types
@@ -47,10 +46,7 @@ def _load_serve(path):
 def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
     real_root = tmp_path / "real"
     real_api = real_root / "api" / "rest_fastapi"
-    real_api.mkdir(parents=True)
-    for name in ("serve.py", "app.py", "schemas.py"):
-        shutil.copyfile(_SERVE.parent / name, real_api / name)
-    script_copy.copy_with_imports(real_root, _ROOT, ["scripts/import_paths.py"])
+    script_copy.copy_transport(real_root, _ROOT)
     (real_root / "config").mkdir()
     (real_root / "config/project.json").write_text("[]", encoding="utf-8")
 
