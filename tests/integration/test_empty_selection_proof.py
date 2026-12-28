@@ -1,0 +1,167 @@
+"""
+title: Integration — the empty-selection guard and the test-tier reader catch each case
+kind: tests
+layer: n/a
+summary: Proves on made-up tests that a skip-only selection fails, and that the reader of the test tiers follows includes and refuses one it cannot read.
+
+`make_targets.empty_test_selections` lists a marker that may be empty, with a reason. It
+goes stale, and the run fails, once a test of that marker runs. A run narrowed by a path
+or `-k` is never excused. An xfail counts as ran, and `--collect-only`, which runs
+nothing by design, keeps pytest's own exit code.
+
+The gate itself, test_empty_selection.py, ships to projects; its proof stays in the
+template (ADR K-0033).
+"""
+
+import shutil
+
+import pytest
+import test_empty_selection as gate
+from test_empty_selection import (
+    _FAIL,
+    _PASS,
+    _SKIP,
+    _add_test,
+    _make,
+    _pristine,  # noqa: F401 -- the autouse fixture that fills the scratch source
+    _pytest,
+    _recipe_scripts,
+    _scratch,
+    _tiers,
+    cs,
+)
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(shutil.which("make") is None, reason="make not installed"),
+]
+
+_XFAIL = (
+    "import pytest\n\n\n@pytest.mark.xfail(reason='known', strict=True)\n"
+    "def test_known():\n    assert False\n"
+)
+
+
+def test_a_skip_only_selection_fails(tmp_path):
+    root = _scratch(tmp_path)
+    _add_test(root, "smoke_skipped", "smoke", _SKIP)
+    code, out = _make(root, "smoke")
+    assert code != 0 and "zero tests ran" in out, out[-2000:]
+    code, out = _make(root, "test")
+    assert code != 0 and "zero tests ran" in out, out[-2000:]
+
+
+def test_a_declared_empty_selection_passes_with_its_reason(tmp_path):
+    reason = "no smoke surface yet"
+    root = _scratch(tmp_path / "empty", {"smoke": reason})
+    _add_test(root, "unmarked", None, _PASS)
+    code, out = _make(root, "smoke")
+    assert code == 0 and reason in out, out[-2000:]
+
+    root = _scratch(tmp_path / "passing")
+    _add_test(root, "smoke_passes", "smoke", _PASS)
+    code, out = _make(root, "smoke")
+    assert code == 0, out[-2000:]
+
+    root = _scratch(tmp_path / "xfail")
+    _add_test(root, "smoke_xfail", "smoke", _XFAIL)
+    code, out = _make(root, "smoke")
+    assert code == 0, out[-2000:]
+
+
+def test_a_declaration_goes_stale_once_a_test_runs(tmp_path):
+    root = _scratch(tmp_path, {"smoke": "no smoke surface yet"})
+    _add_test(root, "smoke_passes", "smoke", _PASS)
+    code, out = _make(root, "smoke")
+    assert code != 0, out[-2000:]
+    assert "stale: make_targets.empty_test_selections.smoke" in out, out[-2000:]
+
+
+def test_collect_only_and_real_failures_are_untouched(tmp_path):
+    root = _scratch(tmp_path / "co")
+    _add_test(root, "unmarked", None, _PASS)
+    code, out = _pytest(root, "--co", "-m", "smoke")
+    assert code == 5, out[-2000:]
+    assert "make_targets.empty_test_selections" not in out, out[-2000:]
+    # --setup-plan and --setup-only run a session with no call phase by design,
+    # so, like a listing, they keep pytest's own exit code.
+    for mode in ("--setup-plan", "--setup-only"):
+        code, out = _pytest(root, mode)
+        assert code == 0, (mode, out[-2000:])
+        assert "zero tests ran" not in out, (mode, out[-2000:])
+
+    root = _scratch(tmp_path / "fail")
+    _add_test(root, "fails", None, _FAIL)
+    _add_test(root, "skipped", None, _SKIP)
+    code, out = _pytest(root)
+    assert code == 1, out[-2000:]
+
+
+def test_a_narrowed_selection_is_named_and_never_declarable(tmp_path):
+    # A run narrowed by a path or -k is not "the whole suite", and a marker
+    # declaration cannot exempt it: the message says what was selected.
+    root = _scratch(tmp_path, {"smoke": "no smoke surface yet"})
+    _add_test(root, "unmarked", None, _PASS)
+    code, out = _pytest(root, "tests/test_unmarked.py", "-k", "zzz_nomatch")
+    assert code == 5, out[-2000:]
+    assert "the whole suite" not in out, out[-2000:]
+    assert "tests/test_unmarked.py" in out and "-k zzz_nomatch" in out, out[-2000:]
+    code, out = _pytest(root, "-m", "smoke", "-k", "zzz_nomatch")
+    assert code == 5, out[-2000:]
+    assert "-m smoke -k zzz_nomatch" in out, out[-2000:]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["-ktest_passes"],
+        ["-m=unit"],
+        ["tests/test_unit.py::test_passes"],
+        ["--deselect=tests/test_unit.py::test_other"],
+    ],
+)
+def test_full_gate_flag_refuses_command_line_narrowing(tmp_path, args):
+    root = _scratch(tmp_path)
+    _add_test(root, "unit", "unit", _PASS)
+    code, out = _pytest(root, "--keel-full-gate", *args)
+    assert code != 0 and "full gate" in out and "command line" in out, out[-2000:]
+
+
+def test_pytest_selections_reads_every_recipe_line():
+    text = "both:\n\t$(PY) -m pytest -m unit\n\t$(PY) -m pytest -m integration\n"
+    assert cs.pytest_selections([("Makefile", text)]) == {
+        "both": ("unit", "integration")
+    }
+
+
+def test_tiers_follow_nested_includes(tmp_path, monkeypatch):
+    (tmp_path / "mk").mkdir()
+    (tmp_path / "Makefile").write_text("include mk/a.mk\n", encoding="utf-8")
+    (tmp_path / "mk/a.mk").write_text("include mk/b.mk\n", encoding="utf-8")
+    (tmp_path / "mk/b.mk").write_text(
+        "area-unit:\n\t$(PY) -m pytest -m unit\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert _tiers() == {"area-unit": ("unit",)}
+
+
+def test_tiers_recipe_scripts_follow_included_prerequisites(tmp_path, monkeypatch):
+    (tmp_path / "Makefile").write_text(
+        "include area.mk\ntest: area-ready\n\t$(PY) -m pytest\n", encoding="utf-8"
+    )
+    (tmp_path / "area.mk").write_text(
+        "area-ready:\n\t$(PY) scripts/area_ready.py\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert _recipe_scripts() == ("scripts/area_ready.py",)
+
+
+@pytest.mark.parametrize(
+    "include", ["include absent.mk", "-include $(AREAS)", "sinclude mk/*.mk", None]
+)
+def test_tiers_refuse_a_makefile_they_cannot_read(tmp_path, monkeypatch, include):
+    if include is not None:
+        (tmp_path / "Makefile").write_text(include + "\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    with pytest.raises(AssertionError, match="Makefile"):
+        _tiers()
