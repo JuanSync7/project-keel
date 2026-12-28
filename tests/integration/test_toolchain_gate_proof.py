@@ -128,5 +128,10 @@ def test_a_release_and_its_installer_configured_apart_are_reported():
     assert next_workflow_faults(installing, None)
     assert next_workflow_faults(absent, "3.14")
     assert next_workflow_faults({}, None)
+    # A project that chose GitLab alone ships no workflow: only a release set
+    # with nothing to install it is a fault there.
+    assert next_workflow_faults({}, None, may_ship_none=True) == []
+    assert next_workflow_faults({}, "3.14", may_ship_none=True)
+    assert next_workflow_faults(installing, None, may_ship_none=True)
     assert next_workflow_faults(installing, "3.14") == []
     assert next_workflow_faults(absent, None) == []

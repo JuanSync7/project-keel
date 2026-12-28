@@ -320,10 +320,10 @@ def next_python_faults(python, python_next, floors):
     return faults
 
 
-def next_workflow_faults(workflows, python_next):
+def next_workflow_faults(workflows, python_next, *, may_ship_none=False):
     """Require an installer exactly when the second release is configured."""
     jobs = list(_jobs(workflows))
-    if not jobs:
+    if not jobs and not may_ship_none:
         return ["no workflow jobs judged"]
     installs = [
         (name, job_id)
@@ -352,4 +352,8 @@ def test_python_next_is_newer_and_satisfies_both_constraints():
 
 
 def test_python_next_and_its_workflow_installer_are_configured_together():
-    assert next_workflow_faults(_workflows(), _toolchain()["python_next"]) == []
+    may_ship_none = ci_adapters.ships_no_github_workflow(_ROOT)
+    python_next = _toolchain()["python_next"]
+    assert not next_workflow_faults(
+        _workflows(), python_next, may_ship_none=may_ship_none
+    )
