@@ -8,7 +8,8 @@ uvicorn raises the signal again once it has stopped; scripts/resource_limits.py
 shutdown_owner takes it, so the process does not die by the signal. Under `--reload`
 uvicorn's supervisor owns the signals and the stop line is not written. A refused
 setting, `transports.rest.cors_origins` included, is CONFIG before anything starts,
-or USAGE for a conflict hunk.
+or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
+FAILED.
 """
 
 import argparse
@@ -34,11 +35,18 @@ with project_imports(str(_ROOT)):
 _LIMITS = "config/project.json transports.serve"
 
 
+def port_number(text):
+    """A port a socket can have: a bind takes a larger one modulo 65536."""
+    if not 0 <= int(text) <= 65535:
+        raise argparse.ArgumentTypeError("%s is not from 0 to 65535" % text)
+    return int(text)
+
+
 def main(argv=None):
     """Serve api.rest_fastapi.app:app from the root on --host/--port."""
     parser = argparse.ArgumentParser(description="Serve the REST API under uvicorn.")
     parser.add_argument("--host", default="127.0.0.1", help="the address to bind")
-    parser.add_argument("--port", type=int, required=True, help="the TCP port")
+    parser.add_argument("--port", type=port_number, required=True, help="the TCP port")
     parser.add_argument(
         "--reload", action="store_true", help="restart on a source change (development)"
     )
@@ -95,14 +103,24 @@ def main(argv=None):
         )
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
     with project_imports(_ROOT), resource_limits.shutdown_owner("REST server"):
-        uvicorn.run(
-            "api.rest_fastapi.app:app",
-            app_dir=_ROOT,
-            host=args.host,
-            port=args.port,
-            reload=args.reload,
-            timeout_graceful_shutdown=grace,
-        )
+        try:
+            uvicorn.run(
+                "api.rest_fastapi.app:app",
+                app_dir=_ROOT,
+                host=args.host,
+                port=args.port,
+                reload=args.reload,
+                timeout_graceful_shutdown=grace,
+            )
+        except SystemExit:
+            # uvicorn's own way out of a start that failed, by a status the
+            # exit-code list does not hold.
+            return report(
+                ExitCode.FAILED,
+                "the REST server could not start",
+                "%s:%d" % (args.host, args.port),
+                "read uvicorn's error above; a port in use needs another --port",
+            )
     return ExitCode.OK
 
 

@@ -2214,6 +2214,44 @@ version rather than a bare commit:
 - Two files in one folder with names outside ASCII no longer stop the corpus
   build with one id for both. The id of such a file now holds its letters; ids
   of ASCII paths are unchanged.
+- `scripts/apply_refactor.py` refuses an edit whose `content`, `find` or
+  `replace` is not a string, and one that gives `content` beside `find` and
+  `replace`. A model reply with `"content": null` beside its find and replace
+  used to replace the whole file by the text `None`.
+- The gRPC server no longer shares its port. A second server on the same port
+  used to start, exit 0 when stopped and take part of the first one's calls; it
+  now ends with FAILED and names the address, as any address that cannot be
+  bound does.
+- An MCP server whose client goes away before its answer is written now ends the
+  session and exits 0, as it does when stdin closes, instead of failing with a
+  traceback.
+- An MCP request that holds `NaN`, `Infinity` or a number past the largest float
+  is answered with a parse error, -32700. An id of that kind used to be echoed,
+  which made the answer a line other JSON parsers refuse.
+- What an MCP tool handler prints goes to stderr, never into the JSON-RPC answers
+  on stdout, and an MCP server refuses to start with two tools of one name: both
+  were listed and only the last could be called.
+- `POST /things` answers 422 for a value no JSON answer can hold: `NaN`, a number
+  past the largest float or half a surrogate pair. FastAPI repeats the refused
+  value in its 422, which failed, so the client got a 500 and the log a
+  traceback. `api/rest_fastapi/app.py` covers every route's validation errors.
+- `api/rest_fastapi/serve.py` ends with FAILED and names the address when uvicorn
+  cannot start, for example on a port in use; it used to end with a status the
+  exit-code list does not hold. A `--port` outside 0 to 65535 is refused, where
+  99999 used to serve on another port.
+- The on-stop hooks take any payload: bytes that are not UTF-8 and a closed stdin
+  used to end a dry run with a traceback and exit 1, though a dry run never blocks
+  its event. A triage reply that UTF-8 cannot hold is printed with an escape
+  instead of being lost.
+- The index enforcer stores a model's summary on one line. A reply of several
+  lines was stored as it came, so a heading in it became a heading of
+  `wiki/llms.txt`.
+- Concurrent requests to the showcase API no longer slow each other down: 16
+  searches from four clients took 21.8 s and now take 3.2 s, as from one client
+  (measured over this repository's corpus). One thread at a time reads the tree.
+- `api/edge_nginx` says which nginx its configuration needs: `http2 on;` is
+  refused by nginx 1.24, which some distributions still install, and the older
+  spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
 ### Security
 

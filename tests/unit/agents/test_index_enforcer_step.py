@@ -443,6 +443,15 @@ def test_summarize_gap_sends_the_real_prompt_and_strips_the_reply():
     assert "title: Ingest\npath: src/ingest.py\n---\ndef ingest(): ..." in prompt
 
 
+def test_a_reply_of_several_lines_is_stored_as_one():
+    """A summary is one line wherever it is shown: a reply's own `# heading`
+    line became a heading of wiki/llms.txt."""
+    node = {"title": "t", "path": "p", "text_excerpt": "x"}
+    reply = "Reads events.\n\n# Not a section\r\n- [a](b)\n"
+    summary = summarize_gap(node, backend=_Seen(reply))
+    assert summary == "Reads events. # Not a section - [a](b)"
+
+
 def test_owner_report_uses_the_corpus_under_the_agent_root(tmp_path, monkeypatch):
     corpus = tmp_path / "wiki" / "corpus.json"
     corpus.parent.mkdir()

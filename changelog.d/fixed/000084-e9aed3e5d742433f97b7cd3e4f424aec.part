@@ -1,0 +1,3 @@
+- An MCP server whose client goes away before its answer is written now ends the
+  session and exits 0, as it does when stdin closes, instead of failing with a
+  traceback.

@@ -5,6 +5,7 @@ layer: n/a
 summary: The event-hook doer over agents.triage. A hook fires where it fires — a laptop without Claude Code, a CI runner with no key — so an unavailable model is a stated skip at exit 0, never a failed event; a model that runs and fails still raises. Dry-run (the default) never touches a model at all.
 """
 
+import io
 import sys
 from pathlib import Path
 
@@ -15,6 +16,7 @@ sys.path.insert(0, str(_ROOT / "scripts" / "hooks"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import model_budget  # noqa: E402
+import on_stop_doc_review as doc_review_hook  # noqa: E402
 import on_stop_triage as hook  # noqa: E402
 from models import ModelUnavailable  # noqa: E402
 
@@ -57,3 +59,29 @@ def test_dry_run_prints_the_preview_and_needs_no_model(monkeypatch, capsys):
     )
     assert hook.main(["payload"]) == 0
     assert "PREVIEW payload False" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("doer, agent", [(hook, "triage"), (doc_review_hook, "review")])
+@pytest.mark.parametrize("stdin", [b"caf\xe9 \x00", None], ids=["not-utf-8", "closed"])
+def test_a_dry_run_takes_any_payload_the_trigger_gives(monkeypatch, doer, agent, stdin):
+    """A dry run never blocks its event, and what the trigger writes is not the
+    hook's to choose: a byte that is not UTF-8 and a closed stdin are payloads."""
+    given = stdin and io.TextIOWrapper(io.BytesIO(stdin), encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", given)
+
+    def reached(*_args, **_kwargs):
+        raise ModelUnavailable("reached the agent")
+
+    monkeypatch.setattr(doer, agent, reached)
+    assert doer.main([]) == 0
+
+
+def test_a_reply_utf_8_cannot_hold_is_printed_not_lost(monkeypatch):
+    """The model was paid for the reply; half a surrogate pair in it, which a
+    JSON escape can carry, must not cost the whole text."""
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(hook, "triage", lambda *a, **k: "cause \ud800 found")
+    assert hook.main(["a failing job", "--execute"]) == 0
+    out.flush()
+    assert out.buffer.getvalue() == b"cause \\ud800 found\n"

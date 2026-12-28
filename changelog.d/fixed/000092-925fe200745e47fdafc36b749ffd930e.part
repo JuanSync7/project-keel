@@ -1,0 +1,3 @@
+- `api/edge_nginx` says which nginx its configuration needs: `http2 on;` is
+  refused by nginx 1.24, which some distributions still install, and the older
+  spelling is named beside it.

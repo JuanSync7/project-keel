@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
@@ -1777,3 +1778,24 @@ def test_missing_files_are_an_empty_showcase(tmp_path):
     sc = load_showcase(str(tmp_path), served_visibilities={"internal"}, **_RULES)
     assert sc.overview().name == tmp_path.name
     assert sc.overview().stats.docs == 0 and not sc.practice_items()
+
+
+def test_two_threads_never_read_the_tree_at_once():
+    """A reading is thousands of short system calls, each handing the
+    interpreter to another thread: two at once took over twice the time of one
+    after the other, so concurrent requests slowed the server down together."""
+    model = _sc()
+    inside = threading.Event()
+
+    def read():
+        with model.reading():
+            inside.set()
+
+    other = threading.Thread(target=read)
+    with model.reading():
+        other.start()
+        assert not inside.wait(0.2)
+        with model.reading():  # the holder's own nested accessor never waits
+            pass
+    other.join(10)
+    assert inside.is_set()
