@@ -2164,10 +2164,41 @@ version rather than a bare commit:
   commit-subject rule; they are `chore:` commits now.
 - `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 - A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.
+- A goal of `make verify` that uses the terminal no longer hangs the gate. Goals
+  ran in a background process group of the terminal's session, so the kernel
+  stopped one that read the terminal or changed its settings, `git log` with its
+  pager included. With a terminal, a goal now gets a session of its own and no
+  terminal to open, and `PAGER` and `GIT_PAGER` are `cat`.
 - check_M also refuses a `# ruff: disable[CODE]` comment that nothing closes, and a `# ruff: file-ignore[CODE]` comment, when a code is not declared for that path in `config/practices.json` `rulesets.ruff.per_file_ignores`. Such a comment hides a rule for the rest of the file, as `# ruff: noqa` does. A project that has one sees a new error naming the file and line: declare the code, or close the range with `# ruff: enable[CODE]`.
 - The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
 - `scripts/template_snapshot.py` hides only the lines of a failed git command's output that hold an `@`, where one such line hid all of them.
+- SIGQUIT (Ctrl-\) ends every goal of `make verify`, as Ctrl-C, SIGTERM and
+  SIGHUP do. It ended the evidence writer alone and left the goals running.
 - The two jobs that write document stamps, `stamp_docs.py` and `restamp_docs.py`, now stop with exit 2 and name the folder when one cannot be listed, instead of skipping its documents. Outside a git work tree only for `restamp_docs.py`, which otherwise asks git.
+- Ctrl-Z pauses the goals of `make verify` together with it, and `fg` continues
+  both. The goals ran on while the gate was paused.
+- Ctrl-C ends `make canary` at once: queued projects are not started, and the
+  running ones are ended with everything they started. It ran every queued
+  project first. A step past its timeout now ends its gate's goals too, each of
+  which has a process group of its own (keel checkout only).
+- `make secret-scan` refuses a shallow clone with exit 13 and names
+  `git fetch --unshallow`. It called the history clean having seen only the
+  fetched commits. The CI files keel ships already fetch the full history.
+- A file `copier update` kept because you had edited it stays removed once you
+  `git rm` it, as the update's own line advises. The next update step put it
+  back while the update was uncommitted.
+- A file `copier update` puts back keeps the group write permission the umask
+  gives every other file, so a checkout a group shares stays writable.
+- `copier update` resolves a conflict that is only a document's date in a
+  repository with sha256 object names too. The job exited 2 there.
+- The `openai-compatible` model backend accepts a complete reply whose
+  `finish_reason` is `eos`, a value some servers send where others send `stop`.
+- Search over the project's index reads words in any script: Cyrillic and Hindi
+  text was never found, and `résumé` matched a search for `sum`. Text written
+  without spaces, such as Japanese, is found by its whole run only.
+- Two files in one folder with names outside ASCII no longer stop the corpus
+  build with one id for both. The id of such a file now holds its letters; ids
+  of ASCII paths are unchanged.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

@@ -2151,7 +2151,9 @@ with config/project.json `evidence.dir` = `.evidence`.
 **What runs at the same time.** `preflight` runs alone. Once it has passed, `test`
 starts and runs beside the other goals, which still run one after another. Their
 output comes first, as they produce it; the output of `test` follows, whole. It
-goes through a file, so pytest does not colour it. No goal reads the terminal.
+goes through a file, so pytest does not colour it. A goal cannot open `/dev/tty`:
+a prompt in one fails and does not wait. When the gate has a terminal, `PAGER` and
+`GIT_PAGER` are `cat` for its goals.
 
 - **A failing goal stops the run.** `test` and every process in its group are
   ended, SIGTERM first and SIGKILL five seconds later, and the record says
@@ -2159,8 +2161,9 @@ goes through a file, so pytest does not colour it. No goal reads the terminal.
 - **The record does not depend on timing.** It is the record the same goals give
   one after another, and so is the exit code: the first failing goal's, in the
   order above.
-- **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM and SIGHUP end the
-  goals and then the writer itself, and the record stays red.
+- **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM, SIGHUP and
+  SIGQUIT (Ctrl-\) end the goals and then the writer itself, and the record stays red.
+  Ctrl-Z pauses the goals with the writer, and `fg` continues both.
 
 The Makefile's `GATE_ALONGSIDE` names the goals that may do this.
 `make verify GATE_ALONGSIDE=` runs every goal in turn. A name that is not one of

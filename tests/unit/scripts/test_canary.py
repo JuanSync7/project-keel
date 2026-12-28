@@ -16,6 +16,7 @@ gives the same verdicts.
 
 import json
 import os
+import signal
 import sys
 import tempfile
 import threading
@@ -30,6 +31,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import canary  # noqa: E402
 import run_date  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
+
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -138,6 +141,7 @@ def root(tmp_path, monkeypatch):
     (repo / "docs/internals").mkdir(parents=True)
     (repo / "docs/internals/CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
     monkeypatch.setattr(canary, "ROOT", str(repo))
+    monkeypatch.setattr(canary, "_interrupted", threading.Event())
     monkeypatch.delenv("KEEL_CANARY_SCRATCH", raising=False)
     systemp = tmp_path / "systemp"
     systemp.mkdir()
@@ -919,3 +923,62 @@ def test_a_refused_run_date_reports_the_remedy_for_its_own_cause(
     assert str(fault) in said
     assert ("edit that key" in said) is config
     assert ("evidence.run_date.env" in said) is not config
+
+
+# A step whose make starts its goal in a group of its own, as a gate does.
+_LASTING = (
+    "import os, subprocess, sys, time\n"
+    "goal = subprocess.Popen(['sleep', '60'], preexec_fn=os.setpgrp)\n"
+    "open(sys.argv[1], 'w').write('%d %d' % (os.getpid(), goal.pid))\n"
+    "time.sleep(60)\n"
+)
+
+
+def _lasting(started, timeout):
+    """A make whose every step runs until it is ended, and leaves its ids."""
+
+    def make(args, cwd, log):
+        note = started / os.path.basename(cwd)
+        argv = [sys.executable, "-c", _LASTING, str(note)]
+        return canary._spawn(argv, cwd, log, {}, timeout)
+
+    return make
+
+
+def _still_running(started):
+    ids = [int(i) for note in started.iterdir() for i in note.read_text().split()]
+    assert ids
+    return [i for i in ids if process_state.alive(i)]
+
+
+def test_an_interrupt_ends_the_running_projects_and_starts_no_other(root, tmp_path):
+    _config(root, answer_sets={"a": {}, "b": {}, "c": {}, "d": {}}, workers=2)
+    started = tmp_path / "started"
+    started.mkdir()
+
+    def interrupt():
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            notes = [n for n in started.iterdir() if n.read_text()]
+            if len(notes) == 2:
+                break
+            time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    threading.Thread(target=interrupt).start()
+    began = time.monotonic()
+    rc = canary.main(["--path", "fresh"], runner=_runner(make=_lasting(started, 60)))
+    assert rc == ExitCode.INTERRUPTED
+    assert time.monotonic() - began < 45
+    assert len(list(started.iterdir())) == 2
+    assert _still_running(started) == []
+
+
+def test_a_step_past_its_timeout_ends_with_all_it_started(root, tmp_path):
+    started = tmp_path / "started"
+    started.mkdir()
+    log = str(tmp_path / "log")
+    status, _ = _lasting(started, 2)([], str(tmp_path), log)
+    assert status < 0
+    assert "killed after 2 s" in Path(log).read_text("utf-8")
+    assert _still_running(started) == []

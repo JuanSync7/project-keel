@@ -1,0 +1,3 @@
+- A file `copier update` kept because you had edited it stays removed once you
+  `git rm` it, as the update's own line advises. The next update step put it
+  back while the update was uncommitted.
