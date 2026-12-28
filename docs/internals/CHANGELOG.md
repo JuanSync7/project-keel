@@ -2246,6 +2246,9 @@ version rather than a bare commit:
 - The index enforcer stores a model's summary on one line. A reply of several
   lines was stored as it came, so a heading in it became a heading of
   `wiki/llms.txt`.
+- Concurrent requests to the showcase API no longer slow each other down: 16
+  searches from four clients took 21.8 s and now take 3.2 s, as from one client
+  (measured over this repository's corpus). One thread at a time reads the tree.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
