@@ -29,7 +29,13 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def project(tmp_path):
     makefile_copy.copy_makefiles(tmp_path, _ROOT)
-    shutil.copytree(_ROOT / "scripts", tmp_path / "scripts")
+    # Another process may be writing bytecode here: a file that is renamed while
+    # it is copied fails the copy.
+    shutil.copytree(
+        _ROOT / "scripts",
+        tmp_path / "scripts",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
     (tmp_path / "config").mkdir()
     cfg = config_loader.read(str(_ROOT))
     cfg["venv"]["extras"] = ["dev"]

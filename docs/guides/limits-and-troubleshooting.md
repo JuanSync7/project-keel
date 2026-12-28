@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-26
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -130,8 +130,9 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   unknown status: the run is red at once, nothing is signalled, and its
   leftovers are named, or said to be unlisted without `/proc`.
   `scripts/gate_evidence.py` has no limit of its
-  own: run by `make verify` under the gate runner, it is inside the group the
-  runner ends.
+  own: run by `make verify` under the gate runner, it is inside the session the
+  runner ends. Each goal has a session of its own, which the writer ends when it
+  is stopped, and the goal's watcher ends when the writer is killed.
 - **The evidence record is evidence, not attestation.** `make verify` writes
   `.evidence/verify.json` (config/project.json `evidence.dir`) unsigned, in a
   directory any process of the same user can write. A consumer should match its
@@ -466,7 +467,8 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   temporary directory, and pytest's own `PYTEST_DEBUG_TEMPROOT` moves the
   basetemp past config/project.json `tests.scratch_root`. A run killed by
   SIGKILL or SIGTERM leaves its numbered basetemp behind; pytest's retention
-  count removes it in a later session.
+  count removes it in a later session. `make verify` ends the test run this way
+  when another goal fails beside it.
 - **What the secret layers cannot see.** The keyed gate,
   `tests/integration/test_committed_secrets_gate.py`, judges names: a value
   under a name no secret `KEYS` row declares, in a file type it does not parse

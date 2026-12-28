@@ -33,7 +33,7 @@ CI) call them. Each script is self-describing (`--help`) and safe to re-run.
 ```bash
 make check        # fast structural gate — runs anywhere, incl. Python 3.6
 make check-all    # the full deterministic suite (needs the project interpreter)
-make verify       # preflight + check-all + secret-scan + lint + typecheck + test + trace + eval + test-fe + test-sh (the everything gate)
+make verify       # preflight + check-all + secret-scan + lint + typecheck + trace + eval + test-fe + test-sh + test (the everything gate)
 ```
 
 Wire them once and forget:
@@ -2182,19 +2182,35 @@ does.
 commit, with what result. Something outside the repository, such as
 project-jarvis, can read that file instead of scraping a log. The verify
 recipe runs `scripts/gate_evidence.py`, which runs each goal (`preflight`, `check-all`,
-`secret-scan`, `lint`, `typecheck`, `test`, `trace`, `eval`, `test-fe`, `test-sh`) as its own make, in order. The writer then
+`secret-scan`, `lint`, `typecheck`, `trace`, `eval`, `test-fe`, `test-sh`, `test`) as its own make, in order. The writer then
 writes the record to `<evidence.dir>/<gate>.json`: `.evidence/verify.json`,
 with config/project.json `evidence.dir` = `.evidence`.
 
 **How a goal runs.** Each goal's make runs under the supervisor in
 `scripts/resource_limits.py`, which `scripts/run_make_target.py` also uses,
-with no time limit. It gets a session of its own and the writer's stdout and
-stderr. A process the goal leaves running in that session is ended, and it makes
-a goal that exited 0 a `fail`. A process that left the session (`setsid`) is
+with no time limit. It gets a session of its own, no input, and the writer's
+stdout and stderr. A process the goal leaves running in that session is ended,
+and it makes a goal that exited 0 a `fail`. A process that left the session (`setsid`) is
 neither ended nor reported, even while it holds the goal's output open. SIGTERM,
-SIGHUP or an interrupt ends the goal's session, leaves the red `incomplete`
-placeholder and exits 130. The writer waits config/project.json
+SIGHUP or an interrupt ends the session of every running goal, leaves the red
+`incomplete` placeholder and exits 130. The writer waits config/project.json
 `make_targets.gate_stop_grace_seconds` for a stopped goal before it kills it.
+
+**What runs at the same time.** `preflight` runs alone. Once it has passed, `test`
+starts and runs beside the other goals, which still run one after another. Their
+output comes first, as they produce it; the output of `test` follows, whole. It
+goes through a file, so pytest does not colour it.
+
+- **A failing goal stops the run.** The session of `test` is ended, SIGTERM first
+  and SIGKILL after the grace named above, and the record says `not-run` for it.
+  With `make -k verify` nothing is stopped.
+- **The record does not depend on timing.** It is the record the same goals give
+  one after another, and so is the exit code: the first failing goal's, in the
+  order above.
+
+The Makefile's `GATE_ALONGSIDE` names the goals that may do this.
+`make verify GATE_ALONGSIDE=` runs every goal in turn. A name that is not one of
+the gate's goals, or is its first one, is refused with exit 2 before any goal runs.
 
 `make preflight` refuses missing local installs before those goals run. Its
 frontend guard is shared with `make test-fe-unit`, `make test-fe-e2e` and

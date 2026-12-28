@@ -1323,7 +1323,7 @@ govern *how you work*; their executable analog — a loop a program runs unatten
   1 h 50 min after a generated-project failure
   (`docs/guides/dev-loops.md`).
 - **The gate is the judge.** "Done" means `make verify` (`preflight` + `check-all` + `secret-scan` + `lint` +
-  `typecheck` + `test` + `trace` + `eval` + `test-fe` + `test-sh`) is green; step transitions and completion gate on the
+  `typecheck` + `trace` + `eval` + `test-fe` + `test-sh` + `test`) is green; step transitions and completion gate on the
   real exit code, never on a model's self-report. A loop runs its gate through
   `scripts/run_make_target.py`, which runs only a target labelled inside
   `make_targets.gate_effects` and fails one that changed the tree (§7).

@@ -168,6 +168,7 @@ _exclude:
   - "tests/integration/test_exit_codes_through_make.py"
   - "tests/integration/test_fast_selection.py"
   - "tests/integration/test_finish_update.py"
+  - "tests/integration/test_gate_evidence_alongside.py"
   - "tests/integration/test_gate_evidence_record.py"
   - "tests/integration/test_gate_scan_work.py"
   - "tests/integration/test_hermetic_git_clone.py"

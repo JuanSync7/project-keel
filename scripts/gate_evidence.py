@@ -26,6 +26,12 @@ that git does not ignore, and git unavailable or failing inside a repository (ex
 
 It stops at the first failing goal unless make was given `-k`. Under `make -n`, `-q`
 or `-t` it passes the flag on and writes nothing.
+
+`--alongside` names goals that may run beside the others (config: the Makefile's
+GATE_ALONGSIDE). The first goal always runs alone. The record is the one the same
+goals give one after another: a goal after the first failing one, in the order
+given, is not-run, even when it had started. An interrupt or stop signal ends every
+goal that is running.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -39,6 +45,7 @@ or `-t` it passes the flag on and writes nothing.
 # member whose own syntax test_gate_scope holds to the floor, is loaded by name.
 
 import argparse
+import contextlib
 import datetime
 import importlib
 import json
@@ -47,6 +54,8 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
+import time
 import traceback
 import xml.etree.ElementTree as ET
 
@@ -92,6 +101,8 @@ _DRY_LETTERS = "nqt"
 # The jobserver's descriptors name pipes this process does not pass on; a
 # sub-make handed them would warn and run serially anyway.
 _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
+# How often the output of a goal that runs beside the others is copied.
+_POLL_S = 0.05
 
 
 class EvidenceConfigError(Exception):
@@ -258,45 +269,89 @@ def _stop_grace(root):
     )[_STOP_GRACE]
 
 
-def _supervised(argv, goal, root, extra, grace):
-    """`returncode` of *argv*, supervised as scripts/run_make_target.py runs its
-    make: a session of its own, ended on any exception or stop signal. What it
-    leaves running in that session is ended and makes a 0 a failure, in a line
-    that names *goal*: *argv* carries configured text. Its stdout and stderr
-    are this process's own, so a terminal stays a terminal and a slow reader of
-    them only slows the goal. start_child builds the environment and takes no
-    additions, so `env` sets *extra* (the run's date)."""
-    if extra:
-        argv = ["env"] + ["%s=%s" % pair for pair in sorted(extra.items())] + argv
+@contextlib.contextmanager
+def _running(argv, root, extra, grace, log=None):
+    """The session of *argv*, supervised as scripts/run_make_target.py runs its
+    make, with the allowlisted environment plus *extra* and no input. Left either
+    way, or on a stop signal, it is ended. Its stdout and stderr are this process's
+    own, so a terminal stays a terminal and a slow reader of them only slows the
+    goal; with *log*, both go there."""
     session = resource_limits.ChildSession(grace)
     sys.stdout.flush()
     with resource_limits.supervised(session):
         try:
-            resource_limits.start_child(session, argv, root, None, None, stdout=None)
-            code = session.wait_exit(float("inf"))
-            alive, leftovers = session.settled()
-            if alive:
-                ended = session.held()
-                session.end()
-        except BaseException:
-            session.end()
-            raise
-    if alive:
-        sys.stderr.write(
-            "gate_evidence: `%s` left processes running (%s), which %s\n"
-            % (
-                _shown(goal),
-                "; ".join(
-                    "%d %s" % (pid, _shown(resource_limits.program_name(command)))
-                    for pid, command in leftovers
-                )
-                or "unlisted",
-                "were ended" if ended else "may still run",
+            resource_limits.start_child(
+                session,
+                argv,
+                root,
+                subprocess.DEVNULL,
+                None if log is None else subprocess.STDOUT,
+                stdout=log,
+                extra=extra,
             )
+            yield session
+        except KeyboardInterrupt:
+            # The signal a terminal would send it, which pytest cleans up after.
+            # A SIGTERM or SIGHUP has ended the session before it gets here.
+            session.signal(signal.SIGINT)
+            session.wait_exit(time.monotonic() + grace)
+            raise
+        finally:
+            session.end()
+
+
+def _settled(session, goal, code):
+    """*code*, the status *goal* exited with, once its session is empty. What it
+    left running there is ended and makes a 0 a failure, in a line that names
+    *goal*: its argv carries configured text."""
+    alive, leftovers = session.settled()
+    if not alive:
+        return code
+    ended = session.held()
+    session.end()
+    _say(
+        "`%s` left processes running (%s), which %s"
+        % (
+            _shown(goal),
+            "; ".join(
+                "%d %s" % (pid, _shown(resource_limits.program_name(command)))
+                for pid, command in leftovers
+            )
+            or "unlisted",
+            "were ended" if ended else "may still run",
         )
-        if code == 0:
-            code = int(ExitCode.FAILED)
+    )
+    return int(ExitCode.FAILED) if code == 0 else code
+
+
+def _supervised(argv, goal, root, extra, grace):
+    """`returncode` of *argv*, the make of *goal*, run to its end."""
+    with _running(argv, root, extra, grace) as session:
+        code = _settled(session, goal, session.wait_exit(float("inf")))
     return subprocess.CompletedProcess(argv, code)
+
+
+def _say(text):
+    sys.stderr.write("gate_evidence: %s\n" % text)
+    sys.stderr.flush()
+
+
+def _follow(session, log):
+    """Copy *log* to stdout from its start until the child of *session* has
+    exited; its status."""
+    sys.stdout.flush()
+    at = 0
+    while True:
+        code = session.exit_status()  # before the read, so the last one misses nothing
+        data = os.pread(log.fileno(), 65536, at)
+        while data:
+            at += len(data)
+            sys.stdout.buffer.write(data)
+            data = os.pread(log.fileno(), 65536, at)
+        sys.stdout.buffer.flush()
+        if code is not None:
+            return code
+        time.sleep(_POLL_S)
 
 
 def run_goals(
@@ -311,6 +366,7 @@ def run_goals(
     dry_run=False,
     extra=None,
     grace=None,
+    alongside=(),
 ):
     """[{name, result, returncode, tests: None}] for each goal, run in order as
     `make <forward> <goal> JUNIT_XML=<junit_dir>/<goal>.xml` in *root* with the
@@ -319,40 +375,72 @@ def run_goals(
     goal that never reaches pytest is never credited with old counts; a
     *dry_run* deletes nothing. Output streams through. Each goal runs under
     _supervised, with *grace* or the configured one; *runner* stands in for it.
-    After the first failure the rest are not-run, unless *keep_going*."""
+    After the first failure the rest are not-run, unless *keep_going*.
+
+    The goals in *alongside* start once the first goal has passed and run beside
+    the rest; the output of each is shown whole, after the others. They run in
+    turn like the rest with a *runner* and off POSIX. A failing goal ends each
+    one that comes after it."""
     if runner is None and grace is None:
         grace = _stop_grace(root)
-    targets = []
-    stopped = False
+    results = [_not_run(goal) for goal in goals]
+    side = {}
+    if runner is None and os.name == "posix":
+        side = {i: None for i, g in enumerate(goals) if i and g in alongside}
     # No `extra=` at all when there is nothing to add: the helper then states,
     # at this call, that the child gets the allowlist and nothing else.
     added = {"extra": extra} if extra else {}
-    for goal in goals:
-        if stopped:
-            targets.append(_not_run(goal))
-            continue
+
+    def argv_of(goal):
         junit = _junit_path(junit_dir, goal)
         stale = os.path.join(root, junit)
         if not dry_run and os.path.lexists(stale):
             os.remove(stale)
         # JUNIT_XML last, so a forwarded variable of the same name loses.
-        argv = [make] + list(forward) + [goal, "JUNIT_XML=" + junit]
-        if runner is None:
-            proc = _supervised(argv, goal, root, extra, grace)
-        else:
-            proc = runner(argv, cwd=root, env=child_env.build_child_env(**added))
-        code = proc.returncode
-        targets.append(
-            {
-                "name": goal,
-                "result": "pass" if code == 0 else "fail",
-                "returncode": code,
-                "tests": None,
-            }
-        )
-        if code != 0 and not keep_going:
-            stopped = True
-    return targets
+        return [make] + list(forward) + [goal, "JUNIT_XML=" + junit]
+
+    def judged(i, code):
+        """Record goal *i*'s status; True when the run stops here."""
+        results[i]["result"] = "pass" if code == 0 else "fail"
+        results[i]["returncode"] = code
+        return code != 0 and not keep_going
+
+    first_bad = len(goals)
+    # Leaving the stack ends each goal still running beside the others.
+    with contextlib.ExitStack() as beside:
+        for i, goal in enumerate(goals):
+            if i in side:
+                continue
+            argv = argv_of(goal)
+            if runner is None:
+                proc = _supervised(argv, goal, root, extra, grace)
+            else:
+                proc = runner(argv, cwd=root, env=child_env.build_child_env(**added))
+            if judged(i, proc.returncode):
+                first_bad = i
+                break
+            if i == 0:
+                for j in side:
+                    log = beside.enter_context(tempfile.TemporaryFile())
+                    running = _running(argv_of(goals[j]), root, extra, grace, log)
+                    side[j] = (beside.enter_context(running), log)
+                    _say(
+                        "`%s` runs beside the goals below; its output follows them"
+                        % goals[j]
+                    )
+        for i, started in side.items():
+            if started is None or i > first_bad:
+                continue
+            _say("`%s`, which ran beside the goals above:" % goals[i])
+            if judged(i, _settled(started[0], goals[i], _follow(*started))):
+                first_bad = i
+    # What ran past the first failure is recorded as a run in turn records it,
+    # so the record does not depend on which goal was quicker.
+    for i in range(first_bad + 1, len(goals)):
+        if i in side and side[i] is not None:
+            _say("`%s` was stopped: `%s` failed" % (goals[i], goals[first_bad]))
+        results[i] = _not_run(goals[i])
+    return results
 
 
 def _not_run(goal):
@@ -520,7 +608,7 @@ def _parse(argv):
         description=(
             "Run a gate's make goals in order and write its evidence record to "
             "config/project.json evidence.dir as <gate>.json. Usage: "
-            "gate_evidence.py --gate <token> -- <make> <goal>..."
+            "gate_evidence.py --gate <token> [--alongside <goals>] -- <make> <goal>..."
         ),
     )
     ap.add_argument(
@@ -528,6 +616,12 @@ def _parse(argv):
         required=True,
         help="the gate's name: the record's file name and its `gate` field "
         "(lower-case letters, digits and '-')",
+    )
+    ap.add_argument(
+        "--alongside",
+        default="",
+        help="goals, separated by spaces, that may run beside the others once the "
+        "first goal has passed; empty runs every goal in turn",
     )
     return ap.parse_args(argv), command
 
@@ -577,6 +671,15 @@ def main(argv=None, runner=None, clock=None):
     bad = [g for g in goals if not _GOAL.fullmatch(g)]
     if bad:
         return _refuse("goal(s) %s are not make target tokens" % ", ".join(bad), usage)
+    alongside = args.alongside.split()
+    unknown = [g for g in alongside if g not in goals[1:]]
+    if unknown:
+        return _refuse(
+            "--alongside names %s, and only a goal of this gate after the first can "
+            "run beside the others" % ", ".join(repr(g) for g in unknown),
+            "name goals of the gate, or nothing to run them all in turn (make "
+            "verify reads them from GATE_ALONGSIDE)",
+        )
     try:
         policy = load_policy(root)
     except EvidenceConfigError as exc:
@@ -731,6 +834,7 @@ def main(argv=None, runner=None, clock=None):
             runner,
             extra=dated,
             grace=grace,
+            alongside=alongside,
         )
         for target in targets:
             if target["result"] != "not-run":
