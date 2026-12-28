@@ -645,6 +645,48 @@ def test_a_change_the_snapshot_cannot_include_is_refused_by_path(
     assert _git(repo, "show", "HEAD:a.txt") == "head\n"
 
 
+@pytest.mark.parametrize("held", ["file", "link"])
+def test_a_tracked_entry_replaced_by_a_folder_is_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    repo = _committed(tmp_path, monkeypatch)
+    if held == "link":
+        (repo / "a.txt").unlink()
+        os.symlink(str(tmp_path), str(repo / "a.txt"))
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "link")
+    (repo / "a.txt").unlink()
+    (repo / "a.txt" / "deep").mkdir(parents=True)
+    (repo / "a.txt" / "deep" / "x").write_text("new\n", encoding="utf-8")
+    snap, left_out = _snapshot(repo, tmp_path)
+    assert (snap / "a.txt" / "deep" / "x").read_text(encoding="utf-8") == "new\n"
+    assert not (snap / "a.txt").is_symlink()
+    assert left_out == {}
+    assert not (tmp_path / "deep").exists()
+
+
+@_NEEDS_USER
+def test_a_closed_folder_named_like_the_scratch_root_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git quotes the folder in its warning, so a name may hold the quote."""
+    repo = _committed(tmp_path, monkeypatch)
+    folder = repo / ".canary': rest"
+    _change(folder / "k.txt")
+    folder.chmod(0)
+    (tmp_path / "scratch").mkdir()
+    try:
+        with pytest.raises(ts.SnapshotError, match="could not open this folder"):
+            ts.snapshot_working_tree(
+                str(repo),
+                str(tmp_path / "scratch"),
+                hermetic_git.git_env_vars(tmp_path),
+                skip=(".canary",),
+            )
+    finally:
+        folder.chmod(0o700)
+
+
 @pytest.mark.parametrize("error", [PermissionError, FileNotFoundError])
 def test_a_copy_that_fails_is_a_snapshot_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[OSError]

@@ -236,7 +236,8 @@ def _child(argv, cwd, extra, what, errors="replace", skip=None):
     # Cut at each warning, not at each line: a folder name may hold a newline.
     warned = ("\n" + proc.stderr).split("\n" + _UNOPENED)[1:]
     for rest in warned if skip is not None else ():
-        folder = rest.split("': ", 1)[0].rstrip("/")
+        # git's reason holds no quote, a folder name may.
+        folder = rest.rsplit("': ", 1)[0].rstrip("/")
         if not _skipped(folder, skip):
             raise _refused(folder, "git could not open this folder")
     return proc.stdout
@@ -459,6 +460,7 @@ def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
     )
     below = {rel for rel in listed if _below(rel, flagged)}
     changed = [rel for rel in listed if rel not in below]
+    copied = set(changed)
     # Every refusal that `lstat` can give comes before the clone is altered.
     folders = set()
     for _, _, rel in index:
@@ -466,7 +468,9 @@ def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
             _state(template, rel, folders)
     try:
         for rel in changed:
-            if rel.endswith("/"):
+            # Below an entry that a folder replaces, the clone has the folder
+            # only once that entry is dealt with; _copy checks there.
+            if rel.endswith("/") or _below(rel, copied):
                 continue
             entry = _state(template, rel)
             if rel in untracked and entry and stat.S_ISLNK(entry.st_mode):
@@ -480,7 +484,6 @@ def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
     except PathEscape as exc:
         raise SnapshotError(str(exc)) from exc
     # Sorted, so a replaced folder is dealt with before what was under it.
-    copied = set(changed)
     for rel in sorted(copied | below | gitlinks | flagged):
         if _skipped(rel, skip):
             continue
