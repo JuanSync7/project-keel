@@ -419,6 +419,19 @@ def plan_edits(
                     or "no --allow file",
                 )
             )
+        # `str(None)` is the text "None": a value that is no string is refused,
+        # never spelled out into the file.
+        for key in ("content", "find", "replace"):
+            if key in e and not isinstance(e[key], str):
+                raise RefactorError(
+                    "edit %d: %s: %r must be a string, got %s"
+                    % (i, rel, key, type(e[key]).__name__)
+                )
+        if "content" in e and ("find" in e or "replace" in e):
+            raise RefactorError(
+                "edit %d: %s: 'content' beside 'find' and 'replace'; give one form"
+                % (i, rel)
+            )
         if path not in working:
             if not os.path.isfile(path):
                 raise RefactorError("edit %d: file does not exist: %s" % (i, rel))
@@ -440,10 +453,10 @@ def plan_edits(
             order.append(path)
             pairs[path] = []
         if "content" in e:  # full-file replacement
-            working[path] = str(e["content"])
+            working[path] = e["content"]
             pairs[path] = None
         elif "find" in e and "replace" in e:
-            find, replace = str(e["find"]), str(e["replace"])
+            find, replace = e["find"], e["replace"]
             working[path] = apply_one(working[path], find, replace)
             done = pairs[path]
             if done is not None:

@@ -2214,6 +2214,10 @@ version rather than a bare commit:
 - Two files in one folder with names outside ASCII no longer stop the corpus
   build with one id for both. The id of such a file now holds its letters; ids
   of ASCII paths are unchanged.
+- `scripts/apply_refactor.py` refuses an edit whose `content`, `find` or
+  `replace` is not a string, and one that gives `content` beside `find` and
+  `replace`. A model reply with `"content": null` beside its find and replace
+  used to replace the whole file by the text `None`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
