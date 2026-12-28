@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -2386,3 +2387,29 @@ def test_a_child_environment_refused_while_planning_stops_the_agents_run(
     with pytest.raises(gated_edits.ApplyStopped, match="child_env.names: refused"):
         gated_edits.apply(state, run, landed="applied", chunk_key="id")
     assert f.read_text() == "keep = 1\n"
+
+
+def test_a_fifo_at_the_lock_path_is_refused_before_it_is_opened(tmp_path):
+    """Opening a FIFO for reading blocks until a writer comes, so the lock path
+    is validated before the first open."""
+    _, spec = _spec(tmp_path)
+    lock = tmp_path / ".evidence/refactor-journal.json.lock"
+    lock.parent.mkdir()
+    os.mkfifo(lock)
+    raised = []
+
+    def run():
+        try:
+            ar.apply_and_gate(spec, root=str(tmp_path), gate="verify")
+        except config_loader.WrongValue as exc:
+            raised.append(exc)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(30)
+    blocked = worker.is_alive()
+    if blocked:
+        os.close(os.open(lock, os.O_WRONLY | os.O_NONBLOCK))
+        worker.join(30)
+    assert not blocked, "the run blocked opening the FIFO"
+    assert "regular files" in str(raised[0])

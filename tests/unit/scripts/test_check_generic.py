@@ -202,3 +202,35 @@ def test_tests_without_expected_values_say_so(tmp_path, monkeypatch, capsys, arg
     assert "no hardcoded answer keys" not in output.out
     if args:
         assert json.loads(output.out) == []
+
+
+@pytest.mark.parametrize(
+    "case, read",
+    [
+        ("{'given': 'input value/1', 'want': 'golden answer/42'}", "case['want']"),
+        ("('input value/1', 'golden answer/42')", "case[1]"),
+        (
+            "{'given': 'input value/1', 'want': {'key': 'golden answer/42'}}",
+            "case['want']['key']",
+        ),
+    ],
+)
+def test_only_the_compared_fields_of_a_case_are_goldens(tmp_path, case, read):
+    source = (
+        "@pytest.mark.parametrize('case', [%s])\n"
+        "def test_it(case):\n    assert f(case[0]) == %s\n" % (case, read)
+    )
+    (tmp_path / "test_example.py").write_text(source, encoding="utf-8")
+    found = cg.collect_expected(str(tmp_path))
+    assert "golden answer/42" in found
+    assert "input value/1" not in found
+
+
+@pytest.mark.parametrize("read", ["case", "case[key]", "case['absent']"])
+def test_a_field_that_cannot_be_picked_keeps_the_whole_case(tmp_path, read):
+    source = (
+        "@pytest.mark.parametrize('case', [{'want': 'golden answer/42'}])\n"
+        "def test_it(case):\n    assert f() == %s\n" % read
+    )
+    (tmp_path / "test_example.py").write_text(source, encoding="utf-8")
+    assert "golden answer/42" in cg.collect_expected(str(tmp_path))

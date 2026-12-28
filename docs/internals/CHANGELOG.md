@@ -2315,6 +2315,7 @@ version rather than a bare commit:
   neighbours do.
 - The release canary's fresh path runs the commands of the README Quickstart in the generated project, from a closed list, so a Quickstart that fails for a new user now fails the canary.
 - A structure check that adds a module global which run_checks does not reset fails a test, so no answer from one run reaches the next run in the same process.
+- Keel's own checks no longer pass or flag code wrongly in several cases: a `pytestmark` change whose order cannot be read now counts as not running, gate scope follows every import form and ignores a hook's trailing comment, aliased `closing` and `dataclass` imports are recognised, only the compared fields of a dictionary case count as expected answers, a FIFO at the refactor journal lock path is refused without blocking, and the generate-and-upgrade guide in a new project states which Python `scripts/` is held to.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

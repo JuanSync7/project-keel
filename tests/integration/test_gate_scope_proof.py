@@ -673,3 +673,44 @@ def test_the_hook_rev_is_read_from_the_ruff_repository(tmp_path, monkeypatch, en
     )
     monkeypatch.setattr(gate, "_ROOT", tmp_path)
     assert _ruff_hook_revs() == ["1.0"]
+
+
+@pytest.mark.parametrize(
+    "statement, module",
+    [
+        ("from . import newer", "jobs/newer.py"),
+        ("from .. import newer", "newer.py"),
+        ("from ..pkg import newer", "pkg/newer.py"),
+        ("import pkg.newer", "pkg/newer.py"),
+        ("from pkg import newer", "pkg/__init__.py"),
+        ("from pkg.newer import name", "pkg/newer.py"),
+        ("import scripts.newer", "newer.py"),
+    ],
+)
+def test_every_import_form_reaches_the_module_it_loads(
+    tmp_path, monkeypatch, statement, module
+):
+    target = tmp_path / "scripts" / module
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("", encoding="utf-8")
+    entry = tmp_path / "scripts/jobs/entry.py"
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text(statement + "\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert target in gate._local_imports(entry)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "      entry: ./lint # replaces python3\n",
+        "  - id: lint  # entry: python3 was here\n",
+    ],
+)
+def test_a_comment_does_not_make_a_python_hook(text):
+    assert _python3_hook_commands(text) == []
+
+
+def test_a_hash_inside_quotes_hides_no_python3():
+    with pytest.raises(AssertionError, match="on one line"):
+        _python3_hook_commands("      entry: sh -c 'echo \" #\"; python3 x.py'\n")

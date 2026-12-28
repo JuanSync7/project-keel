@@ -271,3 +271,11 @@ def test_template_floor_regressions_are_excluded_from_generated_projects():
     yaml = optional_deps.importorskip("yaml", extra="template")
     questions = yaml.safe_load((_ROOT / "copier.yml").read_text(encoding="utf-8"))
     assert "tests/integration/test_template_python_floor.py" in questions["_exclude"]
+
+
+@pytest.mark.parametrize(
+    "guide", ["generate-and-upgrade.md", "generate-and-upgrade.md.jinja"]
+)
+def test_both_upgrade_guides_say_which_python_scripts_are_held_to(guide):
+    text = (_ROOT / "docs/guides" / guide).read_text(encoding="utf-8")
+    assert "tool.ruff.per-file-target-version" in text

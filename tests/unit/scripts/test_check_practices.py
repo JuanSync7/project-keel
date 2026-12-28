@@ -491,3 +491,23 @@ def test_a_token_list_of_the_wrong_shape_is_refused(project, capsys, tokens, nam
     captured = capsys.readouterr()
     assert "config/practices.json: %s is " % named in captured.err, captured.err
     assert "no smells" not in captured.out, captured.out
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from contextlib import closing as managed\nwith managed(connect(p)): pass",
+        "from contextlib import aclosing as a\nasync def f():\n"
+        "    async with a(connect(p)): pass",
+    ],
+)
+def test_a_closing_adapter_imported_under_another_name_is_managed(source):
+    assert cp.find_acquire_no_cm(ast.parse(source), ["connect"]) == []
+
+
+def test_a_dataclass_imported_under_another_name_declares_slots():
+    source = (
+        "from dataclasses import dataclass as dc\n"
+        "# hot-path\n@dc(slots=True)\nclass A:\n    x: int\n"
+    )
+    assert cp.find_hotpath_no_slots(ast.parse(source), [2]) == []

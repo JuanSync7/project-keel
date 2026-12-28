@@ -275,9 +275,24 @@ def _has_slots(cls):
     return False
 
 
-def _dataclass_slots(cls):
+def _spellings(func, imported):
+    """A called name as written, as the file's imports spell it out, and its
+    last segment."""
+    full = _dotted_name(func) or ""
+    first, dot, rest = full.partition(".")
+    origins = [o + dot + rest for o in sorted(imported.get(first, ()))]
+    return [full, *origins, _callee_name(func)]
+
+
+def _names_one_of(func, imported, names):
+    return any(s and s.rsplit(".", 1)[-1] in names for s in _spellings(func, imported))
+
+
+def _dataclass_slots(cls, imported):
     for dec in cls.decorator_list:
-        if isinstance(dec, ast.Call) and _callee_name(dec.func) == "dataclass":
+        if isinstance(dec, ast.Call) and _names_one_of(
+            dec.func, imported, ("dataclass",)
+        ):
             for kw in dec.keywords:
                 if kw.arg == "slots" and _is_true(kw.value):
                     return True
@@ -288,6 +303,7 @@ def find_hotpath_no_slots(tree, marker_lines):
     """A class tagged `# hot-path` that declares neither __slots__ nor
     dataclass(slots=True)."""
     out = []
+    imported = _imported_names(tree)
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
@@ -295,7 +311,7 @@ def find_hotpath_no_slots(tree, marker_lines):
         dec_lines = [getattr(d, "lineno", start) for d in node.decorator_list]
         top = min([start] + dec_lines)
         marked = any(top - 2 <= ln <= start for ln in marker_lines)
-        if not marked or _has_slots(node) or _dataclass_slots(node):
+        if not marked or _has_slots(node) or _dataclass_slots(node, imported):
             continue
         out.append(
             {
@@ -308,7 +324,7 @@ def find_hotpath_no_slots(tree, marker_lines):
     return out
 
 
-def _managed_ids(tree):
+def _managed_ids(tree, imported):
     """Node ids of what a `with` closes: each context expression, and the
     argument of a closing adapter used as one."""
     ids = set()
@@ -320,7 +336,7 @@ def _managed_ids(tree):
             ids.add(id(expr))
             while (
                 isinstance(expr, ast.Call)
-                and _callee_name(expr.func) in _CLOSING_ADAPTERS
+                and _names_one_of(expr.func, imported, _CLOSING_ADAPTERS)
                 and expr.args
             ):
                 expr = expr.args[0]
@@ -334,15 +350,11 @@ def find_acquire_no_cm(tree, acquire_names):
     or as the file's imports spell it out."""
     acq = set(acquire_names or [])
     imported = _imported_names(tree)
-    managed = _managed_ids(tree)
+    managed = _managed_ids(tree, imported)
     out = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and id(node) not in managed:
-            full = _dotted_name(node.func) or ""
-            first, dot, rest = full.partition(".")
-            origins = [o + dot + rest for o in sorted(imported.get(first, ()))]
-            spellings = [full, *origins, _callee_name(node.func)]
-            name = next((n for n in spellings if n in acq), None)
+            name = next((n for n in _spellings(node.func, imported) if n in acq), None)
             if name:
                 out.append(
                     {

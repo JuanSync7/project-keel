@@ -702,7 +702,9 @@ def _validate_journal_path(root: str, path: Path) -> None:
 @contextmanager
 def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
     lock = Path(str(path) + ".lock")
-    if dry and not lock.exists():
+    # Only a regular file is opened: opening a FIFO blocks until its other end
+    # is, and the caller's path validation refuses anything else.
+    if dry and not lock.is_file():
         yield
         return
     if not dry:

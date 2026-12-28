@@ -160,3 +160,31 @@ def test_one_unsafe_binding_makes_the_name_unsafe_in_the_whole_module(body):
 def test_another_name_in_the_module_keeps_its_prefix_match():
     source = "import re\nRX = re.compile('^x$')\nHEAD = re.compile('x')\nHEAD.match(v)"
     assert _match_lines(ast.parse(source)) == []
+
+
+@pytest.mark.parametrize(
+    "function, pattern, value",
+    [
+        ("_guard_form", "_GUARD_PLAIN_LEAD", "override "),
+        ("_guard_definitions", "_GUARD_PLAIN_LEAD", "override "),
+        ("_guard_definitions", "_RULE_HEAD", "deploy:"),
+    ],
+)
+def test_guard_whole_value_sites_refuse_a_trailing_newline(function, pattern, value):
+    """Exercise the bound matcher each site uses before line normalization."""
+    import check_structure as cs
+
+    tree = ast.parse((_ROOT / "scripts/check_structure.py").read_text("utf-8"))
+    owner = next(node for node in tree.body if getattr(node, "name", None) == function)
+    calls = [
+        node.func
+        for node in ast.walk(owner)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == pattern
+    ]
+    assert len(calls) == 1, calls
+    matcher = getattr(getattr(cs, pattern), calls[0].attr)
+    assert matcher(value), (function, pattern, value)
+    assert matcher(value + "\n") is None, (function, pattern, value)
