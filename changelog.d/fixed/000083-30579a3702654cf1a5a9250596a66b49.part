@@ -1,0 +1,4 @@
+- The gRPC server no longer shares its port. A second server on the same port
+  used to start, exit 0 when stopped and take part of the first one's calls; it
+  now ends with FAILED and names the address, as any address that cannot be
+  bound does.

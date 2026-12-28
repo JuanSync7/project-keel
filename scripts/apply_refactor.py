@@ -399,14 +399,8 @@ def _refuse_unencodable(value: object, shown: str) -> None:
 
 
 def _apply_edit(text: str, edit: Mapping[str, object], index: int) -> str:
-    """Apply one edit's text operation without reading or writing a file."""
-    if "content" in edit and ("find" in edit or "replace" in edit):
-        raise RefactorError(
-            "edit %d: 'content' cannot be combined with 'find' or 'replace'" % index
-        )
-    for key in ("content", "find", "replace"):
-        if key in edit and not isinstance(edit[key], str):
-            raise RefactorError("edit %d: '%s' must be a string" % (index, key))
+    """Apply one edit's text operation without reading or writing a file.
+    plan_edits has refused a value that is no string and a mix of both forms."""
     content = edit.get("content")
     if isinstance(content, str):
         return content.replace("\r\n", "\n")
@@ -503,6 +497,19 @@ def plan_edits(
                     " ".join("--allow %s" % a for a in allow or ())
                     or "no --allow file",
                 )
+            )
+        # `str(None)` is the text "None": a value that is no string is refused,
+        # never spelled out into the file.
+        for key in ("content", "find", "replace"):
+            if key in e and not isinstance(e[key], str):
+                raise RefactorError(
+                    "edit %d: %s: %r must be a string, got %s"
+                    % (i, rel, key, type(e[key]).__name__)
+                )
+        if "content" in e and ("find" in e or "replace" in e):
+            raise RefactorError(
+                "edit %d: %s: 'content' beside 'find' and 'replace'; give one form"
+                % (i, rel)
             )
         if path not in working:
             if not os.path.isfile(path):

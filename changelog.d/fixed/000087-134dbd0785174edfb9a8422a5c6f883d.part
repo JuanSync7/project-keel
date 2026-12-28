@@ -1,0 +1,4 @@
+- `POST /things` answers 422 for a value no JSON answer can hold: `NaN`, a number
+  past the largest float or half a surrogate pair. FastAPI repeats the refused
+  value in its 422, which failed, so the client got a 500 and the log a
+  traceback. `api/rest_fastapi/app.py` covers every route's validation errors.

@@ -3045,10 +3045,20 @@ def read(root: str, relpath: str = CONFIG_FILE) -> Dict[str, Any]:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ConfigUnreadable(relpath, ["%s is not UTF-8 (%s)" % (said, exc)]) from exc
+    refused: List[str] = []
+
+    def number(literal: str) -> float:
+        value = float(literal)
+        if not math.isfinite(value):
+            refused.append(literal)
+        return value
+
     try:
         loaded = json.loads(
             text,
             object_pairs_hook=_refuse_duplicates,
+            parse_float=number,
+            parse_constant=number,
         )
         check_json_depth(loaded)
     except RecursionError:
@@ -3056,8 +3066,9 @@ def read(root: str, relpath: str = CONFIG_FILE) -> Dict[str, Any]:
     except ValueError as exc:
         raise _unparsed(relpath, text, exc) from exc
     # Inspect after decoding to name the path for constants and overflowing
-    # exponents alike; either could disable a deadline or size limit.
-    nonfinite = _nonfinite_paths(loaded)
+    # exponents alike; either could disable a deadline or size limit. Naming
+    # every path took more than half of a read, so it waits for such a number.
+    nonfinite = _nonfinite_paths(loaded) if refused else []
     if nonfinite:
         key_path, spelling = nonfinite[0]
         more = len(nonfinite) - 1

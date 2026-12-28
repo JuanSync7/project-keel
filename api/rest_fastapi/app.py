@@ -7,12 +7,15 @@ summary: Thin FastAPI transport over the backend domain; auto OpenAPI. A browser
 
 from __future__ import annotations
 
+import json
 import runpy
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -53,6 +56,18 @@ try:
             allow_methods=["GET"],
             allow_headers=["*"],
         )
+
+    @app.exception_handler(RequestValidationError)
+    async def refuse_request(request: Request, exc: RequestValidationError) -> Response:
+        """FastAPI's 422, which repeats the refused value; where no JSON answer can
+        hold that value (NaN, half a surrogate pair), the same 422 without it."""
+        try:
+            return await request_validation_exception_handler(request, exc)
+        except ValueError:
+            detail = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
+            return Response(
+                json.dumps({"detail": detail}), 422, media_type="application/json"
+            )
 
     # Mount the read-only showcase API (overview/features/checks/wiki/search) when this
     # project kept the showcase. `copier.yml`'s `showcase` answer prunes the read model

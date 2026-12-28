@@ -177,6 +177,71 @@ def test_a_check_called_outside_a_run_shares_nothing(tree, monkeypatch):
     assert cs._RUN_MEMO is None
 
 
+_SPREAD = """import a.b as c
+from d import e, f as g
+@c.deco
+class K(e):
+    global n
+    x: int = -1 + 2 if e and g else [i for i in range(3) if not i]
+    async def m(self, *p, q=1, **r):
+        try:
+            y = p[0].z
+        except (OSError, ValueError) as exc:
+            raise K("x") from exc
+        return lambda t: (t, y < 1 <= 2)
+"""
+
+
+def test_nodes_are_ast_walks_in_its_order_without_contexts_and_operators():
+    held = (ast.expr_context, ast.operator, ast.unaryop, ast.cmpop, ast.boolop)
+    for text in (_SPREAD, Path(cs.__file__).read_text(encoding="utf-8")):
+        tree = ast.parse(text)
+        walked = [n for n in ast.walk(tree) if not isinstance(n, held)]
+        assert cs.nodes(tree) == walked
+        for kinds in ((ast.Import,), (ast.Name, ast.ClassDef, ast.ImportFrom)):
+            asked = [n for n in walked if isinstance(n, kinds)]
+            assert asked
+            assert cs.nodes(tree, *kinds) == asked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "no sign at all, only docs/a.md",
+        "see `docs/a.md` %3 and %4, then docs/b.md, %5",
+        "`docs/a.md`,\n\n  \n% 6 text\n%7 b.md %8%9 x%10c.md %11",
+        "a sign with no number % and docs/a.md % 12\n%\n13 %",
+        "a/b.mdx %1 a/b.md x %2 `a/b.md % 3 ``a.md`` %4 a.md`` %5",
+    ],
+)
+def test_section_citations_are_the_patterns_own_matches(text):
+    # Written with `%`, or check_Q would judge these as this file's citations.
+    text = text.replace("%", "\N{SECTION SIGN}")
+
+    def spans(matches):
+        return [(m.span(), m.groups()) for m in matches]
+
+    assert spans(cs._section_cites(text)) == spans(cs._SECTION_CITE.finditer(text))
+
+
+@pytest.mark.parametrize(
+    ("text", "tokenized"),
+    [
+        ("x = 1  # disable the file-ignore rule\n", False),
+        ("#\truff : disable [E501]\nx = 1\n", True),
+        ("# ruff: file-ignore[E501]\nx = 1\n", True),
+    ],
+)
+def test_only_a_ruff_range_comment_costs_a_token_scan(text, tokenized):
+    opens = [
+        cs._ruff_range(token.string)
+        for token in cs.tokenize.generate_tokens(cs.io.StringIO(text).readline)
+        if token.type == cs.tokenize.COMMENT
+    ]
+    assert any(opens) is tokenized
+    assert cs._may_open_ruff_range(text) is tokenized
+
+
 def _raise(exc):
     raise exc
 

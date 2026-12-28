@@ -2385,6 +2385,23 @@ def test_resolve_refuses_nonfinite_numbers_without_a_row_bound(value: float) -> 
         resolve({"limit": value}, (row,), _WHERE, environ={}, stream=io.StringIO())
 
 
+def test_read_names_paths_only_for_a_file_that_holds_a_nonfinite_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named: list[object] = []
+    monkeypatch.setattr(
+        config_loader, "_nonfinite_paths", lambda value: named.append(value) or []
+    )
+    path = tmp_path / "config" / "project.json"
+    path.parent.mkdir()
+    path.write_text('{"a": [1.5, 2, -1e3], "b": "NaN"}', encoding="utf-8")
+    assert config_loader.read(str(tmp_path)) == {"a": [1.5, 2, -1e3], "b": "NaN"}
+    assert not named
+    path.write_text('{"a": 1e999}', encoding="utf-8")
+    config_loader.read(str(tmp_path))
+    assert len(named) == 1
+
+
 def test_read_names_the_first_nonfinite_number_and_counts_the_rest(
     tmp_path: Path,
 ) -> None:

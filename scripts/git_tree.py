@@ -501,14 +501,15 @@ def read_only_argv(root, *args, filter_drivers=None):
     return argv + list(args)
 
 
-def read_only_git(root, *args, filter_drivers=None):
+def read_only_git(root, *args, filter_drivers=None, env=None):
     """Return filesystem-decoded stdout, preserving path bytes and newlines.
 
     Raise NoGitError for an absent git or repository, BareRepositoryError for
     a bare root, and GitFailedError for any failed read. Only filter discovery
     accepts exit 1 (no key matched); callers handle unborn HEAD via head_commit.
+    *env* is repository_kind's, from a caller that has already asked it.
     """
-    if os.path.isdir(root) and repository_kind(root) == BARE:
+    if os.path.isdir(root) and repository_kind(root, env) == BARE:
         raise BareRepositoryError(root)
     proc = _run(
         root,

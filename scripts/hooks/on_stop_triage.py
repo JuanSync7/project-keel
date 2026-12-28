@@ -15,6 +15,7 @@ second call is exit 1. An unavailable model is a stated skip at exit 0.
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import sys
 
@@ -81,16 +82,20 @@ def main(argv: list[str] | None = None) -> int:
         chosen = model_budget.announce("on_stop_triage", args.model)
         if chosen is not None:
             sys.stderr.write(chosen + "\n")
-    payload = sys.stdin.read() if args.payload == "-" else args.payload
+    payload = args.payload
+    if payload == "-":  # any bytes, or a closed stdin: the trigger chose them
+        if isinstance(sys.stdin, io.TextIOWrapper):
+            sys.stdin.reconfigure(errors="replace")
+        payload = "" if sys.stdin is None else sys.stdin.read()
     try:
-        print(
-            triage(
-                payload,
-                execute=args.execute,
-                model=args.model,
-                max_model_calls=_CALLS if args.execute else None,
-            )
+        reply = triage(
+            payload,
+            execute=args.execute,
+            model=args.model,
+            max_model_calls=_CALLS if args.execute else None,
         )
+        # A reply can hold half a surrogate pair, which print would refuse.
+        print(reply.encode("utf-8", "backslashreplace").decode("utf-8"))
     except CallCapReached as exc:
         what, on, next_step = model_budget.stopped(exc, None)
         return report(ExitCode.FAILED, "on_stop_triage: " + what, on, next_step)

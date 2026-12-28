@@ -202,3 +202,27 @@ def test_a_failed_load_leaves_the_private_modules_as_it_found_them(
 
     after = {name: sys.modules[name] for name in _PRIVATE if name in sys.modules}
     assert after == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"name": "a", "value": NaN}',
+        '{"name": "a", "value": 1e999}',
+        '{"name": "\\ud800"}',
+        '{"value": -Infinity}',
+    ],
+    ids=["nan", "past-float", "lone-surrogate", "missing-beside-infinity"],
+)
+def test_a_value_no_json_answer_can_hold_is_refused_as_422(client, body):
+    """FastAPI's 422 repeats the refused value, and here that raised: the client
+    got a 500 and the log a traceback for the client's own mistake."""
+    api = client({})
+    headers = {"content-type": "application/json"}
+    answer = api.post("/things", content=body, headers=headers)
+    assert answer.status_code == 422
+    errors = answer.json()["detail"]
+    assert errors and all(e["loc"][0] == "body" and e["msg"] for e in errors)
+    # The everyday refusal is FastAPI's own, the refused value included.
+    answer = api.post("/things", content='{"name": 3}', headers=headers)
+    assert (answer.status_code, answer.json()["detail"][0]["input"]) == (422, 3)

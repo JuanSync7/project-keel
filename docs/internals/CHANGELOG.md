@@ -1307,6 +1307,13 @@ version rather than a bare commit:
   pull request no longer runs the suite a second time. A generated project gets
   neither file and runs `make test` in `ci.yml` as before; that step now carries
   an `if:` that holds only where `suite-shards.yml` is absent.
+- **A commit's two slowest Python checks do less work, with the same findings.**
+  `scripts/check_structure.py` lists a module's nodes without contexts and
+  operators, asks for a node by its class, resolves a name only when an import
+  binds it, reads a section citation from its own line, and reads each recipe
+  once. `scripts/config_loader.py` names the paths of a config file only when the
+  file holds a non-finite number, and `scripts/jobs/review_docs.py` builds two
+  child environments for one git read, not three.
 - BREAKING: the gRPC server refuses calls past `transports.grpc.maximum_concurrent_rpcs` instead of queuing them without end. Left out, the limit is 32 or the worker count if that is higher; a set value below the worker count is refused. **Action:** if your project sets `transports.grpc.workers` above 32, set `maximum_concurrent_rpcs` to at least that value when you update, or leave the key out.
 - A generated project no longer receives the tests that only prove keel's own tools: the planted-fault cases of its gates, the end-to-end runs of the doc reviewer, the practice refactorer and the agent resume and stop paths, and, without the `edge_nginx` transport, the nginx edge test; the gates that judge your files still ship.
 ### Fixed
@@ -2356,22 +2363,60 @@ version rather than a bare commit:
 - Raise `IncompleteReply` for a blank synthesized wiki answer instead of returning it as the answer.
 - The README of a generated project names the CI file that ships: a GitLab-only project lists `.gitlab-ci.yml` and no `.github/` folder.
 - `make trace` and the end-to-end coverage gate read markers added to `pytestmark` by `.append`, `.extend` or `.insert`.
+- `scripts/apply_refactor.py` refuses an edit whose `content`, `find` or
+  `replace` is not a string, and one that gives `content` beside `find` and
+  `replace`. A model reply with `"content": null` beside its find and replace
+  used to replace the whole file by the text `None`.
 - Refuse an ordinary step result that is neither a dict nor `None` with a `TypeError` naming the step and the type, through one validator on both engines.
+- The gRPC server no longer shares its port. A second server on the same port
+  used to start, exit 0 when stopped and take part of the first one's calls; it
+  now ends with FAILED and names the address, as any address that cannot be
+  bound does.
 - Refuse a `transports.rest.cors_origins` entry that differs from the origin a browser sends: a zero-padded port, an IPv6 address not compressed, or `%`, `,` or `;` in the host.
 - A `tests.cache_dir` directory that cannot be searched is refused for its permissions, not reported as not git-ignored.
 - Fragment assembly refuses a reference output that resolves to the configured changelog, `config/project.json` or `config/practices.json` before publishing, also when changelog fragments are disabled.
 - The project audit and the template snapshot it shares with the canary end a child they start themselves that runs past `audit.child_timeout_seconds` or writes past `agents.tool_max_output_bytes`, the update's tasks included, and fail naming the command; the git calls made through `scripts/git_tree.py` and the `git status` that lists the checkout's changes have no such limit.
+- An MCP server whose client goes away before its answer is written now ends the
+  session and exits 0, as it does when stdin closes, instead of failing with a
+  traceback.
 - The `declare_no_app.py` update migration names the line, not only the byte position, when a smoke test or a Makefile is not UTF-8.
 - The project audit lists a file under a folder it cannot search, and a pipe, socket or device, as not checked instead of treating the first as deleted and dropping the second without a word.
+- An MCP request that holds `NaN`, `Infinity` or a number past the largest float
+  is answered with a parse error, -32700. An id of that kind used to be echoed,
+  which made the answer a line other JSON parsers refuse.
+- What an MCP tool handler prints goes to stderr, never into the JSON-RPC answers
+  on stdout, and an MCP server refuses to start with two tools of one name: both
+  were listed and only the last could be called.
 - `apply_refactor.py --json` leaves out `applied` when the child environment is refused, so the doc reviewer and practice refactor stop instead of asking the model for every later chunk.
+- `POST /things` answers 422 for a value no JSON answer can hold: `NaN`, a number
+  past the largest float or half a surrogate pair. FastAPI repeats the refused
+  value in its 422, which failed, so the client got a 500 and the log a
+  traceback. `api/rest_fastapi/app.py` covers every route's validation errors.
 - The practice refactor declines only the chunk whose model reply is nested too deeply, and logs why, where the whole run stopped.
+- `api/rest_fastapi/serve.py` ends with FAILED and names the address when uvicorn
+  cannot start, for example on a port in use; it used to end with a status the
+  exit-code list does not hold. A `--port` outside 0 to 65535 is refused, where
+  99999 used to serve on another port.
 - The make-target runner reads the gated tree, and starts its watcher process, under that project's child-process environment policy, so a project that names a credentialed value is no longer refused by the policy of the checkout running the runner.
 - The empty-selection test finds test tiers in every makefile the root Makefile includes, not only the root, and fails naming an include it cannot read.
+- The on-stop hooks take any payload: bytes that are not UTF-8 and a closed stdin
+  used to end a dry run with a traceback and exit 1, though a dry run never blocks
+  its event. A triage reply that UTF-8 cannot hold is printed with an escape
+  instead of being lost.
+- The index enforcer stores a model's summary on one line. A reply of several
+  lines was stored as it came, so a heading in it became a heading of
+  `wiki/llms.txt`.
 - The check that pre-commit's `python3` hooks run under the old interpreter fails a hook it cannot read, such as a quoted, list, block or two-line entry, instead of skipping its script.
+- Concurrent requests to the showcase API no longer slow each other down: 16
+  searches from four clients took 21.8 s and now take 3.2 s, as from one client
+  (measured over this repository's corpus). One thread at a time reads the tree.
 - A generated project's own suite passes on a machine without Node.js: the
   browser preflight test that runs the real probe now skips there, as its
   neighbours do.
 - The release canary's fresh path runs the commands of the README Quickstart in the generated project, from a closed list, so a Quickstart that fails for a new user now fails the canary.
+- `api/edge_nginx` says which nginx its configuration needs: `http2 on;` is
+  refused by nginx 1.24, which some distributions still install, and the older
+  spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
 - A structure check that adds a module global which run_checks does not reset fails a test, so no answer from one run reaches the next run in the same process.
 - Keel's own checks no longer pass or flag code wrongly in several cases: a `pytestmark` change whose order cannot be read now counts as not running, gate scope follows every import form and ignores a hook's trailing comment, aliased `closing` and `dataclass` imports are recognised, only the compared fields of a dictionary case count as expected answers, a FIFO at the refactor journal lock path is refused without blocking, and the generate-and-upgrade guide in a new project states which Python `scripts/` is held to.

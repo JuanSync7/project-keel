@@ -1,0 +1,4 @@
+- `api/rest_fastapi/serve.py` ends with FAILED and names the address when uvicorn
+  cannot start, for example on a port in use; it used to end with a status the
+  exit-code list does not hold. A `--port` outside 0 to 65535 is refused, where
+  99999 used to serve on another port.

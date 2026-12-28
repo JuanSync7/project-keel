@@ -11,6 +11,7 @@ setting refused before it listens is CONFIG, or USAGE for a conflict hunk.
 It admits `transports.grpc.maximum_concurrent_rpcs` RPCs at once, raised to the
 worker count when unset. A set limit below the workers is refused before a server
 exists.
+An address it cannot bind, a port another server holds included, is FAILED.
 """
 
 from __future__ import annotations
@@ -37,6 +38,10 @@ _HOST = ("transports", "grpc", "host")
 _PORT = ("transports", "grpc", "port")
 _WORKERS = ("transports", "grpc", "workers")
 _MAXIMUM_CONCURRENT_RPCS = ("transports", "grpc", "maximum_concurrent_rpcs")
+
+
+class AddressRefused(RuntimeError):
+    """The configured address cannot be bound: taken, or not this machine's."""
 
 
 class ThingService(thing_pb2_grpc.ThingServiceServicer):
@@ -93,9 +98,15 @@ def serve(
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=workers),
         maximum_concurrent_rpcs=limit,
+        # gRPC shares a port by default: a second server would start without an
+        # error and take part of the first one's calls.
+        options=(("grpc.so_reuseport", 0),),
     )
     thing_pb2_grpc.add_ThingServiceServicer_to_server(ThingService(), server)
-    server.add_insecure_port(f"{address}:{port}")
+    try:
+        server.add_insecure_port(f"{address}:{port}")
+    except RuntimeError as exc:  # what grpc raises for any address it cannot bind
+        raise AddressRefused(f"{address}:{port}: {exc}") from exc
     server.start()
     print(f"gRPC serving on {address}:{port}")
     # server.stop does not block: it refuses new calls, ends the ones still
@@ -108,7 +119,8 @@ def serve(
 
 def main(root: str | None = None) -> ExitCode:
     """Serve with *root*'s settings (this checkout when None) until a stop
-    signal ends the server; USAGE for a manifest hunk, CONFIG for another refused setting, before it listens."""
+    signal ends the server; USAGE for a manifest hunk, CONFIG for another
+    refused setting, FAILED for an address it cannot bind."""
     try:
         serve(root=root)
     except config_loader.ConfigError as exc:
@@ -117,6 +129,14 @@ def main(root: str | None = None) -> ExitCode:
             "the gRPC server's settings are refused",
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
+        )
+    except AddressRefused as exc:
+        return report(
+            ExitCode.FAILED,
+            "the gRPC server cannot listen",
+            str(exc),
+            "stop the program that holds the port, or change config/project.json "
+            "transports.grpc",
         )
     return ExitCode.OK
 

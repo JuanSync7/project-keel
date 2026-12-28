@@ -150,7 +150,7 @@ def git_argv(root, *args, filter_drivers=None):
         raise OSError("git could not be started: %s" % exc.stderr) from exc
 
 
-def _no_repository(root):
+def _no_repository(root, env=None):
     """True when *root* is no directory or lies in no repository: the one case
     where a failing git call means "nothing to ask". The filesystem decides
     (scripts/git_tree.py `repository_kind`), because git exits 128 alike for
@@ -159,7 +159,7 @@ def _no_repository(root):
     with no work tree to read, not an absent one."""
     if not os.path.isdir(root):
         return True
-    kind = git_tree.repository_kind(root)
+    kind = git_tree.repository_kind(root, env)
     if kind == git_tree.BARE:
         raise git_tree.BareRepositoryError(root)
     return kind == git_tree.NO_REPOSITORY
@@ -174,10 +174,17 @@ def git_output(root, *args, filter_drivers=None):
     unknown, never "absent", and a caller that reads it as absent skips a
     check it could not run. Raises git_tree.BareRepositoryError for a bare
     repository, which has no work tree to read."""
-    if shutil.which("git") is None or _no_repository(root):
+    if shutil.which("git") is None or not os.path.isdir(root):
+        return None
+    # One environment for both repository questions: each build reads and judges
+    # the manifest, and a review asks git about every document.
+    env = child_env.build_child_env()
+    if _no_repository(root, env):
         return None
     try:
-        return git_tree.read_only_git(root, *args, filter_drivers=filter_drivers)
+        return git_tree.read_only_git(
+            root, *args, filter_drivers=filter_drivers, env=env
+        )
     except git_tree.NoGitError:  # noqa: DROP001 -- None is the documented absence answer, never a failed read
         return None
 

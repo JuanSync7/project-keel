@@ -23,6 +23,7 @@ call past the bound.
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import sys
 
@@ -111,7 +112,10 @@ def main(argv=None):
         chosen = model_budget.announce("on_stop_doc_review", args.model)
         if chosen is not None:
             sys.stderr.write(chosen + "\n")
-    if args.payload == "-" and not sys.stdin.isatty():
+    if args.payload == "-" and sys.stdin is not None and not sys.stdin.isatty():
+        # Any bytes at all: they are dropped, so none may fail the hook.
+        if isinstance(sys.stdin, io.TextIOWrapper):
+            sys.stdin.reconfigure(errors="replace")
         sys.stdin.read()  # the trigger's payload; the review reads the tree, not the event
     try:
         report = review(

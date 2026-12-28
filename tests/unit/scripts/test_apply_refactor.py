@@ -467,6 +467,33 @@ def _edit(rel, find="keep = 1", replace="keep = 2"):
     return {"edits": [{"file": rel, "find": find, "replace": replace}]}
 
 
+@pytest.mark.parametrize(
+    "extra, says",
+    [
+        ({"content": None}, "'content' must be a string, got NoneType"),
+        ({"content": ""}, "'content' beside 'find' and 'replace'"),
+        ({"replace": None}, "'replace' must be a string, got NoneType"),
+        ({"find": 1}, "'find' must be a string, got int"),
+        ({"replace": ["keep = 2"]}, "'replace' must be a string, got list"),
+    ],
+    ids=["null-content", "both-shapes", "null-replace", "int-find", "list-replace"],
+)
+def test_an_edit_that_does_not_say_one_text_is_refused_not_spelled_out(
+    tmp_path, extra, says
+):
+    """A model that fills every key of the schema sends `"content": null` beside
+    its find and replace: read as text, that replaced the whole file by `None`."""
+    _policy_tree(tmp_path)
+    _plant(tmp_path, "src/m.py", "keep = 1\n")
+    before = _snapshot(tmp_path)
+    spec = _edit("src/m.py")
+    spec["edits"][0].update(extra)
+    with pytest.raises(ar.RefactorError) as refused:
+        ar.apply_and_gate(spec, str(tmp_path), gate="none")
+    assert says in str(refused.value) and "edit 0: src/m.py" in str(refused.value)
+    assert _snapshot(tmp_path) == before
+
+
 def _case_path(root):
     _plant(root, "scripts/check_structure.py")
     return _edit("scripts/check_structure.py"), "agents.protected_paths.scripts"
