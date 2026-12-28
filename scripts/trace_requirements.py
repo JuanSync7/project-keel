@@ -26,6 +26,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
@@ -33,6 +34,7 @@ sys.path.insert(0, _HERE)
 
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402 — the corpus's reader of a module header
+import expiring_tier  # noqa: E402
 import git_tree  # noqa: E402 — the one definition of what git ignores
 import pytest_markers  # noqa: E402
 import traceability  # noqa: E402
@@ -286,6 +288,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _refused(
                 str(exc), "correct the spec or the test file it names and run it again"
             )
+        if judgement.unproven:
+            # What a project's baseline records is a gap until the tier's date.
+            lines = [line for own in judgement.unproven.values() for line in own]
+            try:
+                tier = expiring_tier.judge("requirement-proof", lines, root)
+            except expiring_tier.TierError as exc:
+                what = "%s: the expiring tier cannot be used" % _NAME
+                return report(ExitCode.CONFIG, what, str(exc), "correct it and rerun")
+            warned = ["warning: %s" % w for w in [*tier.warned, tier.note] if w]
+            for line in tier.red + warned:
+                _say(line)
+            for unit, own in judgement.unproven.items():
+                if set(own) <= set(tier.warned):
+                    policy = replace(policy, gaps={**policy.gaps, unit: str(tier.note)})
+            catalogue, judgement = traceability.trace_tree(root, policy, rule)
 
         matrix = traceability.build_matrix(policy, bounds, catalogue, judgement)
         _write(root, rel, traceability.render(matrix))
@@ -302,8 +319,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "%s: a requirement is not covered, or a marker names no requirement"
             % _NAME,
             "%d finding(s), listed above and in %s" % (len(judgement.findings), rel),
-            "mark a test with `@pytest.mark.req`, or record the gap with its "
-            "reason in %s `%s.gaps`" % (traceability.MANIFEST, traceability.BLOCK),
+            "mark a test that always runs with `@pytest.mark.req`, or record the "
+            "gap with its reason in %s `%s.gaps`"
+            % (traceability.MANIFEST, traceability.BLOCK),
         )
 
     except _Unwritable as exc:

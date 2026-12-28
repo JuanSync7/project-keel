@@ -328,56 +328,41 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   proves that a scenario names each endpoint with the `endpoint` marker. It
   does not prove the scenario asserts anything about the endpoint's result.
 - **What a test that names a requirement asserts.** `make trace`
-  (`scripts/trace_requirements.py`) proves that a collected test carries the
-  `req` marker with a unit's id. It reads the marker from source and imports
-  no test, so it does not prove the test asserts what the requirement says,
-  and an always-passing test still covers its unit. `nonrunning_tests` in
-  `scripts/pytest_markers.py` resolves skip names through the module's direct
-  `import x`, `import x as y`, `from x import y` and `from x import y as z`
-  bindings for pytest, its `mark` and `param`, and unittest.
-  It excludes these source forms:
+  (`scripts/trace_requirements.py`) proves that a collected test which always
+  runs carries the `req` marker with a unit's id. It imports no test, so it does
+  not prove the test asserts what the requirement says, and an always-passing
+  test still covers its unit.
 
-  - `pytest.mark.skip`, with or without a call, and `skipif` without a condition
-    or with a true non-string literal condition.
-  - The first applicable `xfail` with no condition or a true non-string literal
-    condition (positional or `condition=`), and a false literal `run`.
-    Literal false conditions fall through to later marks, including class and
-    module marks; an earlier applicable `xfail` with `run=True` still runs.
-    A conditional false-run mark also falls through: if every possible path
-    disables execution, the test receives no credit.
-  - Literal list or tuple parameter sets whose every case is disabled, including
-    `pytest.param(..., marks=...)`, stacked parametrization and empty sets.
-  - Plain or annotated `pytestmark` assignments with values and `pytestmark +=`.
-  - Direct module-level `pytest.skip(..., allow_module_level=True)` calls.
-  - Bare or called `unittest.skip`, `unittest.skipIf` with a true literal
-    condition, and `unittest.skipUnless` with a false literal condition on a
-    function or method. A class-level
-    unittest skip applies only to a subclass of `unittest.TestCase` or
-    `unittest.IsolatedAsyncioTestCase`, including
-    inheritance through earlier, unrebound, direct same-file class definitions.
-    A plain pytest class under a unittest class skip still runs.
-  - Pytest class marks inherited through those same direct class definitions.
+  A skipped test is no proof, and whether a condition holds differs between
+  machines, so a test anything visible in the source may skip does not count
+  anywhere. `skippable_tests` in `scripts/pytest_markers.py` reads these forms,
+  through import aliases and names assigned to a mark:
 
-  These forms still receive credit although pytest can skip them:
+  - `skip`, `skipif`, `xfail` and the `unittest` skip and `expectedFailure`
+    decorators, on the test, its class, a same-file base class or a
+    `pytestmark`. A literal condition that switches the mark off is read. An
+    `xfail` never counts: its test may fail and the suite stays green.
+  - `pytest.skip`, `pytest.importorskip`, `pytest.xfail`, `unittest.SkipTest`,
+    `self.skipTest` and `tests/optional_deps.py`'s two guards, whether called at
+    import, in the test, or in a same-file function, set-up hook or fixture it
+    uses, or a fixture of a `conftest.py` under `traceability.tests_root`. A guard
+    for the extra of an enabled transport (`transports.extras`) fails instead of
+    skipping on every machine, so a test behind it counts.
+  - An empty literal parameter set. A parametrized test counts when one of its
+    literal cases is certain to run.
 
-  - `skipif`, `unittest.skipIf` and `unittest.skipUnless` with nonliteral
-    conditions, string expressions in `skipif`, and `xfail(run=False)` alone
-    with a nonliteral condition or a string expression. Literal false `xfail`
-    conditions also receive credit unless a later mark disables execution.
-  - `pytestmark.append`, tuple assignment to `pytestmark`, list addition in a
-    `pytestmark` value, and marks assigned inside an `if` block.
-  - A module-level `raise unittest.SkipTest(...)`.
-  - Class marks assigned externally, such as `B.pytestmark = [pytest.mark.skip]`.
-  - An unresolved base that skips the class or sets `__test__ = False`; the
-    reader credits the child's own methods without seeing those inherited switches.
-  - Skip names reached through assignments or imports inside a block rather
-    than direct imports, or marks otherwise added at runtime.
+  These forms still count although pytest can skip them:
 
-  `test_source_visible_nonrunning_forms_agree_with_pytest` in
-  `tests/integration/test_requirement_traceability.py` executes samples of the
-  resolved forms and these limits with real pytest and compares executed tests
-  with the reader's credits. The review table test executes all its snippets in
-  one pytest process and records the supported forms and remaining mismatches.
+  - `pytestmark.append`, tuple assignment to `pytestmark`, list addition in its
+    value, `pytestmark` set inside an `if` block or from outside the class, and a
+    mark or a skip that a hook or a plugin adds at run time.
+  - A skip inside a helper imported from another module, or inherited from a base
+    class the reader cannot resolve; a set-up hook inherited from a base class.
+  - A parameter list that is not a literal and turns out empty.
+
+  The endpoint and rerun-proof gates ask only `nonrunning_tests`, whether the
+  source says the test never runs. The template's tests run samples of these
+  forms with real pytest and compare.
 - **A marker `make trace` cannot see.** `scripts/pytest_markers.py` reads a
   marker call written as `<name>.mark.req(...)` or, after
   `from pytest import mark`, as `mark.req(...)`, on a collected test, a
@@ -387,34 +372,18 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   see that sits on no collected test, a `pytest.param(..., marks=...)`
   included, is the finding `marker-unattached`.
 - **What only pytest can decide about collection.** `make trace` reads source,
-  so it does not see a `collect_ignore` in a `conftest.py`, an `--ignore` option
-  or a collection hook.
-  Marker placement and skip detection share an inventory of proven tests.
-  Scope markers include tests inherited through earlier unrebound direct
-  same-file bases in MRO order, through several levels; a cycle ends the search.
-  `unittest.TestCase` and `IsolatedAsyncioTestCase` are
-  known bases, including their test naming rule and `runTest` fallback.
-  Inherited `__test__ = False`, inherited constructors on plain pytest classes,
-  and earlier MRO bindings that shadow methods prevent collection credit.
-  Module-level `Base.__test__ = False` also applies through the base lineage.
-  Fixtures, including `pytest_asyncio.fixture`, and properties supply no tests.
-  An unresolved base, including an imported, aliased, conditional or rebound
-  base, supplies no inherited tests. A class retains credit for its own methods,
-  including classes based on an imported class or `Generic[T]`.
-  Imported or assigned test-like names and star imports supply no tests either.
-  Callers report a marker with no proven attachment as `marker-unattached` or
-  the endpoint gate's attachment finding; citations contain no placeholders.
-  A definition inside `try` or another block is not read as a test.
-  Rebinding a base after creating a subclass can hide inherited methods.
-  Nested class inheritance whose base name is shadowed can remain unresolved;
-  inherited methods then receive no credit.
-  External method replacement, such as `TestC.test_a = None`, remains unseen.
-  Walrus binding edge cases, absolute `python_files` patterns and
-  `except ... as` name-cleanup edge cases remain known limits.
-  `tests/integration/test_requirement_trace_gate.py` does: it asks a child
+  so it sees no `collect_ignore`, `--ignore` or collection hook. Tests inherited through earlier, unrebound, same-file bases count, in MRO
+  order, and `unittest.TestCase` and `IsolatedAsyncioTestCase` are known bases.
+  Any other base supplies no inherited test, while a class keeps its own methods.
+  An inherited `__test__ = False` or constructor, a shadowing binding, a fixture,
+  a property, an imported or assigned test-like name and a definition inside a
+  block give no credit; a marker there is `marker-unattached`.
+  Unseen: a base rebound after its subclass, a method replaced from outside
+  (`TestC.test_a = None`), an absolute `python_files` pattern, and walrus and
+  `except ... as` edge cases.
+  `tests/integration/test_requirement_trace_gate.py`, in `make test`, asks a child
   `pytest --collect-only` which collected tests carry which id and fails when
-  that differs from the reader's collection mapping, including skipped tests
-  and an unseen requirement-marker alias. That comparison runs in `make test`, not in `make trace`.
+  that differs from the reader's mapping, an unseen marker alias included.
 - **A refused `traceability` block leaves the last matrix standing.** The
   block names the matrix path, so when config/project.json `traceability` is
   refused (exit 2) `scripts/trace_requirements.py` writes and removes nothing

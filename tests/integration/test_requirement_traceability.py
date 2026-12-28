@@ -35,6 +35,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+import expiring_tier  # noqa: E402
 import pytest_markers  # noqa: E402
 import traceability as tr  # noqa: E402
 
@@ -925,11 +926,13 @@ _RUNNING_CASES = [
         "parameter-over-module",
         "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.xfail)])\n",
         True,
+        False,
     ),
     (
         "function-over-parameter",
         "@pytest.mark.xfail\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.xfail(run=False))])\n",
         True,
+        False,
     ),
     (
         "stacked-parameters",
@@ -940,8 +943,14 @@ _RUNNING_CASES = [
         "closest-xfail",
         "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.xfail\n",
         True,
+        False,
     ),
-    ("closest-function", "@pytest.mark.xfail(run=False)\n@pytest.mark.xfail\n", True),
+    (
+        "closest-function",
+        "@pytest.mark.xfail(run=False)\n@pytest.mark.xfail\n",
+        True,
+        False,
+    ),
     ("augmented-module", "pytestmark = []\npytestmark += [pytest.mark.skip]\n", False),
     (
         "bare-annotation",
@@ -970,31 +979,32 @@ _RUNNING_CASES = [
         "closest-class",
         "@pytest.mark.xfail(run=False)\nclass TestBox:\n    pytestmark = pytest.mark.xfail\n",
         True,
+        False,
     ),
 ]
 
 
 _LIMIT_CASES = [
-    ("raised-skip", "raise unittest.SkipTest('off')\n", False, True),
+    ("raised-skip", "raise unittest.SkipTest('off')\n", False, False),
     (
         "conditional-skip",
         "OFF = True\n@pytest.mark.skipif(OFF, reason='off')\n",
         False,
-        True,
+        False,
     ),
     (
         "conditional-xfail",
         "OFF = True\n@pytest.mark.xfail(OFF, run=False, reason='off')\n",
         False,
-        True,
+        False,
     ),
     ("append", "pytestmark = []\npytestmark.append(pytest.mark.skip)\n", False, True),
-    ("mark-alias", "marks = pytest.mark\n@marks.skip\n", False, True),
+    ("mark-alias", "marks = pytest.mark\n@marks.skip\n", False, False),
     (
         "conditional-import",
         "if True:\n    from pytest import skip as off\noff('off', allow_module_level=True)\n",
         False,
-        True,
+        False,
     ),
     ("tuple-assignment", "pytestmark, other = [pytest.mark.skip], None\n", False, True),
     ("list-addition", "pytestmark = [] + [pytest.mark.skip]\n", False, True),
@@ -1024,7 +1034,7 @@ _LIMIT_CASES = [
 
 @pytest.mark.parametrize(
     "case, source, runs, credited",
-    [(*c, c[2]) for c in _RUNNING_CASES] + _LIMIT_CASES,
+    [(*c[:3], c[-1]) for c in _RUNNING_CASES] + _LIMIT_CASES,
     ids=[c[0] for c in _RUNNING_CASES + _LIMIT_CASES],
 )
 def test_source_visible_nonrunning_forms_agree_with_pytest(
@@ -1240,19 +1250,19 @@ _REVIEW_CASES = [
         "nonliteral-skipif",
         "OFF = True\n@pytest.mark.skipif(OFF, reason='off')\ndef test_a(): pass\n",
         False,
-        True,
+        False,
     ),
     (
         "nonliteral-skipIf",
         "OFF = True\n@unittest.skipIf(OFF, 'off')\ndef test_a(): pass\n",
         False,
-        True,
+        False,
     ),
     (
         "nonliteral-skipUnless",
         "ON = False\n@unittest.skipUnless(ON, 'off')\ndef test_a(): pass\n",
         False,
-        True,
+        False,
     ),
 ]
 
@@ -1662,6 +1672,69 @@ def test_the_cli_exit_code_says_which_kind_of_red(tmp_path, rule):
         universal_newlines=True,
     )
     assert usage.returncode == 2, usage.stdout
+
+
+def _only_a_skippable_test(repo):
+    """Leave one unit of the scratch named by a test a condition may skip:
+    (the unit's id, the file the test is in)."""
+    policy = _policy(repo)
+    target = _test_file(repo)
+    marker = "@pytest.mark.%s(" % policy.marker
+    text = target.read_text(encoding="utf-8")
+    skip = "@pytest.mark.skipif(bool(__debug__), reason='off')\n"
+    target.write_text(text.replace(marker, skip + marker, 1), encoding="utf-8")
+    named = text.split(marker, 1)[1].split(")", 1)[0].strip("\"'")
+    return named, target.relative_to(repo).as_posix()
+
+
+def test_an_unproven_requirement_is_named_with_the_skip_and_the_way_out(tmp_path):
+    repo, env = build_scratch(tmp_path)
+    (repo / "copier.yml").write_text("", encoding="utf-8")
+    unit, rel = _only_a_skippable_test(repo)
+    red = run_cli(repo, env)
+    assert red.returncode == 1, red.stdout
+    (line,) = [x for x in red.stdout.splitlines() if "does not count" in x]
+    assert line.startswith("trace: %s:" % rel) and "`%s::" % rel in line
+    assert unit in line and "`pytest.mark.skipif`" in line
+    assert "a test that always runs" in line and "traceability.gaps" in line
+    assert read_matrix(repo)["counts"]["uncovered"] == 1
+
+
+def test_a_projects_recorded_unproven_requirement_warns_until_the_date(tmp_path):
+    """No copier.yml, so the scratch is judged as a generated project."""
+    repo, env = build_scratch(tmp_path)
+    unit, _ = _only_a_skippable_test(repo)
+    red = run_cli(repo, env)
+    assert red.returncode == 1 and "make gate-baseline" in red.stdout, red.stdout
+
+    policy = _policy(repo)
+    rule = pytest_markers.collection_rule_from_ini(str(repo), policy.tests_root)
+    _, judged = tr.trace_tree(str(repo), policy, rule)
+    entries = [expiring_tier.identity(x) for x in judged.unproven[unit]]
+    tier = expiring_tier.load_policy(str(repo))
+    (repo / tier.baseline).write_text(
+        json.dumps({"checks": {"requirement-proof": entries}, "commit": "c"}),
+        encoding="utf-8",
+    )
+    if expiring_tier.run_today(str(repo)) < tier.expires:
+        warned = run_cli(repo, env)
+        assert warned.returncode == 0, warned.stdout
+        assert "trace: warning: " in warned.stdout, warned.stdout
+        units = [u for r in read_matrix(repo)["requirements"] for u in r["units"]]
+        (spared,) = [u for u in units if u["verdict"] == "gap"]
+        assert spared["id"] == unit and str(tier.expires) in spared["gap"]
+
+    manifest = _manifest(repo)
+    manifest["expiring_tier"]["expires"] = "2026-01-01"
+    (repo / tr.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    ended = run_cli(repo, env)
+    assert ended.returncode == 1 and "grace" in ended.stdout, ended.stdout
+
+    manifest["expiring_tier"]["expires"] = "never"
+    (repo / tr.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    refused = run_cli(repo, env)
+    assert refused.returncode == 14, refused.stdout
+    assert read_matrix(repo)["result"] == "incomplete"
 
 
 def test_a_run_that_stops_leaves_a_red_matrix(tmp_path, monkeypatch):

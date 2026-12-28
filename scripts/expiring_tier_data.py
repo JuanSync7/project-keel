@@ -52,6 +52,10 @@ CHECKS = {
     "dropped-error-narrow": _SWALLOW
     + "test_no_narrow_handler_in_the_tree_only_drops_an_error",
     "dropped-error-call": _SWALLOW + "test_no_call_in_the_tree_drops_an_error",
+    "requirement-proof": (
+        "tests/integration/test_requirement_trace_gate.py::"
+        "test_every_requirement_is_covered_or_a_documented_gap"
+    ),
     "pattern-allowlist": (
         "tests/integration/test_pattern_allowlist_gate.py::"
         "test_references_in_the_tree_match_the_shrinking_allowlist"

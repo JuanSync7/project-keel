@@ -1104,43 +1104,27 @@ the cases are the right ones (`evals/README.md`).
 
 **Purpose.** A gate run by `make trace`, a `make verify` goal of its own, not
 by `make check-all`, so it has no row in the table above. It fails when a
-requirement a spec states is named by no test and excused by no gap. It reads
-every `kind: spec` document under config/project.json `traceability.specs_root`
-(`docs/specs`): a heading whose first word is an id defines a requirement, and
-a `- AC-<n>: <text>` line below it defines a numbered criterion. It refuses a
-requirement with no `- EARS:`, `- Status:` or `- Rationale:` line, a status
-outside `traceability.statuses` and a sentence that matches no
-`traceability.ears_patterns` row. It reads
-every `@pytest.mark.req("<id>")` call, the marker `traceability.marker` names,
-from the test files pytest collects under `traceability.tests_root` (`tests`),
-and counts a marker only on a definition pytest collects: not one a later
-definition of the same name replaces, not one in a class pytest refuses, and
-not one below a directory `norecursedirs` skips. The gate test compares that
-reading with a child `pytest --collect-only` and fails when they differ.
-Each unit, a criterion or a requirement that has none, gets one verdict:
-`covered`, `gap` (a `traceability.gaps` row with a reason) or `uncovered`. A
-bare requirement id never covers a requirement that has numbered criteria.
+requirement a spec states is named by no test that always runs and excused by
+no gap. [`docs/specs/README.md`](../specs/README.md) gives the grammar, the
+verdicts and what a test must do; a spec outside that grammar is refused. The
+gate test compares the markers read from source with a child
+`pytest --collect-only` and fails when they differ.
 `scripts/traceability.py` holds the one parser of an id and the verdict rule;
 `traceability.id_prefixes` is the closed list of prefixes it accepts, and an
 unlisted prefix is refused rather than guessed at.
 
 **What it writes.** One file, `traceability.matrix_path`
-(`.evidence/traceability/matrix.json`), replaced whole by each run:
-every requirement, its units, verdicts and naming tests, the findings, and a
-`result` from `pass`, `fail`, `incomplete` and `refused`.
-`config/traceability/matrix.schema.json` (`traceability.matrix_schema`) fixes
-its shape, its version and the length caps on a cited id and a gap reason.
+(`.evidence/traceability/matrix.json`), in the shape `traceability.matrix_schema`
+fixes.
 The command writes an `incomplete` matrix before it reads a spec, so a run
 that stops leaves no earlier `pass` standing. It refuses, before any read or
 write, a `matrix_path`, `specs_root`, `tests_root` or `matrix_schema` reached
 through a symlink, and a `matrix_path` git does not ignore.
 
-**What it does not prove.** That a test asserts what its requirement says: the
-gate reads marker calls from source and imports no test, and review judges the
-assertions. That a spec states the right requirements. `make trace` alone does
-not see a marker reached through a name other than `pytest.mark` or an
-imported `mark`, or one built at run time; the gate test's comparison with
-pytest's collection does.
+**What it does not prove.** That a test asserts what its requirement says, or
+that a spec states the right requirements; review holds both.
+[`limits-and-troubleshooting.md`](limits-and-troubleshooting.md) lists the
+markers and skips it cannot see.
 
 **Run.** `make trace` · `pytest tests/integration/test_requirement_trace_gate.py`
 

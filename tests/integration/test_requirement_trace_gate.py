@@ -11,6 +11,7 @@ test_requirement_traceability.py, which stays in the template.
 """
 
 import ast
+import dataclasses
 import json
 import os
 import subprocess
@@ -29,6 +30,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import expiring_tier  # noqa: E402
 import pytest_markers  # noqa: E402
 import traceability as tr  # noqa: E402
 
@@ -61,6 +63,13 @@ def _test_files(root, tests_root):
 def test_every_requirement_is_covered_or_a_documented_gap(rule):
     policy = _policy(_ROOT)
     catalogue, judgement = tr.trace_tree(str(_ROOT), policy, rule)
+    unproven = [line for own in judgement.unproven.values() for line in own]
+    red = expiring_tier.apply("requirement-proof", unproven, str(_ROOT))
+    assert not red, "\n".join(red)
+    if unproven:
+        gaps = {**policy.gaps, **dict.fromkeys(judgement.unproven, "in grace")}
+        policy = dataclasses.replace(policy, gaps=gaps)
+        catalogue, judgement = tr.trace_tree(str(_ROOT), policy, rule)
     assert judgement.findings == [], "\n".join(
         "%(kind)s: %(id)s (%(where)s)" % f for f in judgement.findings
     )
