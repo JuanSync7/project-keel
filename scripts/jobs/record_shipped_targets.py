@@ -68,7 +68,7 @@ PROJECT_PATHS_NOT_READ = (
     ("scripts/check_structure.py", "read in the template checkout"),
     ("tests/conftest.py", "read in the template checkout"),
 )
-SCHEMA = "keel-shipped-targets/1"
+SCHEMA = "keel-shipped-targets/2"
 # A config file (config/project.json, pyproject.toml) decides where each of these
 # writes, or which code of the project it runs, and a project edits both daily.
 ALWAYS = frozenset(
@@ -95,7 +95,10 @@ _PROSE = frozenset(" \n\t`:*()")
 
 
 def _digest(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    """64 bits of *text*'s sha256 in groups of four. Unbroken beside a target named
+    `secret-scan`, a secret scanner reads them as a leaked key."""
+    found = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return ":".join(found[at : at + 4] for at in range(0, 16, 4))
 
 
 def _read(root, rel):
