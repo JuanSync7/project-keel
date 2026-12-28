@@ -2173,6 +2173,10 @@ version rather than a bare commit:
   SIGHUP do. It ended the evidence writer alone and left the goals running.
 - Ctrl-Z pauses the goals of `make verify` together with it, and `fg` continues
   both. The goals ran on while the gate was paused.
+- Ctrl-C ends `make canary` at once: queued projects are not started, and the
+  running ones are ended with everything they started. It ran every queued
+  project first. A step past its timeout now ends its gate's goals too, each of
+  which has a process group of its own (keel checkout only).
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
