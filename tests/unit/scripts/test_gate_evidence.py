@@ -17,8 +17,10 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -30,6 +32,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 import gate_evidence as ge  # noqa: E402
 
 import hermetic_git  # noqa: E402
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -96,6 +99,79 @@ def test_a_leftover_process_is_named_by_pid_and_program_only(
     assert "left processes running (4242 worker), which were ended" in err
     for argument in ("--prompt", "Plum", "meadow", "/opt/tools"):
         assert argument not in err
+
+
+@pytest.mark.parametrize("looks", [(0,), (None, 0)], ids=["exited", "exits-later"])
+def test_following_a_log_ends_though_it_grows_faster_than_it_is_copied(
+    tmp_path, monkeypatch, looks
+):
+    path = tmp_path / "log"
+    path.write_bytes(b"x" * 70000)  # more than one read
+    shown, sizes, left = [], [], list(looks)
+
+    class Session:
+        def exit_status(self):
+            sizes.append(path.stat().st_size)
+            return left.pop(0)
+
+    with path.open("rb") as log, path.open("ab", buffering=0) as writer:
+
+        def write(data):
+            shown.append(data)
+            assert len(shown) < 20, "the copy chases the writer"
+            writer.write(b"y" * 65536)
+
+        stdout = SimpleNamespace(
+            flush=lambda: None,
+            buffer=SimpleNamespace(write=write, flush=lambda: None),
+        )
+        monkeypatch.setattr(sys, "stdout", stdout)
+        monkeypatch.setattr(ge, "_POLL_S", 0)
+        assert ge._follow(Session(), log) == 0
+
+    assert not left
+    assert b"".join(shown) == path.read_bytes()[: sizes[-1]]
+
+
+# A goal that leaves a descendant which ignores the SIGINT a Ctrl-C sends.
+_STAYS = (
+    "import os, signal, sys, time\n"
+    "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+    "with open(sys.argv[1] + '.new', 'w') as fh:\n"
+    "    fh.write(str(os.getpid()))\n"
+    "os.replace(sys.argv[1] + '.new', sys.argv[1])\n"
+    "time.sleep(30)\n"
+)
+_LEADS = (
+    "import subprocess, sys, time\n"
+    "subprocess.Popen([sys.executable, '-c', sys.argv[2], sys.argv[1]])\n"
+    "time.sleep(30)\n"
+)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to read a state")
+@pytest.mark.parametrize("listed", [True, False], ids=["proc", "no-proc"])
+def test_an_interrupt_without_waitid_ends_what_ignores_it(
+    tmp_path, monkeypatch, listed
+):
+    monkeypatch.delattr(os, "waitid", raising=False)
+    if not listed:
+        monkeypatch.setattr(ge.resource_limits, "session_members", lambda _sid: None)
+    pidfile = tmp_path / "pid"
+    argv = [sys.executable, "-c", _LEADS, str(pidfile), _STAYS]
+
+    with pytest.raises(KeyboardInterrupt), ge._running(argv, str(_ROOT), None, 1):
+        until = time.monotonic() + 30
+        while not pidfile.exists():
+            assert time.monotonic() < until, "the descendant never started"
+            time.sleep(0.02)
+        raise KeyboardInterrupt
+
+    left = int(pidfile.read_text())
+    until = time.monotonic() + 5
+    while process_state.alive(left) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not process_state.alive(left)
 
 
 _SCHEMA_REL = "config/evidence/gate-record.schema.json"

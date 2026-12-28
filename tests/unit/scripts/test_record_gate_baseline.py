@@ -200,7 +200,7 @@ def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hang
     root = _project(tmp_path)
     config = root / "config/project.json"
     settings = json.loads(config.read_text())
-    settings["tests"] = {"child_timeout_seconds": 5 if hangs else 60}
+    settings["tests"] = {"child_timeout_seconds": 60}
     settings["child_env"] = rgb.config_loader.read(str(_ROOT))["child_env"]
     config.write_text(json.dumps(settings))
     (root / "conftest.py").write_text(
@@ -216,8 +216,10 @@ def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hang
         "        [sys.executable, '-c', 'import time; time.sleep(40)'],\n"
         "        env=build_child_env(root=%r))\n"
         "    print('left', child.pid, flush=True)\n"
+        "    open(%r, 'w').close()\n"
         "    if %r:\n"
-        "        time.sleep(40)\n" % (str(_ROOT / "scripts"), str(_ROOT), hangs)
+        "        time.sleep(40)\n"
+        % (str(_ROOT / "scripts"), str(_ROOT), str(tmp_path / "ready"), hangs)
     )
     monkeypatch.setattr(
         rgb.expiring_tier_data, "CHECKS", {"fixture": "test_leaves_a_child.py"}
@@ -225,13 +227,29 @@ def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hang
     # -s makes the grandchild inherit the run's stdout, not pytest's capture file.
     (root / "pytest.ini").write_text("[pytest]\naddopts = -s\n")
     record = tmp_path / "record.json"
-    started = time.monotonic()
+    ready = []
+    wait_exit = rgb.resource_limits.ChildSession.wait_exit
+
+    def once_ready(session, deadline):
+        # The time limit of a run that hangs passes once its test has left the
+        # child, however long that run took to start.
+        if not ready:
+            while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
+                assert session.exit_status() is None or (tmp_path / "ready").exists()
+                time.sleep(0.05)
+            assert (tmp_path / "ready").exists(), "the run never reached its test"
+            ready.append(time.monotonic())
+            if hangs:
+                return None
+        return wait_exit(session, deadline)
+
+    monkeypatch.setattr(rgb.resource_limits.ChildSession, "wait_exit", once_ready)
     if hangs:
         with pytest.raises(subprocess.TimeoutExpired):
             rgb.run_checks(str(root), str(record))
     else:
         assert rgb.run_checks(str(root), str(record)) == 0
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - ready[0] < 30
     log = Path(str(record) + ".log").read_text()
     left = int(log.split("left ", 1)[1].split()[0])
     # A killed orphan is a zombie until its new parent reaps it.

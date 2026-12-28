@@ -161,6 +161,28 @@ def test_reaped_leader_without_proc_or_waitid_still_probes_its_group(
     assert sent == [(123, 0)]
 
 
+@pytest.mark.parametrize("use_waitid", [False, True])
+def test_let_exit_keeps_the_leader_unreaped(
+    monkeypatch: pytest.MonkeyPatch, *, use_waitid: bool
+) -> None:
+    if use_waitid and not hasattr(os, "waitid"):
+        pytest.skip("this Python has no os.waitid")
+    if not use_waitid:
+        if not Path("/proc/self/stat").exists():
+            pytest.skip("without /proc the leader's zombie fills the whole wait")
+        monkeypatch.delattr(os, "waitid", raising=False)
+    session = resource_limits.ChildSession(0)
+    with resource_limits.supervised(session):
+        resource_limits.start_child(
+            session, [_PY, "-c", "pass"], None, subprocess.DEVNULL, None
+        )
+        started = time.monotonic()
+        session.let_exit(started + 30)
+        assert time.monotonic() - started < 20
+        assert session.held() and session.proc.returncode is None
+        session.end()
+
+
 def test_default_runner_without_proc_returns_the_exited_leaders_status(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,

@@ -432,6 +432,21 @@ class ChildSession:
             status = self.exit_status()
         return status
 
+    def let_exit(self, deadline: float) -> None:
+        """Wait up to the monotonic *deadline* for a child just signalled to
+        stop, leaving it unreaped so that end can still signal what outlives
+        it. Without os.waitid, exit_status would reap it, so the wait is for
+        the session to empty; without /proc too, the exited leader keeps the
+        group and the whole time passes."""
+        if hasattr(os, "waitid"):
+            self.wait_exit(deadline)
+        else:
+            self._let_empty(deadline)
+
+    def _let_empty(self, deadline: float) -> None:
+        while self.members()[0] is not False and time.monotonic() < deadline:
+            time.sleep(_POLL_S)
+
     def held(self) -> bool:
         """True while the child is unreaped. Its pid is the session and group
         id, and a pid that a process (a zombie included) still holds cannot
@@ -549,9 +564,7 @@ class ChildSession:
         try:
             if self.grace > 0:
                 self.signal(signal.SIGTERM)
-                deadline = time.monotonic() + self.grace
-                while self.members()[0] is not False and time.monotonic() < deadline:
-                    time.sleep(_POLL_S)
+                self._let_empty(time.monotonic() + self.grace)
         finally:
             if self.members()[0] is not False:
                 self.kill()
