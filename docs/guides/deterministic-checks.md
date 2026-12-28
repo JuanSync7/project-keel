@@ -1995,11 +1995,14 @@ the check exits 1 when the file is stale, and leaving it out declares a git-igno
 | `git commit` | left alone | rebuilt from what is staged; the commit stops once, and passes when you add it and commit again |
 | `CI` or `RALPH` set (`make_targets.unattended_vars`) | rebuilt | never written; a stale one fails its check |
 
-It builds no git-ignored file that is absent, and nothing when no source changed. It stops,
-restores the file and names the first line when a rebuild would drop a line that no commit
-and no earlier build holds. It keeps the generated text of `wiki/corpus.json` wherever the
-source text is the same, and stops when it cannot read that file. `make refresh` runs it
-alone. The decision is [ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
+It builds no git-ignored file that is absent, and nothing when no source changed. Every
+output of an entry is put back and named when a rebuild would drop a line that no commit
+and no earlier build of a committed file holds, when the builder fails or runs past
+`make_targets.refresh_timeout_seconds`, and when you stop the run. The next run undoes one
+that was killed, and keeps what stood there until then in `keel-refresh-found/` in the git
+directory. It keeps the generated text of `wiki/corpus.json` wherever the source text is
+the same, and stops when it cannot read that file. `make refresh` runs it alone. The
+decision is [ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
 
 ## How the hooks are wired
 

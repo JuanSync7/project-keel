@@ -7360,6 +7360,7 @@ _POLICY_KEYS = (
 _POLICY_OPTIONAL_KEYS = (
     "gate_timeout_seconds",
     "gate_stop_grace_seconds",
+    "refresh_timeout_seconds",
     "effect_proof_timeout_seconds",
     "effect_proof_timeouts",
     "pattern_rule_exempt",

@@ -2040,6 +2040,13 @@ KEYS = tuple(
                 "--timeout overrides it",
                 accepts=(_gate_timeout, "a value from 1 to %d" % _GATE_TIMEOUT_MAX),
             ),
+            _row(
+                ("make_targets", "refresh_timeout_seconds"),
+                "int",
+                600,
+                "the seconds scripts/refresh.py lets one build or check command run",
+                accepts=(_gate_timeout, "a value from 1 to %d" % _GATE_TIMEOUT_MAX),
+            ),
             # 15 s: on SIGTERM a test's handler stops the uvicorn server it
             # started, outside make's session, with SIGTERM and then SIGKILL
             # after e2e.server.stop_timeout_s (10 s); this grace must outlast

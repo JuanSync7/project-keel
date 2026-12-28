@@ -729,7 +729,7 @@ and holds their conflict and duplicate-key paths to this contract.
 | `scripts/gate_evidence.py` | 0, 1, 2, 10, 14, 130, passes through |
 | `scripts/jobs/check_corpus.py` | 0, 1, 2, 14 |
 | `scripts/preflight.py` | 0, 2, 14 |
-| `scripts/refresh.py` | 0, 1, 2, 14 |
+| `scripts/refresh.py` | 0, 1, 2, 14, 130 |
 | `scripts/run_evals.py` | 0, 1, 2, 11, 14 |
 | `scripts/scan_secrets.py` | 0, 1, 2, 11, 13, 14 |
 | `scripts/shell_gate.py` | 0, 2, 11, 13, 14, passes through |
