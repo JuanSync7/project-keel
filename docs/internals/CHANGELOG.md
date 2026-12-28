@@ -1282,6 +1282,15 @@ version rather than a bare commit:
   structure gate, the corpus build and the tree-wide gate tests read each
   syntax tree once instead of once per question; every test case still runs.
   `make verify` does not yet finish in a minute there. (issue #74)
+- **`make verify` runs the test suite beside its other goals.** On a 4-core
+  machine it took about 103 s instead of 125 s in a freshly generated minimal
+  project (the median of three readings each way). `preflight` still runs first
+  and alone. The goals keep their own output, one after another, and `test` is
+  now the last of them, in the output and in `.evidence/verify.json`. A failing
+  goal ends the test run at once. The record and the exit code are those of the
+  same goals run in turn. `make verify GATE_ALONGSIDE=` runs them that way.
+  Ctrl-C, SIGTERM and SIGHUP now end every process of a running goal, and a goal
+  of `make verify` no longer reads the terminal. (issue #74)
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
