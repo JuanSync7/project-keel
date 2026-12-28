@@ -9,7 +9,7 @@ owner: TBD
 summary: Every setting keel reads, with its type, default, valid values, reader, effect, what it is not for, and which projects receive it. The rows are derived-equal to the code by tests/integration/test_reference_drift.py.
 id: docs-reference-settings
 created: 2026-10-09
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -457,6 +457,7 @@ The code reads these from its environment. A Ships cell that starts with
 | `RALPH` | flag | unset; the gate runner sets `1` | any non-empty value | the Makefile, through `config/project.json` `make_targets.unattended_vars` | Makes every `[write]` target refuse to run. | CI: `CI` | always |
 | `REPO_NAME` | string | set by the Pages workflow from the repository | a repository name | `.github/workflows/pages.yml` | Decides whether the site is served at the root or under the repository's name. | the base path itself: `PUBLIC_BASE_PATH` | when `frontend_stack` is `astro` and `ci_pipeline` is not `gitlab` |
 | `SOURCE_DATE_EPOCH` | integer seconds; dynamic | unset: the gate run's date (`KEEL_GATE_RUN_DATE`), else the local clock | seconds since the epoch | `scripts/jobs/review_docs.py`, whose `resolve_today` `scripts/jobs/restamp_docs.py` shares | Pins the date the doc review and the restamper call today, read in UTC. | the date flag: `--today` | always |
+| `GH_TOKEN` | string | unset; the workflow gives it the run's own token | a GitHub token that may read workflow runs | `.github/workflows/suite-shards.yml` | Lets a push's run ask whether a pull request's run is testing the same commit. | anything outside that workflow's `plan` job | keel maintainers only |
 
 ## Command-line flags
 
