@@ -174,7 +174,7 @@ def test_unusable_old_corpus_authorizes_no_summary_reuse(
         real_open = builtins.open
 
         def refusing_open(path, mode="r", *args, **kwargs):
-            if os.fspath(path) == str(output) and mode == "r":
+            if os.fspath(path) == str(output) and mode in ("r", "rb"):
                 raise PermissionError("old corpus is unreadable")
             return real_open(path, mode, *args, **kwargs)
 

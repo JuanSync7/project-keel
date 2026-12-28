@@ -9,7 +9,7 @@ tags: [adr, make, effect-labels, gate, ralph, idempotency, check-w]
 summary: "Every `## `-annotated make target opens its help with one bracketed effect label of one or more words from a closed vocabulary (local, tree, read, cost, write), comma-separated in that order, `local` only alone. check_W in scripts/check_structure.py holds the labels, a composite's label must cover what its prerequisites and `$(MAKE)` calls reach, and a [write] target opens its recipe with `$(WRITE_GUARD)`. scripts/run_make_target.py, the gate runner agents use, runs only a target inside config/project.json `make_targets.gate_effects` and fails a green run that changed what git sees. Adapted from bedrock-platform's ADR-0010, with a `tree` label that bedrock folded into `local`."
 id: docs-adr-0011-make-target-effect-labels
 created: 2026-10-06
-updated: 2026-12-11
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -140,6 +140,9 @@ the gate runner needs to know that a target leaves the tree alone.
   so is a name the guard's condition tests that the config omits. This departs
   from "define the names once"; the config stays the one source the Python
   consumers and the tests read.
+- **`before-gate` is the one label narrower than its attended run.** It rebuilds stale
+  committed files for a person, and none under `CI` or `RALPH`
+  ([ADR-K-0035](K-0035-a-changed-source-rebuilds-its-derived-files.md)).
 - **A suite run through the gate runner must not inherit its variable.** make
   hands `RALPH=1` to every child through `MAKEFLAGS`, so a test that drives make
   attended drops `MAKEFLAGS`, `MFLAGS`, `MAKELEVEL` and `MAKEOVERRIDES` from the

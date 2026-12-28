@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -26,7 +26,7 @@ The **judgment half** of the documentation-quality system. The gate
 match, tool specs carry their sections — and `scripts/jobs/review_docs.py`
 reports what stays a report (stale stamps are gated separately; unresolved
 mentions and change openers never are). A stale stamp is counted but never judged: a rule decides
-it, so `make restamp-docs` clears it, and until then `make check-docs` is red and
+it: a gate a person runs restamps it, and until then an unattended `make check-docs` is red and
 the run stops at its baseline. What no rule can decide — is this `Not for` cell
 *true*, is this backticked name a path or a noun, does this "Now" open a step or
 report a change — this agent judges, one chunk at a time, with the guide's own rules retrieved from

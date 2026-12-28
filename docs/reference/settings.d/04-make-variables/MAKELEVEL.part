@@ -1,0 +1,1 @@
+| `MAKELEVEL` | number | set by make: 0 for the make you start, one more in each make it starts | set by make | `make before-gate` | Nothing to set: only the make you start rebuilds derived files, so a gate it starts judges a tree that holds still. | the command-line variables a sub-make gets: `MAKEFLAGS` | always |

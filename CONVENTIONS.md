@@ -911,7 +911,7 @@ triggers hiding cron-vs-systemd, §9 third-party tools).
   is deliberately not vendored here.
 - **Generated schema, versioned.** `config/agent_surface/aad-v1.0.schema.json`
   is **generated** from the `AadDescriptor` model
-  (`make agent-surface-schema`), so the published wire contract can't drift
+  (`scripts/refresh.py` rebuilds it), so the published wire contract can't drift
   from the code; `tests/integration/test_aad_conformance.py` is the CI gate.
   `aad_version` is `MAJOR.MINOR` — minor is additive-only, major is breaking, a
   shipped field is never mutated. `auth.kind` declares *that* auth is needed,

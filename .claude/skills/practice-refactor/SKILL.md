@@ -28,7 +28,7 @@ The user wants an *existing* codebase brought toward one **named** practice from
    ```
    Read the report: `candidates` (the chunks it would touch), `baseline_green`
    (is the tree safe to refactor), and `preview`. If `candidates` is empty, the
-   corpus may be stale — rebuild it with `make site-data`.
+   corpus may be absent or stale: `make site-data` builds the first, `make verify` a stale one.
 
 3. **Execute** once the dry-run looks right (proposes one bounded edit per chunk
    and applies it through the gated `apply_refactor`, which **restores** each file

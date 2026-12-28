@@ -182,6 +182,7 @@ _exclude:
   - "tests/integration/test_preflight.py"
   - "tests/integration/test_refactor_doers.py"
   - "tests/integration/test_refactor_refusals.py"
+  - "tests/integration/test_refresh.py"
   - "tests/integration/test_requirement_traceability.py"
   - "tests/integration/test_root_config_discovery.py"
   - "tests/integration/test_scratch_root_gate.py"

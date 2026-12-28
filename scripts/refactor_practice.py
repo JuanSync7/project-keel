@@ -243,7 +243,7 @@ def main(argv=None):
         if not report.candidates:
             sys.stdout.write(
                 "  (no corpus nodes matched — is the practice id right and the "
-                "corpus built? try `make site-data`)\n"
+                "corpus built? `make site-data` builds the first one)\n"
             )
     return exit_codes.ExitCode.OK
 

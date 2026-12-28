@@ -10,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -220,8 +220,8 @@ gestures at.
 file's last commit, and today's date when the file is modified (CONVENTIONS §1).
 It is a cache of the git author date kept in the file so the corpus can rank by
 recency without git. Set it in the same change that touches the file; the
-gate lists every file that was not, and `make restamp-docs` (`scripts/jobs/restamp_docs.py`) sets each one it
-lists. Copier runs the same writer when it generates or updates a project, so a
+gate lists every file that was not, and a gate you run, or the commit hook, sets each one through
+`scripts/jobs/restamp_docs.py`. Copier runs the same writer when it generates or updates a project, so a
 document is stamped on the day it arrives. A separate `reviewed:` key can carry the human meaning — "someone read
 this and it is still true" — when someone wants to track that.
 

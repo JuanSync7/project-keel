@@ -1,0 +1,1 @@
+| `make refresh` `[tree]` | Rebuilds every derived file whose source changed. | `make refresh` | [`derived_files`](settings.md#configprojectjson) | Rarely needed: the gates and the commit hook do it. | [deterministic-checks.md](../guides/deterministic-checks.md) | always |

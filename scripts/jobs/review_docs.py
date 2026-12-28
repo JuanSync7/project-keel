@@ -433,7 +433,7 @@ def stale_findings(records, today):
                     "updated": updated,
                     "expected": last_commit,
                     "reason": "last committed %s but stamped %s -- a change landed "
-                    "without restamping `updated:`; run `make restamp-docs`"
+                    "without restamping `updated:`; `make verify` or `git commit` on your machine sets it"
                     % (last_commit, updated),
                 }
             )
@@ -444,8 +444,8 @@ def stale_findings(records, today):
                     "updated": updated,
                     "expected": today,
                     "reason": "modified in the working tree but stamped %s -- set "
-                    "`updated: %s` in the same change (`make restamp-docs` "
-                    "does it)" % (updated, today),
+                    "`updated: %s` in the same change (`make verify` or "
+                    "`git commit` on your machine does it)" % (updated, today),
                 }
             )
     return findings
@@ -857,7 +857,7 @@ def _main(argv=None):
         ExitCode.FAILED,
         "review_docs: a governed document changed without its `updated:` stamp",
         "%d stale document(s), each a STALE line above" % len(findings),
-        "run `make restamp-docs`",
+        "`make verify` or `git commit` on your machine sets it to today; commit the result",
     )
 
 

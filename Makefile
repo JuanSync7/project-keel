@@ -161,29 +161,39 @@ canary: ## [read] Render each configured answer set fresh and as an update from 
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/canary.py $(CANARY_FLAGS)
 
+# A person's gate first rebuilds what their change made stale. `[local]` still says what
+# the gate itself does: scripts/refresh.py writes no file git lists while CI or RALPH is
+# set, a sub-make skips it, and a failed rebuild is the gate's to judge
+# (docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
+.PHONY: refresh before-gate
+refresh: check-python ## [tree] Rebuild every derived file whose source changed; the gates and the commit hook do it by themselves
+	$(PY) scripts/refresh.py
+before-gate: ## [local] What a gate runs first: rebuild stale git-ignored files and, unless CI or a gate runner calls, committed ones, naming each
+	@[ "$(MAKELEVEL)" != 0 ] || $(PY) scripts/refresh.py --before gate
+
 check: ## [local] Validate structure + frontmatter (3.6-safe)
 	$(PY) scripts/check_structure.py
 
 check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
-check-corpus: check-python ## [local] Corpus integrity + build determinism (needs the project interpreter)
+check-corpus: check-python before-gate ## [local] Corpus integrity + build determinism (needs the project interpreter)
 	$(PY) scripts/jobs/check_corpus.py
-check-openapi: check-python ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
+check-openapi: check-python before-gate ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
 	$(PY) api/rest_fastapi/export_openapi.py --check
-check-aad: check-python ## [local] Committed AAD schema in sync with the model (fails naming the extra if pydantic is absent)
+check-aad: check-python before-gate ## [local] Committed AAD schema in sync with the model (fails naming the extra if pydantic is absent)
 	$(PY) scripts/agent_surface/generate_aad_schema.py --check
 check-cdmon: ## [local] cdmon code-doc drift (no config/cdmon/cdmon.yaml: a stated skip; refuses a configured project without cdmon, or an unreadable config)
 	$(PY) scripts/cdmon_sync.py --check
-check-exit-codes: check-python ## [local] The exit-code table in the limits guide, and the shell helper scripts/exit_codes.sh, are what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
+check-exit-codes: check-python before-gate ## [local] The exit-code table in the limits guide, and the shell helper scripts/exit_codes.sh, are what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
 	$(PY) scripts/exit_code_table.py --check
 	$(PY) scripts/exit_code_table.py --shell --check
-check-child-env-copy: check-python ## [local] The packaged copy of the child-environment helper, if config/project.json packaged_child_env.path declares one, is what scripts/child_env_copy.py writes (needs the project interpreter)
+check-child-env-copy: check-python before-gate ## [local] The packaged copy of the child-environment helper, if config/project.json packaged_child_env.path declares one, is what scripts/child_env_copy.py writes (needs the project interpreter)
 	$(PY) scripts/child_env_copy.py --check
 .PHONY: assemble-fragments check-fragments
 assemble-fragments: check-python ## [tree] Assemble reference tables and Unreleased from entry files
 	$(PY) scripts/assemble_fragments.py
-check-fragments: check-python ## [local] Fail stale reference tables or Unreleased without writing
+check-fragments: check-python before-gate ## [local] Fail stale reference tables or Unreleased without writing
 	$(PY) scripts/assemble_fragments.py --check
-check-docs: check check-fragments ## [local] The structure gate + strict doc freshness: what every doc-review edit is gated on
+check-docs: before-gate check check-fragments ## [local] The structure gate + strict doc freshness: what every doc-review edit is gated on
 	$(PY) scripts/jobs/review_docs.py --strict
 
 restamp-docs: ## [tree] Set a stale `updated:` to today on every changed, new or committed-stale doc (the fix check-docs names)
@@ -218,7 +228,7 @@ long-scripts: ## [local] Propose the scripts whose last run recorded by scripts/
 # first one and lets it run beside the rest. `test` is last, so any goal that fails
 # ends the test run early. `make verify GATE_ALONGSIDE=` runs them all in turn.
 GATE_ALONGSIDE ?= test
-verify: ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + traceability + evals + frontend tests + shell tests + tests) and write their evidence record to config/project.json evidence.dir
+verify: before-gate ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + traceability + evals + frontend tests + shell tests + tests) and write their evidence record to config/project.json evidence.dir
 	$(PY) scripts/gate_evidence.py --gate $@ --alongside "$(GATE_ALONGSIDE)" -- $(MAKE) preflight check-all secret-scan lint typecheck trace eval test-fe test-sh test
 
 # JUNIT_XML is empty unless scripts/gate_evidence.py sets it per goal: pytest then
@@ -235,7 +245,7 @@ verify: ## [local] Check local installs first, then run all gates (all checks + 
 # process.
 # The preflight refuses malformed PYTEST_ADDOPTS before pytest parses it;
 # the CLI flag also checks the actual invocation, without leaking to children.
-test: check-python ## [local] Run the whole test suite on config/project.json tests.workers parallel workers
+test: check-python before-gate ## [local] Run the whole test suite on config/project.json tests.workers parallel workers
 	$(PY) tests/selection_guard.py
 	@durations="$$($(PY) scripts/config_get.py tests.durations)" && \
 	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider --keel-full-gate -n auto --dist worksteal --durations "$$durations" $(if $(JUNIT_XML),--junitxml=$(JUNIT_XML))
@@ -442,8 +452,7 @@ run: check-python ## [local] Run the composition root config/project.json layers
 # the showcase READ MODEL, so its renderer is pruned along with the showcase
 # (copier.yml `showcase`), and this says so instead of dying on a missing script.
 site-data: check-python ## [local] Rebuild the corpus (+ agent llms.txt where the showcase ships)
-	$(PY) scripts/jobs/build_corpus.py
-	$(PY) scripts/jobs/link_corpus.py
+	$(PY) scripts/jobs/build_corpus.py --refresh
 	@if [ -f scripts/jobs/build_llms_txt.py ]; then $(PY) scripts/jobs/build_llms_txt.py; \
 	else echo "skip llms.txt (this project declined the showcase)"; fi
 # --out-dir comes from the SAME discovery as run-web/lint-fe (FE_APPS), so the

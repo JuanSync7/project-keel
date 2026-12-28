@@ -55,6 +55,7 @@ import check_structure as cs  # noqa: E402
 import check_venv  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
+import refresh  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -789,6 +790,7 @@ def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
 
 # Runs a script with the project's venv, or refuses naming how to build one.
 _PROJECT_PYTHON = "scripts/project_python.py"
+_REFRESH = "scripts/refresh.py"
 
 
 def _python3_hook_commands(text):
@@ -1314,6 +1316,12 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     return True
 
 
+def _refreshed_by():
+    """The builders scripts/refresh.py starts on its own interpreter."""
+    entries = refresh._built_in({"sets": []}, "", "", "", "", "a schema")
+    return [entry["build"][0] for entry in entries.values()]
+
+
 def _hooks_needing_the_venv(text):
     """The `entry: python3 <script>` hooks of *text* whose script imports a
     package neither the standard library nor keel holds, and does not go on
@@ -1321,14 +1329,18 @@ def _hooks_needing_the_venv(text):
     return [
         script
         for _python3, script, *_rest in _python3_hook_commands(text)
-        if script != _PROJECT_PYTHON and not _old_python_safe(_ROOT / script)
+        if script != _PROJECT_PYTHON
+        and not all(
+            _old_python_safe(_ROOT / path)
+            for path in [script] + (_refreshed_by() if script == _REFRESH else [])
+        )
     ]
 
 
 def test_a_hook_that_needs_the_venv_does_not_run_on_the_hosts_python():
     """git runs a hook with the committing shell's PATH, and pre-commit builds
     no environment for a `language: system` one, so a bare `python3` is the
-    host's. The two contract hooks import the project's packages there and
+    host's. The contract builders import the project's packages there and
     refused every commit made without the venv active."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     needing = _hooks_needing_the_venv(text)
@@ -2033,13 +2045,10 @@ def test_extra_backed_commit_hooks_use_the_project_interpreter(script):
         for hook in repo["hooks"]
     ]
     entries = [
-        hook["entry"].split() for hook in hooks if script in hook["entry"].split()
+        hook["entry"].split() for hook in hooks if _REFRESH in hook["entry"].split()
     ]
-    assert entries, script
-    assert all(
-        entry[:3] == ["python3", "scripts/project_python.py", script]
-        for entry in entries
-    ), entries
+    assert script in _refreshed_by()
+    assert entries == [["python3", _PROJECT_PYTHON, _REFRESH, "--before", "commit"]]
 
 
 def _recipe(target):

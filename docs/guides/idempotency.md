@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -265,8 +265,8 @@ named after the property:
 **Two writers on one artifact compose into something neither declares.**
 `wiki/corpus.json` has two: `make site-data` rebuilds it from the tree, and
 `agents/index_enforcer` enriches it with model-written summaries. Each is a
-fixed point of its own inputs. The composition is not, and the order that loses
-work — enrich, then rebuild — is the common one. `check_corpus` is deliberately
+fixed point of its own inputs. A rebuild after an enrichment keeps the generated text
+wherever its source text is the same (`build_corpus._keep_generated`). `check_corpus` is deliberately
 blind to it (`_deterministic_projection` strips the enrichment before judging
 staleness, so a legitimate fill never reads as rot), which is the right call for
 that check and leaves the composition unowned by any rule. If you add a second

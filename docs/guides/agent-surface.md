@@ -10,7 +10,7 @@ tags: [agent, surface, aad, discovery, guide]
 summary: When and how to make a service discoverable as an agent — the neutral surface + a wire adapter (AAD).
 id: docs-guides-agent-surface
 created: 2026-06-18
-updated: 2026-12-23
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -78,7 +78,7 @@ app.include_router(build_aad_router(MyService()))   # now discoverable
 `aad_version` is `MAJOR.MINOR`. A **minor** is additive-only — a reader that
 knows an older minor ignores unknown fields, so old descriptors keep onboarding.
 A **major** is breaking. A shipped field is never renamed or repurposed. The
-committed JSON Schema is generated from the model (`make agent-surface-schema`)
+committed JSON Schema is generated from the model (a gate or a commit rebuilds it)
 so the published contract can't silently drift from the code.
 
 ## Auth

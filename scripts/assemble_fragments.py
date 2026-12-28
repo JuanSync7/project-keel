@@ -531,7 +531,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
                 ExitCode.FAILED,
                 "stale fragment output",
                 ", ".join(str(p) for p, _ in stale),
-                "run make assemble-fragments",
+                "`make verify` or `git commit` on your machine rebuilds it; commit the result",
             )
         for path, text in stale:
             write_if_changed(str(path), text)
