@@ -513,7 +513,7 @@ def main(argv=None, root=None):
                 _helper.ExitCode.FAILED,
                 "child_env_copy: the packaged copy is not current",
                 "; ".join(m for _, m in copy.faults),
-                "run make child-env-copy",
+                "`make verify` or `git commit` on your machine rebuilds it; commit the result",
             )
         print("packaged copy up to date: %s" % copy.path)
         return _helper.ExitCode.OK
@@ -524,7 +524,7 @@ def main(argv=None, root=None):
             "child_env_copy: a path the copy would write through is a link",
             "; ".join(links),
             "remove the link by hand (this script deletes nothing), then run "
-            "make child-env-copy",
+            "run it again",
         )
     unreadable = [m for kind, m in copy.faults if kind == "unreadable"]
     if unreadable:
@@ -532,7 +532,7 @@ def main(argv=None, root=None):
             _helper.ExitCode.USAGE,
             "child_env_copy: a folder of the copy is unreadable",
             "; ".join(unreadable),
-            "make the named folder readable, then run make child-env-copy",
+            "make the named folder readable, then run it again",
         )
     extra = [m for kind, m in copy.faults if kind == "extra"]
     if extra:
@@ -540,7 +540,7 @@ def main(argv=None, root=None):
             _helper.ExitCode.USAGE,
             "child_env_copy: the directory holds entries it did not write",
             "; ".join(extra),
-            "move or remove them yourself, then run make child-env-copy",
+            "move or remove them yourself, then run it again",
         )
     files, _ = wanted_files(root, manifest)
     wrote = 0
@@ -555,7 +555,7 @@ def main(argv=None, root=None):
             _helper.ExitCode.USAGE,
             "child_env_copy: cannot write the copy",
             "%s (%s)" % (copy.path, exc.strerror or exc.__class__.__name__),
-            "make the directory writable, then run make child-env-copy",
+            "make the directory writable, then run it again",
         )
     print(
         "wrote %d file(s) under %s" % (wrote, copy.path)

@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, guide]
 summary: The canonical statement of how a shell script is written in this project — the opening comment block the corpus reads, the re-exec line that puts the script under the child environment allowlist, the exit helper every ending goes through, a configured value read through scripts/config_get.py, the lint, format and test tools behind make targets, and what each of those gates cannot see. The provable floor is gated (check_O, check_V, check_X, test_exit_gate, test_config_reads_gate, scripts/shell_gate.py); this guide is the judgment above it.
 id: docs-guides-shell-style
 created: 2026-11-02
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -172,7 +172,7 @@ The gate fails `exit 3`, `exit $?`, a bare `exit`, a `return` of a number,
 line, because it cannot tell what they end with. It also fails a line that
 ends with a carriage return: save the file with LF line endings. `make
 check-exit-codes` keeps the helper in step with the enum, so never edit
-`scripts/exit_codes.sh` by hand; `make exit-codes-sh` regenerates it.
+`scripts/exit_codes.sh` by hand; a gate or a commit rebuilds it.
 
 **What the gate cannot see.** A `set -e`, `exec`, `kill`, a `trap`
 action or a `sh -c` string; a script that falls off its end after some other ending; a

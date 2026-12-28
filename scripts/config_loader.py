@@ -1003,6 +1003,17 @@ def _counted_env_sites(value: Any) -> bool:
     )
 
 
+def _derived_files(value: Any) -> bool:
+    """Named entries of `build`, `outputs` and an optional `check`, all lists of text."""
+    return all(
+        isinstance(entry, dict)
+        and {"build", "outputs"} <= set(entry) <= {"build", "outputs", "check"}
+        and all(_is_list_of_str(part) and part for part in entry.values())
+        and all(map(_is_repo_path, entry["outputs"]))
+        for entry in value.values()
+    )
+
+
 def _ship_set_paths(value: Any) -> bool:
     # The make recipe splits these paths into argv words; no option, glob,
     # whitespace or node id may turn a module selection into another command.
@@ -2273,6 +2284,23 @@ KEYS = tuple(
                 "the Python version specifier the backend supports, whose first "
                 "clause's lower bound is the oldest interpreter that must parse "
                 "the project's own files",
+            ),
+            _row(
+                ("make_targets", "unattended_vars"),
+                "list_of_str",
+                NONE,
+                "the variables that say nobody is watching this run, such as CI",
+            ),
+            _row(
+                ("derived_files",),
+                "object",
+                {},
+                "the project's own derived files that scripts/refresh.py rebuilds when "
+                "their source changed, beside keel's",
+                accepts=(
+                    _derived_files,
+                    "names mapped to lists: `build`, `outputs` and, if committed, `check`",
+                ),
             ),
             _row(
                 ("structure", "excluded_trees"),

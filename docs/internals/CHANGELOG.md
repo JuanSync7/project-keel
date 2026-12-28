@@ -1304,6 +1304,16 @@ version rather than a bare commit:
   once. `scripts/config_loader.py` names the paths of a config file only when the
   file holds a non-finite number, and `scripts/jobs/review_docs.py` builds two
   child environments for one git read, not three.
+- **A changed source rebuilds the files made from it, and nothing asks you to run a
+  build command.** `scripts/refresh.py` runs before every gate that judges a derived
+  file and in the commit hook `derived-files`, which replaces the hooks `aad-schema`
+  and `openapi`. It names each committed file it rebuilt; the hook then stops the
+  commit once, for you to add them. With `CI` or `RALPH` set a committed file is only
+  checked. Your own derived files go in `config/project.json` `derived_files`. A
+  rebuild that would drop text a person or a model wrote stops and says which
+  (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
+  If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name
+  `derived-files`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

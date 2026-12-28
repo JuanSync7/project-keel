@@ -1,0 +1,1 @@
+| `make before-gate` `[local]` | Rebuilds stale derived files before a gate judges them, naming each committed one. | runs before the gates | [`derived_files`](settings.md#configprojectjson) | With `CI` or `RALPH` set it writes no file git lists. | [deterministic-checks.md](../guides/deterministic-checks.md) | always |

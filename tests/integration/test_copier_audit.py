@@ -325,7 +325,7 @@ def test_four_planted_defects_audit_as_exactly_those_four_and_the_tree_is_byte_i
 
     fresh = report["groups"]["freshness"]
     assert [f["path"] for f in fresh] == ["docs/guides/idempotency.md"], fresh
-    assert "make restamp-docs" in fresh[0]["message"]
+    assert "`make verify`" in fresh[0]["message"]
     assert fresh[0]["resolved_by"].startswith("copier update")
     assert [f["path"] for f in report["groups"]["restamp"]] == [
         "docs/guides/idempotency.md"
@@ -1009,6 +1009,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "models.timeout_seconds",
         "module_header",
         "packaged_child_env",
+        "derived_files",
         "refactor",
         "reference_fragments",
         "changelog_fragments",
@@ -1242,6 +1243,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "models.timeout_seconds",
         "module_header",
         "packaged_child_env",
+        "derived_files",
         "refactor",
         "reference_fragments",
         "changelog_fragments",

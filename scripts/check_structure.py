@@ -2494,7 +2494,7 @@ def _comment_detail_home():
     sets = block.get("sets") if isinstance(block, dict) else None
     for entry in sets if isinstance(sets, list) else []:
         if isinstance(entry, dict) and entry.get("output") == page:
-            return "%s/, then run `make assemble-fragments`" % _shown(
+            return "%s/, which scripts/refresh.py assembles" % _shown(
                 str(entry.get("folder"))
             )
     return page

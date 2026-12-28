@@ -3,7 +3,7 @@
 title: Link corpus job
 kind: script
 layer: n/a
-summary: Second step of `make site-data`: adds links between corpus nodes that share keywords or entities to wiki/corpus.json. Deterministic and no model.
+summary: Adds links between corpus nodes that share keywords or entities to wiki/corpus.json. Deterministic and no model.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus

@@ -216,7 +216,7 @@
       "tier": "gate",
       "status": "on",
       "title": "Every module carries the machine-readable header (title:/summary:) the corpus reads; every exported symbol is docstringed",
-      "mechanism": "check_structure.py check_O (module header; grammar pinned to build_corpus by test) + check_E (symbol docstrings, ERR since ADR-K-0008) + check_corpus.py (the local corpus agents query is gated fresh-when-present, stale names make site-data)",
+      "mechanism": "check_structure.py check_O (module header; grammar pinned to build_corpus by test) + check_E (symbol docstrings, ERR since ADR-K-0008) + check_corpus.py (the local corpus agents query is gated fresh-when-present, a stale one is rebuilt before a gate)",
       "subject": "code",
       "enforced_by": [
         "check:CHECK-O"

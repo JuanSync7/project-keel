@@ -2,7 +2,7 @@
 title: Unit — check_corpus gates the LOCAL corpus (absent vs stale vs enriched)
 kind: tests
 layer: n/a
-summary: Tests the check that the local search index, wiki/corpus.json, is well formed and up to date. No index passes and says so, a stale one fails and names `make site-data`, and a broken one always fails.
+summary: Tests the check that the local search index, wiki/corpus.json, is well formed and up to date. No index passes and says so, a stale one fails and says what rebuilds it, and a broken one always fails.
 
 Git ignores the file, and before this check it was once 33 entries behind the tree while
 the gate was green (ADR K-0008). A fresh clone, CI and a new project have none, which is
@@ -126,13 +126,14 @@ def test_fresh_local_corpus_is_green(repo):
 
 def test_stale_local_corpus_fails_naming_the_fix(repo, capsys):
     """The measured defect: the tree moved on, the corpus agents query did not,
-    and the gate stayed green. Now it is an ERROR that names the repair."""
+    and the gate stayed green. Now it is an ERROR that says what rebuilds it."""
     _write_local(repo, cc._fresh(str(repo), 8))
     (repo / "src" / "later.py").write_text(
         _MOD.replace("Thing", "Later").replace("thing", "later"), encoding="utf-8"
     )
     assert cc.main(["--root", str(repo)]) == 1
-    assert "make site-data" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "is stale" in err and "`make verify` rebuilds it" in err
 
 
 def test_generated_enrichment_is_not_staleness(repo):

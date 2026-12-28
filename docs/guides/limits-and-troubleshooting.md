@@ -703,8 +703,8 @@ Python and in shell, and fail when one does not print it.
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can
-return. `make exit-codes` regenerates both, and `make check-exit-codes`, a
-prerequisite of `make check-all`, fails when either is stale. Do not edit
+return. A gate or a commit rebuilds both, and `make check-exit-codes`, a
+prerequisite of `make check-all`, fails in CI when either is stale. Do not edit
 between the markers.
 
 When `scripts/config_loader.py` refuses config/project.json, its CLI readers
@@ -751,6 +751,7 @@ and holds their conflict and duplicate-key paths to this contract.
 | `scripts/gate_evidence.py` | 0, 1, 2, 10, 14, 130, passes through |
 | `scripts/jobs/check_corpus.py` | 0, 1, 2, 14 |
 | `scripts/preflight.py` | 0, 2, 14 |
+| `scripts/refresh.py` | 0, 1, 2 |
 | `scripts/run_evals.py` | 0, 1, 2, 11, 14 |
 | `scripts/scan_secrets.py` | 0, 1, 2, 11, 13, 14 |
 | `scripts/shell_gate.py` | 0, 2, 11, 13, 14, passes through |
@@ -764,9 +765,8 @@ part. `passes through` means the script exits with the status of the tool it
 wraps, which need not be a row of the first table.
 
 A shell script reads the same codes from `scripts/exit_codes.sh`, which
-`make exit-codes` generates from the enum with the table (`make exit-codes-sh`
-writes the helper alone) and `make check-exit-codes` fails when the enum has
-moved past it. It sets one `EXIT_<NAME>` variable per row of
+`scripts/refresh.py` rebuilds from the enum before a gate and `make check-exit-codes`
+fails in CI when the enum has moved past it. It sets one `EXIT_<NAME>` variable per row of
 the first table, so a script that sources it ends with `exit "$EXIT_USAGE"`.
 `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` gives the last line the same three
 parts and exits that code; it exits 2 instead for `OK`, a value no member has, a
@@ -1432,7 +1432,7 @@ for the evidence about the browser runner's settings.
 | `test_swallowed_error_gate` says ``# noqa: BLE001` gives no reason`` | a suppression of a code the gate owns (`BLE001`, `E722`, `DROP001`, `DROP002`, `DROP003`) has no text after its codes | write after the codes why the error may be dropped, or handle it |
 | `test_change_comment_gate` says `the comment opens with <phrase>, which reports a change` | the comment tells what changed, not why the code is as it is | rewrite it as the reason, and leave the change to the commit message |
 | `make long-scripts` ends with exit 13 (make says `Error 13`) and `no recorded runs, so nothing was judged` | the durations file is absent or holds no run with a duration, which is the state of a fresh clone | run a long script through `scripts/launch.py`, then run it again |
-| `make check-docs` names a stale `updated:` | a document changed without its stamp | `make restamp-docs` |
+| `make check-docs` names a stale `updated:` | CI ran on a commit made without the hooks | run `make check-docs` on your machine, which stamps it, and commit |
 | `make new` refuses | no `DEST`, the template is not a git checkout, or its tree is dirty | see `generate-and-upgrade.md`; `ALLOW_DIRTY=1` overrides the dirty tree only |
 | a test target exits 5 | it selected zero tests | add tests, or name its marker in `make_targets.empty_test_selections` |
 | a test fails with `IsolationError` and `<nodeid> [<phase>] reached outside its tier '<tier>': <event> <target> (<axis>=<value>). Use tmp_path or the store_copy fixture; or exempt it with a reason in config/project.json tests.isolation.exempt.<axis>."<nodeid>"` | in that phase the test connected, wrote, or opened a sqlite database or a listed store past the rule config/project.json `tests.isolation.tiers` gives its tier; the test fails even when its code caught the error | write scratch to `tmp_path`, ask `store_copy` for a copy of a listed store, or move the test to the tier that allows the reach; exempt it in `tests.isolation.exempt` under that axis with the reason only when the reach is the point of the test |
@@ -1454,7 +1454,8 @@ for the evidence about the browser runner's settings.
 | a job stops on `Expecting property name enclosed in double quotes` after `copier update` | the update went to a template release whose migrations read `config/project.json` without checking it for conflict markers, and the manifest was conflicted; copier ran no later migration, and that release has no `scripts/jobs/finish_update.py` | resolve the file and `git add` it; copy `scripts/jobs/finish_update.py` from a newer keel checkout into the project, run `python scripts/jobs/finish_update.py --template <that keel checkout>`, delete the copied script (that release's `scripts/jobs/README.md` roster does not name it, so `check_structure.py` fails on it), then review and commit. On a release that has the check, the same conflict stops with the refusal row above instead, and `tests/integration/test_copier_job_conflict_refusal.py` keeps it so |
 | the subject history gate refuses an adoption boundary, reports 0 commits judged, or finds an older unstructured subject | `commit_subject.adoption_boundary` does not resolve to an ancestor of HEAD, opens an empty range, or includes history before subject adoption | set `commit_subject.adoption_boundary` in config/project.json to the last commit before subject adoption, with at least one later non-merge commit; use `null` to judge every commit |
 | `copier update` refuses the ref you named | it is older than the project's recorded `_commit` | update to a newer tag ([ADR-K-0009](../adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md)) |
-| `make check-corpus` fails after you added documents | the local corpus is stale | `make site-data` |
+| `refresh: the corpus` says a rebuild would lose generated text | `wiki/corpus.json` is damaged and holds model-written summaries | repair the file, or delete it to give them up |
+| `refresh: a rebuild of <file> would drop` lines | you edited a generated file by hand | move the lines to its source, or delete them |
 | `make verify` fails with `Error 10` though every goal passed | the evidence record is red for a reason no goal's exit reports: zero tests ran, pytest's report counts a failed or errored test that the test recipe ignored, pytest wrote no report, the tree changed during the run, or the checks or the writer crashed | read `reasons` in `.evidence/verify.json` (config/project.json `evidence.dir`) and fix what it names |
 | `make verify` stops before any goal, naming `.gitignore` | git would list the evidence record, so writing it would change the tree | add config/project.json `evidence.dir` (`.evidence`) to `.gitignore` |
 | `make verify` stops before any goal, naming `evidence.dir` and `through a symlink` | the record or a goal's junit report resolves through a symlink, so a write or the delete of a stale report could land outside the project | replace the symlink under config/project.json `evidence.dir` (`.evidence`) with a real directory inside the project |
