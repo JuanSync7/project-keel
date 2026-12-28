@@ -276,17 +276,29 @@ def row_covers(segments, path):
     )
 
 
+def _open_map(row):
+    """A row for a map keel ships empty: its one row describes an entry whole."""
+    return row["Type"] in ("object", "any") and _first_span(row["Default"]) == "{}"
+
+
 def json_row_findings(doc, heading, rows, paths, exhaustive):
     """Each path matches exactly one row. With *exhaustive* (the template,
     where every key ships somewhere) each row matches a path unless it ships
     to keel maintainers only; without it (a generated project, whose answers
-    left some keys out) the rows need only cover the paths."""
+    left some keys out) the rows need only cover the paths, and a path inside a
+    map keel ships empty and the project filled is covered by that map's row."""
     findings = []
     if not paths:
         return ["%s: `## %s` is judged over zero key paths" % (doc, heading)]
     parsed = [(row, row_segments(row["key"])) for row in rows]
     for path in sorted(paths):
         hits = [row["key"] for row, segs in parsed if row_matches(segs, path)]
+        if not hits and not exhaustive:
+            hits = [
+                row["key"]
+                for row, segs in parsed
+                if _open_map(row) and row_covers(segs, path)
+            ]
         if len(hits) != 1:
             findings.append(
                 "%s: `## %s` key path %s matches %d rows (%s); it must match exactly one"

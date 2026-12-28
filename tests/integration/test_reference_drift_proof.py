@@ -693,6 +693,25 @@ def _single_leaf_path(paths, keys):
     return None
 
 
+def test_an_open_map_a_project_filled_is_covered_by_its_own_row(settings, sections):
+    """keel ships some maps empty and documents the shape of an entry in the
+    map's one row, so a project that fills one is judged against that row. An
+    entry in a map keel ships filled still needs a row of its own."""
+    doc, _text = settings
+    heading = "config/project.json"
+    rows, errs = section_rows(doc, sections, heading)
+    assert not errs
+    shipped = json.loads((_ROOT / heading).read_text(encoding="utf-8"))
+    shipped["secrets"]["scanner"]["exclusions"] = {"a/b.json": {"rule": "why"}}
+    shipped["launcher"]["credentials"] = {"n": {"model_adapter": None, "names": ["V"]}}
+    paths = json_key_paths(shipped)
+    assert json_row_findings(doc, heading, rows, paths, exhaustive=False) == []
+    assert len(json_row_findings(doc, heading, rows, paths, exhaustive=True)) == 3
+    shipped["secrets"]["scanner"]["nope"] = {"a": "b"}
+    paths = json_key_paths(shipped)
+    assert len(json_row_findings(doc, heading, rows, paths, exhaustive=False)) == 1
+
+
 def test_an_unlisted_or_doubly_listed_key_is_one_finding(settings, sections):
     doc, _text = settings
     candidates = []
