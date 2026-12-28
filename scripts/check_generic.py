@@ -363,13 +363,17 @@ def _picked(cell, keys, bindings):
     """The parts of a case *cell* under *keys*, or all of it when one key cannot
     be found in it."""
     node = _resolve(cell, bindings)
+    # Beside unpacking or a computed key, what a key or position holds is unknown.
     if isinstance(node, ast.Dict):
+        hidden = not all(isinstance(k, ast.Constant) for k in node.keys)
         table = {
             getattr(k, "value", None): node.values[i] for i, k in enumerate(node.keys)
         }
     else:
-        table = dict(enumerate(getattr(node, "elts", [])))
-    if None in keys or not keys <= set(table):
+        elts = getattr(node, "elts", [])
+        hidden = any(isinstance(e, ast.Starred) for e in elts)
+        table = dict(enumerate(elts))
+    if hidden or None in keys or not keys <= set(table):
         return [cell]
     return [value for key, value in table.items() if key in keys]
 

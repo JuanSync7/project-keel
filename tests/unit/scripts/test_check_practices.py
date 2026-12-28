@@ -505,6 +505,29 @@ def test_a_closing_adapter_imported_under_another_name_is_managed(source):
     assert cp.find_acquire_no_cm(ast.parse(source), ["connect"]) == []
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from contextlib import closing as m, nullcontext\nm = nullcontext\n"
+        "with m(connect(p)): pass",
+        "def f():\n    from contextlib import closing as m\nwith m(connect(p)): pass",
+        "from contextlib import closing as m\ndef f(m):\n    with m(connect(p)): pass",
+        "from contextlib import closing as m\nfrom x import *\n"
+        "with m(connect(p)): pass",
+    ],
+)
+def test_an_alias_bound_elsewhere_too_is_not_a_closing_adapter(source):
+    assert len(cp.find_acquire_no_cm(ast.parse(source), ["connect"])) == 1
+
+
+def test_a_rebound_alias_is_not_dataclass():
+    source = (
+        "from dataclasses import dataclass as dc\ndc = other\n"
+        "# hot-path\n@dc(slots=True)\nclass A:\n    x: int\n"
+    )
+    assert len(cp.find_hotpath_no_slots(ast.parse(source), [3])) == 1
+
+
 def test_a_dataclass_imported_under_another_name_declares_slots():
     source = (
         "from dataclasses import dataclass as dc\n"

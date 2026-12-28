@@ -705,12 +705,27 @@ def test_every_import_form_reaches_the_module_it_loads(
     [
         "      entry: ./lint # replaces python3\n",
         "  - id: lint  # entry: python3 was here\n",
+        '      entry: ./lint # "python3" was used\n',
+        "      entry: ./lint\t# replaces python3\n",
     ],
 )
 def test_a_comment_does_not_make_a_python_hook(text):
     assert _python3_hook_commands(text) == []
 
 
-def test_a_hash_inside_quotes_hides_no_python3():
+@pytest.mark.parametrize(
+    "entry", ["sh -c 'echo \" #\"; python3 x.py'", '"a \\" #b"; python3 x.py']
+)
+def test_a_hash_inside_quotes_hides_no_python3(entry):
     with pytest.raises(AssertionError, match="on one line"):
-        _python3_hook_commands("      entry: sh -c 'echo \" #\"; python3 x.py'\n")
+        _python3_hook_commands("      entry: %s\n" % entry)
+
+
+@pytest.mark.parametrize("dots", [4, 100])
+def test_an_import_from_above_the_root_reaches_nothing(tmp_path, monkeypatch, dots):
+    (tmp_path / "newer.py").write_text("", encoding="utf-8")
+    entry = tmp_path / "root/scripts/jobs/entry.py"
+    entry.parent.mkdir(parents=True)
+    entry.write_text("from %s import newer\n" % ("." * dots), encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path / "root")
+    assert gate._local_imports(entry) == []

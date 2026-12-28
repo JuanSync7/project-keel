@@ -349,7 +349,10 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   - Literal list or tuple parameter sets whose every case is disabled, including
     `pytest.param(..., marks=...)`, stacked parametrization and empty sets.
   - Plain or annotated `pytestmark` assignments with values, `pytestmark +=`,
-    and `pytestmark.append`, `.extend` and `.insert` calls.
+    and `pytestmark.append`, `.extend` and `.insert` calls. A test is read as
+    not running when a call takes a keyword or unpacked argument, when the
+    `insert` index is not a plain integer, or when another method or a subscript
+    assignment changes the list.
   - Direct module-level `pytest.skip(..., allow_module_level=True)` calls.
   - Bare or called `unittest.skip`, `unittest.skipIf` with a true literal
     condition, and `unittest.skipUnless` with a false literal condition on a

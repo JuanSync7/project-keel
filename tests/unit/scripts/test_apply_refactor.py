@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import threading
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -2413,3 +2414,15 @@ def test_a_fifo_at_the_lock_path_is_refused_before_it_is_opened(tmp_path):
         worker.join(30)
     assert not blocked, "the run blocked opening the FIFO"
     assert "regular files" in str(raised[0])
+
+
+@pytest.mark.parametrize("dry", [True, False])
+@pytest.mark.parametrize("make", [os.mkfifo, partial(os.symlink, os.devnull)])
+def test_the_lock_is_judged_from_what_was_opened(tmp_path, make, dry):
+    """The path may change after it was validated, so the lock itself refuses
+    a FIFO and follows no symlink."""
+    path = tmp_path / "journal.json"
+    make(str(path) + ".lock")
+    refused = (OSError, config_loader.WrongValue)
+    with pytest.raises(refused), ar._locked(path, dry=dry):
+        pytest.fail("the lock was taken")

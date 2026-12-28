@@ -226,11 +226,25 @@ def test_only_the_compared_fields_of_a_case_are_goldens(tmp_path, case, read):
     assert "input value/1" not in found
 
 
-@pytest.mark.parametrize("read", ["case", "case[key]", "case['absent']"])
-def test_a_field_that_cannot_be_picked_keeps_the_whole_case(tmp_path, read):
+_CASE = "{'want': 'golden answer/42'}"
+
+
+@pytest.mark.parametrize(
+    "case, read",
+    [
+        (_CASE, "case"),
+        (_CASE, "case[key]"),
+        (_CASE, "case['absent']"),
+        # What a key or a position holds is unknown beside unpacking.
+        ("{'want': 'old', **{'want': 'golden answer/42'}}", "case['want']"),
+        ("{'want': 'old', KEY: 'golden answer/42'}", "case['want']"),
+        ("(*NONE, 'golden answer/42', 'old')", "case[0]"),
+    ],
+)
+def test_a_field_that_cannot_be_picked_keeps_the_whole_case(tmp_path, case, read):
     source = (
-        "@pytest.mark.parametrize('case', [{'want': 'golden answer/42'}])\n"
-        "def test_it(case):\n    assert f() == %s\n" % read
+        "@pytest.mark.parametrize('case', [%s])\n"
+        "def test_it(case):\n    assert f() == %s\n" % (case, read)
     )
     (tmp_path / "test_example.py").write_text(source, encoding="utf-8")
     assert "golden answer/42" in cg.collect_expected(str(tmp_path))

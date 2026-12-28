@@ -216,20 +216,23 @@ def _pytestmark_growth(stmt):
         and isinstance(call.func, ast.Attribute)
         and isinstance(call.func.value, ast.Name)
         and call.func.value.id == "pytestmark"
-        and not call.keywords
     ):
         return None
-    method, args = call.func.attr, call.args
+    args = call.args
+    # A keyword or an unpacked argument hides what the call adds or moves.
+    hidden = call.keywords or any(isinstance(a, ast.Starred) for a in args)
+    method = None if hidden else call.func.attr
     if method == "append" and len(args) == 1:
         return None, [args[0]]
     if method == "extend" and len(args) == 1:
         return None, _items(args[0])
     if method == "insert" and len(args) == 2:
-        try:
-            index = ast.literal_eval(args[0])
-        except ValueError:
-            index = None
-        return index if isinstance(index, int) else _UNREADABLE, [args[1]]
+        # Read by shape: evaluating an odd literal can raise.
+        node, sign = args[0], 1
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            node, sign = node.operand, -1 if isinstance(node.op, ast.USub) else 1
+        index = getattr(node, "value", None)
+        return sign * index if type(index) is int else _UNREADABLE, [args[1]]
     return None if method in ("count", "index", "copy") else (_UNREADABLE, [])
 
 
@@ -530,7 +533,9 @@ def _scope_marks(body, decorators=()):
             marks = _mark_items(stmt)
         elif growth:
             position, items = growth
-            if position is _UNREADABLE:
+            if position is _UNREADABLE or any(
+                isinstance(i, ast.Starred) for i in items
+            ):
                 items, position = items + [_UNREADABLE], None
             at = len(marks) if position is None else position
             marks = marks[:at] + items + marks[at:]
@@ -711,7 +716,8 @@ def nonrunning_tests(tree, rule):
     with a false literal run, literal parameter lists (including empty lists),
     pytestmark grown by +=, .append, .extend or .insert, module-level pytest.skip
     and unittest.skip. A test under a pytestmark whose order cannot be read
-    (another in-place change, or a computed index) is reported. Class-level
+    (another in-place change, a keyword or unpacked argument, or a computed index)
+    is reported. Class-level
     unittest skips apply only to TestCase subclasses. Same-file bases must be
     earlier direct definitions with no rebinding; unresolved bases provide no
     inherited tests, while a class retains its own methods. Dynamic marks and

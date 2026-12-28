@@ -25,6 +25,7 @@ import tokenize
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 import changed_cache  # noqa: E402
+import check_structure  # noqa: E402
 import config_loader  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
@@ -284,14 +285,29 @@ def _spellings(func, imported):
     return [full, *origins, _callee_name(func)]
 
 
-def _names_one_of(func, imported, names):
-    return any(s and s.rsplit(".", 1)[-1] in names for s in _spellings(func, imported))
+def _aliases(tree):
+    """{local: original} for each name a module-level `from` import binds and
+    nothing else in the file binds; none beside a star import, which may."""
+    top = {
+        a.asname or a.name
+        for stmt in tree.body
+        if isinstance(stmt, ast.ImportFrom)
+        for a in stmt.names
+    }
+    once = check_structure._binding_map(tree)
+    return {} if "*" in top else {n: once[n][1] for n in top if n in once}
 
 
-def _dataclass_slots(cls, imported):
+def _names_one_of(func, aliases, names):
+    """True when *func* is called one of *names*, or is an alias of one."""
+    alias = aliases.get(func.id) if isinstance(func, ast.Name) else None
+    return _callee_name(func) in names or alias in names
+
+
+def _dataclass_slots(cls, aliases):
     for dec in cls.decorator_list:
         if isinstance(dec, ast.Call) and _names_one_of(
-            dec.func, imported, ("dataclass",)
+            dec.func, aliases, ("dataclass",)
         ):
             for kw in dec.keywords:
                 if kw.arg == "slots" and _is_true(kw.value):
@@ -303,7 +319,7 @@ def find_hotpath_no_slots(tree, marker_lines):
     """A class tagged `# hot-path` that declares neither __slots__ nor
     dataclass(slots=True)."""
     out = []
-    imported = _imported_names(tree)
+    aliases = _aliases(tree)
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
@@ -311,7 +327,7 @@ def find_hotpath_no_slots(tree, marker_lines):
         dec_lines = [getattr(d, "lineno", start) for d in node.decorator_list]
         top = min([start] + dec_lines)
         marked = any(top - 2 <= ln <= start for ln in marker_lines)
-        if not marked or _has_slots(node) or _dataclass_slots(node, imported):
+        if not marked or _has_slots(node) or _dataclass_slots(node, aliases):
             continue
         out.append(
             {
@@ -324,7 +340,7 @@ def find_hotpath_no_slots(tree, marker_lines):
     return out
 
 
-def _managed_ids(tree, imported):
+def _managed_ids(tree, aliases):
     """Node ids of what a `with` closes: each context expression, and the
     argument of a closing adapter used as one."""
     ids = set()
@@ -336,7 +352,7 @@ def _managed_ids(tree, imported):
             ids.add(id(expr))
             while (
                 isinstance(expr, ast.Call)
-                and _names_one_of(expr.func, imported, _CLOSING_ADAPTERS)
+                and _names_one_of(expr.func, aliases, _CLOSING_ADAPTERS)
                 and expr.args
             ):
                 expr = expr.args[0]
@@ -350,7 +366,7 @@ def find_acquire_no_cm(tree, acquire_names):
     or as the file's imports spell it out."""
     acq = set(acquire_names or [])
     imported = _imported_names(tree)
-    managed = _managed_ids(tree, imported)
+    managed = _managed_ids(tree, _aliases(tree))
     out = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and id(node) not in managed:

@@ -861,9 +861,20 @@ def _value_lines(lines, at):
 
 
 def _uncommented(line):
-    """*line* without its trailing comment. A line holding a quote is kept whole,
-    since its ' #' may be inside the string."""
-    return line if '"' in line or "'" in line else line.split(" #", 1)[0]
+    """*line* without its comment, by YAML's rule: a `#` after a space or tab,
+    outside quotes."""
+    quote, escaped = "", False
+    for at, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif quote:
+            escaped = quote == '"' and char == "\\"
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == "#" and line[:at].endswith((" ", "\t")):
+            return line[:at]
+    return line
 
 
 def _python3_hook_commands(text):
@@ -884,7 +895,7 @@ def _python3_hook_commands(text):
         words = [word.strip("\"'[]{},") for part in value for word in part.split()]
         if "python3" not in words:
             continue
-        code = line.split(" #", 1)[0].split()
+        code = line.split()
         assert (
             code[:2] == ["entry:", "python3"] and len(code) > 2 and len(value) == 1
         ), (
@@ -1170,7 +1181,14 @@ def _local_imports(path: Path) -> list[Path]:
         return []
     found = []
     for level, names in _import_statements(path.read_text(), str(path)):
-        search_dirs = [path.parents[level - 1]] if level else dirs + [_ROOT]
+        search_dirs = dirs + [_ROOT]
+        if level:
+            # An import from above the repository reaches no module of ours.
+            search_dirs = [
+                above
+                for above in list(path.parents)[level - 1 : level]
+                if above == _ROOT or _ROOT in above.parents
+            ]
         for name in names:
             for d in search_dirs:
                 files = (d / (name + ".py"), d / name / "__init__.py")

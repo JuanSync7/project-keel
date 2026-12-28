@@ -782,6 +782,15 @@ _NEVER = "pytest.mark.xfail(run=False)"
         (_RUNS, "pytestmark[:0] = [%s]" % _NEVER, True),
         (_RUNS, "del pytestmark[0]", True),
         (_RUNS, "pytestmark.count(1)", False),
+        # An argument the reader cannot follow hides what was added or moved.
+        (_RUNS, "pytestmark.append(*[pytest.mark.skip])", True),
+        (_RUNS, "pytestmark.extend(*[[pytest.mark.skip]])", True),
+        (_RUNS, "pytestmark.extend([*[pytest.mark.skip]])", True),
+        (_RUNS, "pytestmark.insert(0, *[pytest.mark.skip])", True),
+        (_RUNS, "pytestmark.append(object=pytest.mark.skip)", True),
+        (_RUNS, "pytestmark.sort(key=None)", True),
+        (_RUNS, "pytestmark.insert({[]: 0}, %s)" % _NEVER, True),
+        (_RUNS, "pytestmark.insert({[]}, %s)" % _NEVER, True),
     ],
 )
 @pytest.mark.parametrize("placement", ["module", "class"])
