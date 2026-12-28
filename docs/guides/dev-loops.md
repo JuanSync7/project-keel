@@ -158,7 +158,7 @@ It uses the same configured workers and scheduler as `make test-ship`.
 There is no second selection list.
 An empty ship set, a missing or uncollected ship module, or an empty complement
 fails with a named diagnostic.
-`tests/integration/test_fast_selection.py` proves the complement over collected
+The template's `tests/integration/test_fast_selection.py` proves the complement over collected
 modules, the refusals and pytest failure propagation.
 The selection took about 24 minutes, measured by the lead on a 32-core host.
 This tier catches suite-wide gate failures before the renderer tier.
@@ -168,7 +168,7 @@ This tier catches suite-wide gate failures before the renderer tier.
 `[local]` label covers generated projects and test scratch outside the
 checkout. It does not replace full verify.
 
-`tests/integration/test_copier_ship_set.py` derives the set from executable
+The template's `tests/integration/test_copier_ship_set.py` derives the set from executable
 Copier `run_copy`, `run_update` and `Worker` calls and Copier child-process
 argv across every Python file under `tests/`, without importing or running
 those files. The set contains test modules that render a project, directly or

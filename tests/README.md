@@ -10,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -72,7 +72,7 @@ device node, or the directory an `os.open` with a relative path and a `dir_fd`
 lands in. It does not judge a name lookup, by choice: the connect that follows
 is judged. A sqlite name that starts `file:` is judged as a URI and as a file
 of that name in the working directory, so a test that opens a `file:` URI
-changes directory to `tmp_path` first. `docs/adr/keel/K-0024-what-a-test-may-reach.md` is the decision.
+changes directory to `tmp_path` first. `docs/adr/keel/K-0024-what-a-test-may-reach.md` is the proposed decision.
 
 ## The live-server launcher
 
@@ -248,7 +248,7 @@ sees it: an absent `-include`, an optional include named through a variable,
 and a required include naming no file (behind a false conditional or not) are
 left out, so make gives the copy the verdict it gives the source. It copies makefiles only: the scripts and config a recipe needs are
 the calling test's to copy, with `script_copy.copy_with_imports` below.
-`tests/integration/test_makefile_copy.py` proves each case and that a second
+The template's `tests/integration/test_makefile_copy.py` proves each case and that a second
 copy changes nothing.
 
 ## A copied script carries its imports
@@ -266,7 +266,7 @@ that does not exist raises, naming it. An import of the project that no file
 holds raises, naming the importer and the module, instead of being skipped. An
 import made through `importlib` or `__import__`, or found through a `sys.path`
 entry other than those three, is not seen, so that file stays on the list.
-`tests/integration/test_script_copy.py` proves each case, that keel's
+The template's `tests/integration/test_script_copy.py` proves each case, that keel's
 `scripts/check_structure.py` carries `scripts/corpus_level.py`, that
 `scripts/run_make_target.py` carries `scripts/resource_limits.py` and its copy
 starts, that an import cycle reads each file once, and that a second copy
@@ -310,7 +310,7 @@ included.
 A test that runs in keel and in every generated project reads a list from the
 project's config, never keel's value of it: the ADR files from the
 config/project.json `adr` block, the credential opt-ins from
-`child_env.credentialed_values`. `tests/unit/scripts/test_check_y.py` and
+`child_env.credentialed_values`. The template's `tests/unit/scripts/test_check_y.py` and
 `tests/unit/scripts/test_child_env.py` each run their check once on keel's tree
 and once on a fixture that adds what a project adds, so an assertion that only
 keel's facts satisfy goes red in keel too.
@@ -345,7 +345,7 @@ A gate that judges a project's files ships as `test_<name>.py`. The cases that
 plant a fault to prove it go in `test_<name>_proof.py`, with any test that can run
 only where `copier.yml` is. That file imports the gate, and `copier.yml` `_exclude`
 leaves it out by that name
-(`tests/integration/test_copier_unshipped_tests.py`).
+(the template's `tests/integration/test_copier_unshipped_tests.py`).
 
 The document-kind gate, `tests/integration/test_document_kinds_gate.py`, judges
 kind homes and per-kind statuses from `scripts/document_kinds_data.py` through
@@ -356,7 +356,7 @@ contract. The binding gate needs no keel-only folder in a generated project.
 
 `tests/integration/test_spawn_flow_gate.py` applies the `spawn-flow` expiring
 tier to check_X's module-local receiver and argument-flow findings.
-`tests/unit/scripts/test_check_x.py` preserves direct parameter and splat
+The template's `tests/unit/scripts/test_check_x.py` preserves direct parameter and splat
 refusals and covers parent-to-extra parameter edges, receiver origins and
 bounded helper/alias cycles. It also proves that REEXEC_LINE already guards
 walked shell scripts. Methods as forwarders, factories, computed names,

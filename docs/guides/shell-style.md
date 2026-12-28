@@ -158,7 +158,7 @@ form above resolves to the helper in the same directory. No
 hide the helper from the linter. `make check-exit-codes` also holds the
 generated helper to the enum.
 
-The real-tool case in `tests/unit/scripts/test_shell_gate.py` runs the
+The real-tool case in the template's `tests/unit/scripts/test_shell_gate.py` runs the
 installed linter on the documented helper source. While `shell.enabled`
 is false it skips and runs nothing. Otherwise an unset `shell.linter`
 fails it, and an installed linter runs. A missing linter skips the case

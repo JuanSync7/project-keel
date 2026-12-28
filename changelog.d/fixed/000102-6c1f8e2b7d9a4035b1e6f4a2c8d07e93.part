@@ -1,0 +1,2 @@
+- A saved agent run and its refusal hold only the scheme, host and port of a model's
+  address; the whole address is compared as a digest, a trailing slash being the same one.

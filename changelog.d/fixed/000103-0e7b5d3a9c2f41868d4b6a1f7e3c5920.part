@@ -1,0 +1,1 @@
+- A test that skips through a local name for `pytest.skip` is no proof of a requirement.

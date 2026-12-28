@@ -2378,6 +2378,9 @@ version rather than a bare commit:
   of another type (`0`, `null`, `[]`), raises `IdentityUnreadable`.
 - An MCP server's refusal no longer repeats what the caller sent: an unknown tool or method
   name, a number JSON cannot hold, or the action server's `out`.
+- A saved agent run and its refusal hold only the scheme, host and port of a model's
+  address; the whole address is compared as a digest, a trailing slash being the same one.
+- A test that skips through a local name for `pytest.skip` is no proof of a requirement.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

@@ -10,7 +10,7 @@ tags: []
 summary: Committed configuration defaults and examples (no secrets).
 id: config-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -60,7 +60,7 @@ the frontmatter a governed document opens with: its keys, which are required, th
 known `schema:` stamps and the `form`, `layer` and `visibility` words.
 `project.json` `document_frontmatter.schema` names it. check_A does not read it,
 so that it can judge a tree whose config is broken;
-`tests/unit/scripts/test_document_frontmatter_owner.py` holds the two equal. Kinds
+the template's `tests/unit/scripts/test_document_frontmatter_owner.py` holds the two equal. Kinds
 and statuses stay in `scripts/document_kinds_data.py`. It is written by hand.
 
 `tool_spec/tool-spec.schema.json` is the shape of the keys a tool spec
@@ -103,7 +103,7 @@ committed; with no local copy every host counts as shared
 `traceability.matrix_path`; the command finds it through
 `traceability.matrix_schema`. Its verdict, finding-kind, state and result
 enums are held equal to the vocabularies in `scripts/traceability.py` by
-`tests/integration/test_requirement_traceability.py`, and its
+the template's `tests/integration/test_requirement_traceability.py`, and its
 `schema_version.const` and string bounds are the only owners of the matrix
 format's version and of how long an id or a reason may be: the command reads
 them from here. It is written by hand.

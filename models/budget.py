@@ -180,7 +180,8 @@ class SessionBudget:
 
 
 def _named(identity: Mapping[str, str]) -> str:
-    return ", ".join("%s=%r" % pair for pair in sorted(identity.items()))
+    shown = [pair for pair in sorted(identity.items()) if "sha256" not in pair[0]]
+    return ", ".join("%s=%r" % pair for pair in shown)
 
 
 def approve_resume(
@@ -210,10 +211,14 @@ def approve_resume(
             "run again with --model %r, or remove %s to start afresh" % (saved, where),
         )
     now = model_identity(model)
-    if saved_identity is not None and dict(saved_identity) != now:
+    if saved_identity is not None and saved_identity != now:
+        # Another shape is not shown: what it holds may be a whole address.
+        named = isinstance(saved_identity, dict) and saved_identity.keys() == now.keys()
+        began = _named(saved_identity) if named else "a model it does not name"
         raise RunNotApproved(
             "the saved run was started on %s, and config/project.json models.options "
-            "now makes it %s" % (_named(saved_identity), _named(now)),
+            "now makes it %s (the path of a base_url is compared, not shown)"
+            % (began, _named(now)),
             where,
             "restore models.options to resume, or remove %s to start afresh" % where,
         )

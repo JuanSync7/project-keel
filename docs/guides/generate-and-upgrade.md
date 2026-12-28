@@ -76,7 +76,7 @@ that marker, so `make preflight` and `make test-fe` exit 2 naming the app
 and `make fe-install`. The browser journey fails until
 `make fe-browsers` has downloaded its browser. With `frontend_stack` `none`,
 `make test-fe` exits 0 and says nothing.
-`tests/integration/test_copier_generation.py` generates each stack and checks
+The template's `tests/integration/test_copier_generation.py` generates each stack and checks
 both behaviours.
 
 The first commit and then `make secrets-install` come before the first
@@ -84,7 +84,7 @@ The first commit and then `make secrets-install` come before the first
 `scripts/scan_secrets.py --history` exits 13 (`NOTHING_JUDGED`); with no
 recorded scanner it exits 11 (`BACKEND_ABSENT`) naming `make secrets-install`,
 never a skip. The README Quickstart commits and then runs `make setup`, and
-`tests/integration/test_copier_generation.py` checks the order under every
+the template's `tests/integration/test_copier_generation.py` checks the order under every
 frontend answer.
 
 ## Set up a machine by hand
@@ -138,7 +138,7 @@ The paired exclusion and retirement migration keep unedited template files
 absent. The retirement keeps edited files and files the project authored,
 naming them for manual review. Restore the README layout line and docs index
 row if you retain the directory. Repeating an update with the recorded answer
-reaches the same tree (`tests/integration/test_copier_generation.py`
+reaches the same tree (the template's `tests/integration/test_copier_generation.py`
 `test_real_copy_update_preserves_the_recorded_selection`).
 
 Wiki and evals remain present. The corpus jobs and `scripts/corpus_level.py`
@@ -154,7 +154,7 @@ be offered as a choice.
 
 Every template file arrives except the ones below. An entry with a condition is
 left out only when the answer matches it.
-`tests/integration/test_copier_shipping.py` holds this table to what copier
+The template's `tests/integration/test_copier_shipping.py` holds this table to what copier
 does. It judges every file git tracks, and every untracked file git does not
 ignore, with copier's own path matcher under each answer set
 `tests/integration/test_reference_drift_proof.py` enumerates: both values of a yes/no
@@ -402,7 +402,7 @@ Comments on date lines, invalid dates, other template hunk edits and additional
 hunks leave the entire file and its index stages untouched. The resolver names
 each refusal as `left <path>: <reason>` on stderr. Resolve each named file,
 `git add` it; the commit stamps it. A second resolver run changes no
-file or index byte (`tests/integration/test_stamp_conflicts.py`).
+file or index byte (the template's `tests/integration/test_stamp_conflicts.py`).
 
 `.copier-answers.yml` is tracked. Never edit it by hand; change an answer by
 re-answering it in `copier update`.
@@ -544,7 +544,7 @@ only on make's error line for that recipe, `Error <N>`, and more output can
 follow it. Through `make verify` a failing goal leaves the outer make's line at
 `Error 2`, and the script's own code is on the goal's own make line, printed
 before it
-(`tests/integration/test_exit_codes_through_make.py`).
+(the template's `tests/integration/test_exit_codes_through_make.py`).
 `scripts/gate_evidence.py` exits `RED_RECORD` (10) when every goal
 passed and the record is red, and `scripts/run_evals.py` exits
 `BACKEND_ABSENT` (11) when the live backend did not answer. No keel script
@@ -804,8 +804,8 @@ exit gate below still judges every shell script, and a project with no shell
 script then needs no `shell.no_scripts` reason. Turning shell on later is
 that one key, `shell.enabled` `true`: with no shell file and the arriving
 reason, `make lint-sh` and `make test-sh` print it and exit 0
-(`tests/integration/test_copier_generation.py` runs exactly that). A project with no shell file keeps the
-arriving reason and stays green.
+(the template's `tests/integration/test_copier_generation.py` runs exactly that). A project
+with no shell file keeps the arriving reason and stays green.
 
 Whatever the answer, the update also brings `scripts/exit_codes.sh`, the shell form
 of the exit codes, which a shell script sources to end through
@@ -1122,7 +1122,7 @@ runs it by hand. The astro frontend stack is in no answer set, so no canary
 renders it; `tests/integration/test_frontend_lockfile_gate.py` checks its
 lockfile without installing it.
 
-`tests/integration/test_canary_wiring.py` holds this section to the canary: the
+The template's `tests/integration/test_canary_wiring.py` holds this section to the canary: the
 step table names each step a line can report as failed and no other, the
 example lines have the fields the canary prints, and the section names the
 answer-set key and the scratch variable.

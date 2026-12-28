@@ -497,7 +497,10 @@ def _import_resolver(tree, *, guess=False):
             bindings.pop(name, None)
         bindings.update(_imported(stmt) or origins)
     for stmt in ast.walk(tree) if guess else ():
-        for name, origin in _imported(stmt).items():
+        walrus = isinstance(stmt, ast.NamedExpr)
+        given = [(stmt.target, stmt.value)] if walrus else _plain_assignments(stmt)
+        local = {t.id: resolve(v) for t, v in given if isinstance(t, ast.Name)}
+        for name, origin in {**local, **_imported(stmt)}.items():
             bindings[name] = bindings.get(name) or origin
     return resolve
 

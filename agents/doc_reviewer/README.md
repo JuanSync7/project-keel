@@ -57,7 +57,7 @@ the corpus, the current served levels and its level on disk with the same
 `_withhold` check used for findings. An unserved or unreadable guide, or a
 changed byte digest, raises `runtimes.ResumeRefused`, naming the guide and
 the checkpoint to remove to start afresh. A resume never retrieves replacement
-rules silently. `tests/integration/test_doc_reviewer.py` holds these cases.
+rules silently. The template's `tests/integration/test_doc_reviewer.py` holds these cases.
 
 A finding is sent to a model only when `wiki/corpus.json` has a node for its
 file and `config_loader.is_served` keeps every such node at the project's
@@ -71,7 +71,7 @@ cannot be read withholds every finding, and a file with no corpus node is
 withheld because its level is unknown. `propose` asks the corpus again, so a run
 resumed after its file left the served levels declines that chunk with no model
 call. `scripts/doc_review.py` prints one `withheld <id>: <why>` line per finding,
-and the hook's line counts them. `tests/integration/test_doc_reviewer.py` holds
+and the hook's line counts them. The template's `tests/integration/test_doc_reviewer.py` holds
 each case.
 
 The decoded visibility corpus and model edit replies are checked by

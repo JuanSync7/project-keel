@@ -185,7 +185,7 @@ the listing and the log are built by `git_tree.read_only_argv`, which adds
 fsmonitor, the `showSignature` verifier and every configured filter driver. A
 run that executes a command named in the judged tree's config is not read-only,
 whatever bytes it leaves.
-`tests/unit/scripts/test_review_docs.py` and
+The template's `tests/unit/scripts/test_review_docs.py` and
 `tests/unit/scripts/test_restamp_docs.py` hold the index bytes and mtime equal
 across a run, and `test_review_docs.py` holds that no configured filter or
 signature command runs.
@@ -306,9 +306,9 @@ the agent working in it is told the rule before it writes the tenth doer.
 | A shell script that writes says so, rather than `read-only` | — | judged (no detector reads shell) |
 | `effect:` / `rerun:` are in the closed vocabularies | `check_V` | gate |
 | A `rerun: fixed-point` claim names a proof that resolves | `check_V` | gate |
-| Every module naming `test_idempotence.py`, or keel's `test_idempotence_keel.py`, as its proof is actually re-run there | the file it names | gate |
-| The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py`, keel's `test_idempotence_keel.py` | gate |
-| Generating twice, and re-generating over a project, changes nothing | `tests/integration/test_copier_generation.py` | gate |
+| Every module naming `test_idempotence.py`, or the template's `test_idempotence_keel.py`, as its proof is actually re-run there | the file it names | gate |
+| The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py`, the template's `test_idempotence_keel.py` | gate |
+| Generating twice, and re-generating over a project, changes nothing | the template's `tests/integration/test_copier_generation.py` | gate |
 | Updating a project already on the template revision changes nothing | `tests/integration/test_copier_update.py` | gate |
 | A write reached through `subprocess` is declared | — | judged (the detector cannot see it; `check_V` says *unverified*) |
 | `append-only` or `unsafe` is the honest value, not a dodge | — | judged |
@@ -332,4 +332,4 @@ fails, applied is re-saved before restoration so a failed restore stays replayab
 Committed startup cleanup keeps accepted bytes and logs to stderr. Lock contention
 reports `lock_busy: true`; both agents stop on it or `journal_conflict: true`.
 A second recovery with no pending journal changes no target bytes. The repeated
-recovery case in `tests/integration/test_idempotence_keel.py` proves that property.
+recovery case in the template's `tests/integration/test_idempotence_keel.py` proves that property.
