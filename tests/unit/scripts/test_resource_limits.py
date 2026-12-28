@@ -165,8 +165,12 @@ def test_reaped_leader_without_proc_or_waitid_still_probes_its_group(
 def test_let_exit_keeps_the_leader_unreaped(
     monkeypatch: pytest.MonkeyPatch, *, use_waitid: bool
 ) -> None:
+    if use_waitid and not hasattr(os, "waitid"):
+        pytest.skip("this Python has no os.waitid")
     if not use_waitid:
-        monkeypatch.delattr(os, "waitid")
+        if not Path("/proc/self/stat").exists():
+            pytest.skip("without /proc the leader's zombie fills the whole wait")
+        monkeypatch.delattr(os, "waitid", raising=False)
     session = resource_limits.ChildSession(0)
     with resource_limits.supervised(session):
         resource_limits.start_child(

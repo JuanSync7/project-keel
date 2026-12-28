@@ -2198,8 +2198,8 @@ SIGHUP or an interrupt ends the session of every running goal, leaves the red
 
 **What runs at the same time.** `preflight` runs alone. Once it has passed, `test`
 starts and runs beside the other goals, which still run one after another. Their
-output comes first, as they produce it; the output of `test` follows, whole. It
-goes through a file, so pytest does not colour it.
+output comes first, as they produce it; what `test` had printed when it exited
+follows, whole. It goes through a file, so pytest does not colour it.
 
 - **A failing goal stops the run.** The session of `test` is ended, SIGTERM first
   and SIGKILL after the grace named above, and the record says `not-run` for it.
