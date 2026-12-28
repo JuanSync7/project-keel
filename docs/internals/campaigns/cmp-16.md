@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-16.
 id: docs-internals-campaigns-cmp-16
 created: 2026-10-06
-updated: 2026-11-24
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -22,7 +22,7 @@ The cap is three passes, one per slice, with three review fix rounds each. Stop 
 
 | Slice | Gap | Status |
 |-------|-----|--------|
-| CMP-16.S1 | `check_S`, `check_R` and `_anchors` read tables through `iter_tables`. `check_R` emits one finding naming every empty column in a row, whether written or padded. `check_R` judges that row no further. | planned |
+| CMP-16.S1 | `check_S` and `check_R` read tables through the GFM table reader in `scripts/markdown_reader.py`, so a borderless, indented or continuation row is judged and a table with a mismatched delimiter row is not read. No new module, no change to `_anchors` and no empty-column rule: each was measured on c497eea1 and dropped. | planned |
 | CMP-16.S2 | `thought_openers`, `roster_rows` and `parse_plan` use shared table rows and cell spans. | planned |
 | CMP-16.S3 | Document gates and their mutation selectors use the shared grammar. Name comparisons decode escaped pipes in cell source. | planned |
 
