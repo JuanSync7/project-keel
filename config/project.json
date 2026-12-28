@@ -258,6 +258,12 @@
           }
         ]
       },
+      "/pattern_allowlist/allowed/tests~1integration~1test_evals_live_stub.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_practice_refactor.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
       "/pattern_allowlist/allowed/tests~1integration~1test_copier_audit.py": {
         "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
       },

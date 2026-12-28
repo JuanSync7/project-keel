@@ -1333,6 +1333,21 @@ version rather than a bare commit:
   (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
   If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name
   `derived-files`.
+- **A generated project is lighter: the tests of the agents keel ships stay in the
+  template.** `tests/unit/agents/`, four modules that drive `doc_reviewer`,
+  `practice_refactor` and `index_enforcer`, and the live eval run against a stub model
+  server prove keel's own tools, so keel's suite runs them and a project does not
+  (ADR-K-0033). Five gates arrive without the cases that prove them: the effect labels
+  of make targets, document freshness, the pip cache, transport imports and agent tool
+  limits. Each still judges your files. A minimal project drops from 500 files and
+  about 140,900 lines to 485 files and about 133,200. **Your next `copier update`
+  removes each of these tests you never changed**, keeps and names one you did change,
+  and leaves your own tests alone. If you edit one of these agents, the upgrade guide
+  shows how to copy its test from the version you run.
+- **`make help` in a generated project lists what a project can run.** `new`,
+  `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
+  end with a refusal in a project. One closing line names them; in the template they
+  are listed as before.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

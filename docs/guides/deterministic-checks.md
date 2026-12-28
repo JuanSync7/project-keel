@@ -2242,7 +2242,7 @@ every read: it must be a calendar date written `YYYY-MM-DD`, no later than the
 clock and at most `evidence.run_date.max_age_days` (`1`) days before it. A
 value that fails is refused with exit 2 and is never replaced by the clock.
 The date is not written to the record, which still holds no clock.
-`tests/integration/test_doc_freshness.py` runs the judge on the day after the
+`tests/integration/test_doc_freshness_proof.py` runs the judge on the day after the
 run began, with and without the variable
 ([ADR-K-0019](../adr/keel/K-0019-one-date-per-gate-run.md)).
 

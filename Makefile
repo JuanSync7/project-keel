@@ -116,7 +116,7 @@ define TEMPLATE_CHECKOUT_HINT
 read _src_path in .copier-answers.yml; for a local template folder run make -C <template-folder> $(1); for a remote source (including gh:), clone it first and run make -C <clone-folder> $(1)
 endef
 
-new: ## [local] Generate a NEW project from this template into DEST (interactive Q&A); refuses a generated project. Needs the 'template' extra.
+new: ## [local] Generate a NEW project from this template into DEST (interactive Q&A); needs the 'template' extra (template checkout only)
 	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "new runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,new DEST=../my-new-project); DEST is relative to the template folder"; }
 	@test -n "$(DEST)" || { echo "usage: make new DEST=../my-new-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
@@ -143,7 +143,7 @@ new-test: check-python ## [tree] Create a failing mirror test for SOURCE=src/<pk
 # The floor is a recipe line after the stub and usage lines, not a
 # prerequisite: a prerequisite would run first, so a generated project's stub,
 # or a call without DEST, would answer with the interpreter's version instead.
-audit-project: ## [local] Report what DEST, another keel project, would fail under this template's current gates after `copier update`, judged on a real update of a scratch copy; never writes DEST
+audit-project: ## [local] Report what DEST, another keel project, would fail under this template's current gates after `copier update`, judged on a real update of a scratch copy; never writes DEST (template checkout only)
 	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "audit-project runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,audit-project DEST=$(abspath $(or $(DEST),$(CURDIR))))"; }
 	@test -n "$(DEST)" || { echo "usage: make audit-project DEST=../my-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
@@ -156,7 +156,7 @@ audit-project: ## [local] Report what DEST, another keel project, would fail und
 # doer (copier.yml `_exclude`), so a generated project keeps the stub, as
 # audit-project does. CANARY_FLAGS passes `--set NAME` and `--path` through.
 CANARY_FLAGS =
-canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (keel checkout only)
+canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (template checkout only)
 	@[ -f scripts/canary.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "canary runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,canary)"; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/canary.py $(CANARY_FLAGS)
@@ -252,13 +252,13 @@ test: check-python before-gate ## [local] Run the whole test suite on config/pro
 
 # Paths come only from the loader. An empty downstream declaration refuses
 # instead of letting pytest's default selection run the whole suite.
-test-ship: check-python ## [local] Run exactly config/project.json tests.ship_set before full verify
+test-ship: check-python ## [local] Run exactly config/project.json tests.ship_set before full verify (template checkout only)
 	@ship_set="$$($(PY) scripts/config_get.py tests.ship_set)" && \
 	ship_paths="$$(printf '%s\n' "$$ship_set" | $(PY) -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')" && \
 	{ test -n "$$ship_paths" || { echo "test-ship: tests.ship_set is empty; configure renderer test modules" >&2; exit 2; }; } && \
 	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -n auto --dist worksteal $$ship_paths
 
-test-fast: check-python ## [local] Run the collected Python suite minus tests.ship_set before test-ship
+test-fast: check-python ## [local] Run the collected Python suite minus tests.ship_set before test-ship (template checkout only)
 	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/fast_tests.py -p no:cacheprovider -n auto --dist worksteal
 
 test-changed: check-python ## [local] Rerun only recorded failures (--lf keeps the loop small; cold cache runs all); never the gate
