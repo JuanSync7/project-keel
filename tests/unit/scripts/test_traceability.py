@@ -1717,7 +1717,7 @@ _MAY_STOP = [
         "docker = pytest.mark.skipif(not DOCKER, reason='off')\n@docker\n"
         + _in_test("pass"),
         "",
-        ("4", "pytest.mark.skipif"),
+        ("3", "pytest.mark.skipif"),
     ),
     (
         "expected-failure",
@@ -1745,8 +1745,99 @@ _MAY_STOP = [
         "",
         ("5", "an empty set"),
     ),
+    (
+        "fixture-named",
+        _FIXTURE.replace("fixture", "fixture(name='db')") + _in_test("pass", "db"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "conftest-fixture-used-by-the-one-that-overrides-it",
+        "@pytest.fixture\ndef docker(docker): pass\n" + _in_test("pass", "docker"),
+        _CONFTEST,
+        ("conftest:5", "pytest.skip"),
+    ),
+    (
+        "conftest-fixture-asks-for-one-the-file-overrides",
+        "@pytest.fixture\ndef docker(): pass\n" + _in_test("pass", "db"),
+        _CONFTEST + "@pytest.fixture\ndef db(docker): pass\n",
+        None,
+    ),
+    (
+        "conftest-fixture-beside-a-method-of-its-name",
+        "class Helper:\n    def docker(self): pass\n" + _in_test("pass", "docker"),
+        _CONFTEST,
+        ("conftest:5", "pytest.skip"),
+    ),
+    (
+        "fixture-beside-a-method-of-its-name",
+        "class Helper:\n    def docker(self): pytest.skip('off')\n"
+        "@pytest.fixture\ndef docker(): pass\n" + _in_test("pass", "docker"),
+        "",
+        None,
+    ),
+    (
+        "annotated-import",
+        "nope: object = pytest.importorskip('nope')\n" + _in_test("pass"),
+        "",
+        ("3", "pytest.importorskip"),
+    ),
+    (
+        "bare-decorator",
+        "def docker(test):\n    def run():\n        if not DOCKER: pytest.skip('off')\n"
+        "        test()\n    return run\n@docker\n" + _in_test("pass"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "decorator-that-returns-a-mark",
+        "def needs(what):\n    return pytest.mark.skipif(not DOCKER, reason=what)\n"
+        "@needs('docker')\n" + _in_test("pass"),
+        "",
+        ("4", "pytest.mark.skipif"),
+    ),
+    (
+        "decorator-of-another-test",
+        "def docker(test):\n    def run(): pytest.skip('off')\n    return run\n"
+        "@docker\ndef test_other(): pass\n" + _in_test("pass"),
+        "",
+        None,
+    ),
+    (
+        "raise-skip-exception",
+        _in_test("raise pytest.skip.Exception('off')"),
+        "",
+        ("5", "pytest.skip.Exception"),
+    ),
+    (
+        "raise-from-optional-deps",
+        "optional_deps.Off = unittest.SkipTest\n"
+        "@pytest.mark.parametrize('off', [0, 1])\n"
+        + _in_test("if off > 1: raise optional_deps.Off('x', 'y')", "off"),
+        "",
+        None,
+    ),
+    (
+        "method-by-its-class",
+        "class Helper:\n    def needs(self): pytest.skip('off')\n"
+        + _in_test("Helper.needs(None)"),
+        "",
+        ("4", "pytest.skip"),
+    ),
 ]
 _IN_CLASS = [
+    (
+        "inherited-autouse",
+        "class Base:\n    @pytest.fixture(autouse=True)\n"
+        "    def docker(self): pytest.skip('off')\nclass TestA(Base):\n",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "inherited-hook",
+        "class Base:\n    def setup_method(self): pytest.skip('off')\n"
+        "class TestA(Base):\n    def setup_method(self): super().setup_method()\n",
+        ("4", "pytest.skip"),
+    ),
     (
         "setUp",
         "class TestA(unittest.TestCase):\n    def setUp(self): self.skipTest('off')\n",

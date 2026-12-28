@@ -342,23 +342,31 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
     decorators, on the test, its class, a same-file base class or a
     `pytestmark`. A literal condition that switches the mark off is read. An
     `xfail` never counts: its test may fail and the suite stays green.
-  - `pytest.skip`, `pytest.importorskip`, `pytest.xfail`, `unittest.SkipTest`,
-    `self.skipTest` and `tests/optional_deps.py`'s two guards, whether called at
-    import, in the test, or in a same-file function, set-up hook or fixture it
-    uses, or a fixture of a `conftest.py` under `traceability.tests_root`. A guard
+  - `pytest.skip`, `pytest.importorskip`, `pytest.xfail`, their `.Exception`,
+    `unittest.SkipTest`, `self.skipTest` and `tests/optional_deps.py`'s two guards,
+    in a statement that runs at import, in the test, or in what it uses: a function,
+    decorator, set-up hook or fixture of the file, of a same-file base class or of a
+    `conftest.py` under `traceability.tests_root`. A fixture is found by its `name=`
+    in the class, then the file, then the nearest `conftest.py`. A guard
     for the extra of an enabled transport (`transports.extras`) fails instead of
     skipping on every machine, so a test behind it counts.
   - An empty literal parameter set. A parametrized test counts when one of its
     literal cases is certain to run.
 
-  These forms still count although pytest can skip them:
+  A form the reader cannot judge counts. These do, although pytest can skip them:
 
   - `pytestmark.append`, tuple assignment to `pytestmark`, list addition in its
     value, `pytestmark` set inside an `if` block or from outside the class, and a
     mark or a skip that a hook or a plugin adds at run time.
-  - A skip inside a helper imported from another module, or inherited from a base
-    class the reader cannot resolve; a set-up hook inherited from a base class.
+  - A skip inside a helper imported from another module or by `import *`, reached
+    through an object, `functools.partial` or an argument, or inherited by a class
+    with a base the reader cannot resolve; `_pytest.outcomes.Skipped`.
+  - A fixture made without a decorator, whose `name=` is not a literal, whose
+    `params` are empty or all skipped, or asked for by a computed name.
   - A parameter list that is not a literal and turns out empty.
+
+  A test that runs is refused for a skip it catches, for one in a nested function it
+  never calls or in a teardown, and for a skipping fixture its parameters replace.
 
   The endpoint and rerun-proof gates ask only `nonrunning_tests`, whether the
   source says the test never runs. The template's tests run samples of these

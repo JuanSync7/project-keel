@@ -772,7 +772,7 @@ def test_only_proven_running_tests_receive_credit(
     if (not count and "pytest.skip(" not in source) or (
         "from helper" in source and not reader_credited
     ):
-        assert not pytest_markers.attached_markers(tree, policy.marker, rule)
+        assert not any(pytest_markers.marked_tests(tree, policy.marker, rule).values())
 
 
 def test_relative_python_files_suffix_agrees_with_pytest(
