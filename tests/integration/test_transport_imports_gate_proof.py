@@ -187,3 +187,16 @@ def test_a_checkout_reached_through_a_link_still_goes_before_its_transport(
     monkeypatch.setattr(sys, "path", [entry, root + "/src"])
     with helper["project_imports"](root):
         assert sys.path == [root, root + "/scripts", root + "/src", entry]
+
+
+@pytest.mark.parametrize("entry", ["", None, b"/bytes"])
+def test_a_path_entry_nobody_can_resolve_is_left_alone(monkeypatch, tmp_path, entry):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    helper = runpy.run_path(str(_ROOT / "scripts/import_paths.py"))
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    monkeypatch.setattr(sys, "path", [entry, "/lib"])
+    with helper["project_imports"]("/co"):
+        assert sys.path == ["/co", "/co/scripts", "/co/src", entry, "/lib"]
+    assert sys.path == [entry, "/lib"]
