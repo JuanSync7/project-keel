@@ -148,3 +148,42 @@ def test_a_declared_module_does_not_exempt_a_same_named_package(tmp_path):
     assert name_collisions(tmp_path) == []
     (transport / "widget").mkdir()
     assert name_collisions(tmp_path) == ["src/widget.py | api/rest/widget"]
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        (["/ours", "/lib"], ["/co", "/co/scripts", "/co/src", "/ours", "/lib"]),
+        (
+            ["/co/api/rest", "/lib", "/co/src"],
+            ["/co", "/co/scripts", "/co/src", "/co/api/rest", "/lib"],
+        ),
+        (
+            ["/ours", "/co", "/co/scripts", "/co/api/rest", "/lib", "/co/src"],
+            ["/ours", "/co", "/co/scripts", "/co/src", "/co/api/rest", "/lib"],
+        ),
+        (
+            ["/ours", "/co", "/co/scripts", "/lib", "/co/src"],
+            ["/ours", "/co", "/co/scripts", "/lib", "/co/src"],
+        ),
+    ],
+    ids=["missing", "editable-install", "placed-by-the-caller", "no-other-folder"],
+)
+def test_a_folder_outside_the_checkout_keeps_its_place(monkeypatch, before, expected):
+    helper = runpy.run_path(str(_ROOT / "scripts/import_paths.py"))
+    monkeypatch.setattr(sys, "path", list(before))
+    with helper["project_imports"]("/co"):
+        assert sys.path == expected
+    assert sys.path == before
+
+
+def test_a_checkout_reached_through_a_link_still_goes_before_its_transport(
+    monkeypatch, tmp_path
+):
+    (tmp_path / "co").mkdir()
+    (tmp_path / "link").symlink_to("co")
+    root, entry = str(tmp_path / "link"), str(tmp_path / "co/api/rest")
+    helper = runpy.run_path(str(_ROOT / "scripts/import_paths.py"))
+    monkeypatch.setattr(sys, "path", [entry, root + "/src"])
+    with helper["project_imports"](root):
+        assert sys.path == [root, root + "/scripts", root + "/src", entry]

@@ -15,13 +15,25 @@ __all__ = ["project_imports", "load_module"]
 
 @contextmanager
 def project_imports(root: str) -> Iterator[None]:
-    """Supply checkout dependencies and restore the caller's search path. They go
-    first even when the path holds them: an editable install puts src/ after an
-    entry script's own folder, whose app.py would then answer for src/app."""
+    """Supply checkout dependencies and restore the caller's search path. One the
+    path lacks goes first. One it holds moves ahead of the checkout's other folders:
+    an editable install puts src/ after an entry script's own folder, whose app.py
+    would then answer for src/app. A folder outside the checkout keeps its place."""
     before = sys.path[:]
     try:
         paths = [root, os.path.join(root, "scripts"), os.path.join(root, "src")]
-        sys.path[:] = paths + [path for path in before if path not in paths]
+        # Python resolves links in an entry script's folder; root may hold one.
+        inside = os.path.join(os.path.realpath(root), "")
+        own = [
+            path not in paths and os.path.realpath(path).startswith(inside)
+            for path in before
+        ]
+        at = own.index(True) if True in own else len(before)
+        late = [path for path in paths if path not in before[:at]]
+        missing = [path for path in late if path not in before]
+        moved = [path for path in late if path in before]
+        after = [path for path in before[at:] if path not in moved]
+        sys.path[:] = missing + before[:at] + moved + after
         yield
     finally:
         sys.path[:] = before

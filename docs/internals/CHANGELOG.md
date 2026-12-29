@@ -2374,8 +2374,8 @@ version rather than a bare commit:
 - **A transport can import `src/app`.** `from app import X` in a transport found
   `api/rest_fastapi/app.py` when an editable install listed `src/` after the entry
   script's folder, and always under the end-to-end server. `project_imports` puts
-  the checkout's folders first, and the tests start the app under the name and the
-  import path `serve.py` gives it, `api.rest_fastapi.app:app`, so an import inside a
+  the checkout, `scripts/` and `src/` ahead of the checkout's other folders, and the
+  tests start the app under the name and the import path `serve.py` gives it, `api.rest_fastapi.app:app`, so an import inside a
   startup or a handler finds the package too. Shipped tests put the transport's
   folder last on the import path, so a test of `src/app` run after them finds the
   package. A server started as `app:app` from the transport's folder still takes
