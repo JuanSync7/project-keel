@@ -1998,6 +1998,21 @@ def test_the_guard_of_an_enabled_transport_never_skips(tmp_path, guard, counts):
     assert bool(citations[0].tests) is counts
 
 
+@pytest.mark.parametrize(
+    "growth, covered",
+    [("pytestmark += more", False), ("pytestmark += [pytest.mark.smoke]", True)],
+    ids=["unreadable", "read"],
+)
+def test_a_mark_list_grown_by_an_unread_name_proves_nothing(tmp_path, growth, covered):
+    marks = "more = [pytest.mark.skip(reason='off')]\npytestmark = []\n"
+    _write_case(tmp_path, marks + growth + "\n" + _in_test("pass"))
+    citations, _ = tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+    assert [bool(one.tests) for one in citations] == [covered]
+    assert [what for _, _, what in citations[0].skippable] == (
+        [] if covered else ["an unreadable pytestmark"]
+    )
+
+
 def test_a_skippable_test_beside_a_certain_one_costs_nothing(tmp_path):
     _write_case(
         tmp_path,

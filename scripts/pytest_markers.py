@@ -876,7 +876,12 @@ def skippable_tests(tree, rule, rel, owed, conftest):
         ]
         stops.append(_stop_in(node, view, last, seen, "test"))
         cases = [
-            [_stop_in(_called(mark), view, last, set()) for mark in case]
+            [
+                ("%s:%d" % (rel, node.lineno), "an unreadable pytestmark")
+                if mark is _UNREADABLE
+                else _stop_in(_called(mark), view, last, set())
+                for mark in case
+            ]
             for case in _case_marks(node.decorator_list, marks, resolve)
         ] or [[("%s:%d" % (rel, node.lineno), "an empty set")]]
         stops += cases[0] if all(map(any, cases)) else []
