@@ -284,14 +284,12 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _ITEM_START,
     _LINK_DEFINITION,
     _LIST_MARKER,
-    _MD_LINK,
     _NUMBERED_HEADING,
     _ONE_LINE_BLOCK,
     _QUOTE_MARK,
     _SETEXT_UNDERLINE,
     _TAB_STOP,
     _THEMATIC_BREAK,
-    _URL_SCHEME,
     HTML_BLOCK_TYPE_6_TAGS,
     HTML_BLOCK_TYPE_7,
     _after_quote_mark,
@@ -300,21 +298,23 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _continued,
     _fence_scan,
     _frontmatter_end,
-    _heading_slug,
     _item_column,
-    _link_document,
-    _markdown_headings,
     _numbered_sections,
     _once,
-    _prose_lines,
     _read_prose,
     _reference_definition_lines,
-    _resolve_link,
     blank_code_spans,
     code_spans,
     markdown_paragraphs,
 )
 from markdown_reader import INLINE_CODE as _INLINE_CODE  # noqa: E402,F401
+from markdown_reader import MD_LINK as _MD_LINK  # noqa: E402
+from markdown_reader import URL_SCHEME as _URL_SCHEME  # noqa: E402
+from markdown_reader import heading_slug as _heading_slug  # noqa: E402,F401
+from markdown_reader import link_document as _link_document  # noqa: E402
+from markdown_reader import markdown_headings as _markdown_headings  # noqa: E402
+from markdown_reader import prose_lines as _prose_lines  # noqa: E402
+from markdown_reader import resolve_link as _resolve_link  # noqa: E402
 from markdown_reader import unfenced_lines as _unfenced_lines  # noqa: E402
 
 # Run as a script this module is `__main__`; a project check's `import
