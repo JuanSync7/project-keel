@@ -2548,6 +2548,7 @@ version rather than a bare commit:
 - A saved agent run and its refusal hold only the scheme, host and port of a model's
   address; the whole address is compared as a digest, a trailing slash being the same one.
 - A test that skips through a local name for `pytest.skip` is no proof of a requirement.
+- Markdown prose readers blank code spans within each table cell, so backticks in separate cells cannot hide plan references or links; escaped pipes stay inside their cells and source offsets are preserved.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
