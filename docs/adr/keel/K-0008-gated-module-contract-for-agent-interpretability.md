@@ -9,7 +9,7 @@ tags: [adr, corpus, docstrings, gate, agents, readability, practices]
 summary: "An agent can only rely on what the gate proves. The machine-readable module header (title:/summary:) becomes check_O, authored symbol coverage (check_E) is promoted to an error, the corpus builder single-sources its scope from check_structure, and the local corpus agents query is gated fresh-when-present. The judgment half — readability and failure-mode discipline — is canonical prose in docs/guides/python-style.md, deliberately ungated."
 id: docs-adr-0008-gated-module-contract-for-agent-interpretability
 created: 2026-08-18
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -80,8 +80,7 @@ the same source `make lint`/`fmt` are already pinned to by
 **4. `make check-corpus` gates the local corpus when present.** Absent → say so
 loudly, exit 0 (a fresh clone, CI, and a day-one generated project have none —
 the absent-vs-drifted split ADR-K-0007 established for `openapi.json`).
-Present-but-stale → ERROR; since
-[ADR-K-0035](K-0035-a-changed-source-rebuilds-its-derived-files.md) the target rebuilds it first. Staleness is judged on the
+Present-but-stale → ERROR naming `make site-data`. Staleness is judged on the
 **deterministic projection**: nodes' `"generated"` summaries and links are
 stripped back to their deterministic base before comparison, so
 `index_enforcer`'s legitimate enrichment is never read as rot.
@@ -132,8 +131,8 @@ so every generated project inherits the same contract.
 - A new module cannot enter the tree without the header an agent needs to find
   it; an exported symbol cannot ship without its authored summary; a stale
   local corpus fails the gate instead of quietly mis-informing every query.
-- `scripts/jobs/check_corpus.py` never repairs anything itself — a check that
-  writes is not a check.
+- `make check-corpus` acquires a repair instruction (`make site-data`) but
+  never repairs anything itself — a check that writes is not a check.
 - Five modules gain explicit headers in the landing commit, including
   `check_structure.py`, which must satisfy its own check.
 - Future work, out of scope here: `wiki/llms.txt` / `llms-full.txt` currency
