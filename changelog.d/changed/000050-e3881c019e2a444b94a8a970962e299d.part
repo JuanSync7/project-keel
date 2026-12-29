@@ -1,0 +1,5 @@
+- **A test that may be skipped no longer proves an endpoint or a second run.** The endpoint gate
+  (`tests/integration/test_e2e_coverage.py`) and `tests/integration/test_idempotence.py` hold
+  their tests to the rule `make trace` uses. If one of yours names an endpoint or `@covers` a
+  writer and has a `skipif`, an `importorskip` or an `xfail`, let it always run, or give the
+  endpoint an `e2e.exempt` reason. The helper `_require` is gone: delete its call from your cases.

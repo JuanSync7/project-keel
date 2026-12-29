@@ -10,7 +10,7 @@ tags: [agent, example, llm]
 summary: Example LLM 'brain' that triages an event payload into a short summary.
 id: agents-triage-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -26,7 +26,8 @@ diff, a log) into a short summary. A thin doer in `scripts/hooks/` or
 It holds reasoning/prompt only: it asks `models/` for a backend by
 name and never hardcodes a provider. Per the repo rules it **defaults
 to a dry run** — `triage(payload)` returns the prompt it *would* send;
-pass `execute=True, max_model_calls=1` to actually run a model.
+pass `execute=True, max_model_calls=1` to actually run a model. A blank
+reply raises `models.IncompleteReply`.
 
 | Parameter | Default | What it does |
 |-----------|---------|--------------|

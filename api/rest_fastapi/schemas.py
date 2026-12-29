@@ -2,12 +2,12 @@
 title: REST API schemas
 layer: backend
 public_api: no
-summary: Pydantic HTTP DTOs. Mirror the src/shared contract — one source of truth.
+summary: Pydantic HTTP DTOs. They mirror the domain `Thing` of src/backend/example_feature, `value` held to the 32 bits every transport carries.
 """
 
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel
+from pydantic import AfterValidator, BaseModel, Field
 
 __all__ = ["ThingIn", "ThingOut"]
 
@@ -20,17 +20,20 @@ def _encodable(text: str) -> str:
 
 
 Text = Annotated[str, AfterValidator(_encodable)]
+# What every transport carries: `int32` in api/grpc/proto/thing.proto, and exact
+# as a JavaScript number.
+Value = Annotated[int, Field(ge=-(2**31), le=2**31 - 1)]
 
 
 class ThingIn(BaseModel):
-    """Request body for creating a Thing (mirrors src/shared)."""
+    """Request body for creating a Thing."""
 
     name: Text
-    value: int = 0
+    value: Value = 0
 
 
 class ThingOut(BaseModel):
-    """Response body for a created Thing (mirrors src/shared)."""
+    """Response body for a created Thing."""
 
     name: str
     value: int

@@ -9,8 +9,8 @@ server's tools asked over stdio, and the rpcs in each .proto file. A test names 
 `@pytest.mark.<e2e.marker>("<id>")`.
 
 It fails closed. These are red: a route the OpenAPI document leaves out, a marker it
-cannot read, a marker on no test pytest is proven to collect, a marker whose tests are
-all skipped, a stale or reasonless exemption, two MCP servers under one name, and a
+cannot read, a marker on no test pytest is proven to collect, an endpoint named only by
+tests that may be skipped, a stale or reasonless exemption, two MCP servers under one name, and a
 source that yields nothing.
 
 An unreadable file in a directory pytest skips only warns. A readable marker there names
@@ -40,6 +40,7 @@ from scripts.pytest_markers import (
     full_rule,
     marked_tests,
     nonrunning_tests,
+    skippable_tests,
 )
 from scripts.pytest_markers import is_marker as _is_marker
 
@@ -677,7 +678,9 @@ def scan_markers(
 ) -> tuple[dict[str, list[str]], list[str]]:
     """(named, errors): every `pytest.mark.<marker>("<id>")` under tests/ that
     applies to a test *rule* collects, as {id: [path:line, ...]}, and every
-    marker the gate cannot read or that applies to no collected, running test.
+    marker the gate cannot read or that applies to no collected, running test. A
+    test that may be skipped names nothing; an id only such tests name, with no
+    exemption, is an error that says where the skip is.
     File patterns and source-visible nonrunning tests use the shared reader.
     Unreadable files below skipped directories warn with their path and reason;
     failures reading collected files propagate."""
@@ -688,6 +691,14 @@ def scan_markers(
     scenario_dir = _expect(e2e.get("scenario_dir"), str, "e2e.scenario_dir").rstrip("/")
     named: dict[str, list[str]] = {}
     errors: list[str] = []
+    weak: list[tuple[str, str, str, str]] = []
+    extras = transports.get("extras") or {}
+    owed = [extras[t] for t in transports.get("enabled") or [] if t in extras]
+
+    def conftest(rel: str) -> ast.Module | None:
+        path = root / rel
+        return ast.parse(path.read_text("utf-8")) if path.is_file() else None
+
     for path in _py_files(root, root / _TESTS_DIR):
         rel = _rel(root, path)
         skipped = _skipped_directory(root, path, rule)
@@ -708,6 +719,7 @@ def scan_markers(
         called = set()
         applies = marked_tests(tree, marker, rule)
         nonrunning = nonrunning_tests(tree, rule)
+        skippable = skippable_tests(tree, rule, rel, owed, conftest) if applies else {}
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _is_marker(node.func, marker):
                 called.add(id(node.func))
@@ -763,12 +775,22 @@ def scan_markers(
                 if problems:
                     errors.extend("%s: %s" % (where, p) for p in problems)
                     continue
+                if set(tests) <= set(skippable):
+                    weak.append((args[0].value, where, *skippable[tests[0]]))
+                    continue
                 named.setdefault(args[0].value, []).append(where)
         errors.extend(
             "%s:%d: a bare `%s` marker names no endpoint" % (rel, node.lineno, marker)
             for node in ast.walk(tree)
             if _is_marker(node, marker) and id(node) not in called
         )
+    errors.extend(
+        "%s: `%s` is named only by tests that may be skipped (%s at %s), and a "
+        "skipped test is no proof: name it on one that always runs"
+        % (where, endpoint, what, stop)
+        for endpoint, where, stop, what in weak
+        if endpoint not in named and endpoint not in (e2e.get("exempt") or {})
+    )
     return named, sorted(errors)
 
 

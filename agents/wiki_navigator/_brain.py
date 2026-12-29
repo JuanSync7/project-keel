@@ -13,15 +13,14 @@ approved number.
 from __future__ import annotations
 
 import os
-import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 
+from agents.gated_edits import run_doer
 from agents.tree_runtime import runtime_for
-from models import ModelBackend, ModelMeter, get_model
+from models import IncompleteReply, ModelBackend, ModelMeter, get_model
 from runtimes import END, MODEL_CALL, READ_ONLY, Edge, Plan, Step, get_runtime
 from scripts import config_loader, corpus_level, tool_reports
-from scripts.resource_limits import run_tool
 
 __all__ = ["answer", "synthesize", "Answer", "Citation", "ContextRefused"]
 
@@ -69,15 +68,7 @@ class Answer:
     dry_run: bool
 
 
-def _run(args, *, root):
-    """Invoke a repo script via its CLI with the SAME interpreter running us.
-    Bounded by scripts/resource_limits.py run_tool: past config/project.json
-    agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
-    session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
-    Both keys are read from *root*'s config (this checkout when None).
-    """
-    proc = run_tool([sys.executable] + args, cwd=_REPO, root=root)
-    return proc.returncode, proc.stdout, proc.stderr
+_run = run_doer
 
 
 def _system_prompt():
@@ -135,9 +126,9 @@ def _retrieve(state):
             str(state["max_nodes"]),
             "--root",
             state["root"],
-            "--",
-            state["question"],
+            "-",  # the question, on stdin: an argument has a size limit
         ],
+        stdin=state["question"],
         root=state["limits_root"],
     )
     if rc != 0:
@@ -181,13 +172,17 @@ def synthesize(
     """The agent's one model call: answer *question* from the visible members of
     *nodes* (retrieved corpus nodes) on *backend*, citing each by node_id, and
     return the reply stripped. Raises ContextRefused with three diagnostic parts
-    when no visible node remains, before calling the backend. A node at a level outside *served* (None reads
+    when no visible node remains, before calling the backend, and IncompleteReply
+    for a blank reply. A node at a level outside *served* (None reads
     ``corpus.served_visibilities``) is dropped here as well as at retrieval, so
     no caller can send one. The plan's synthesize step and the eval harness
     (evals/_doers.py) both call it."""
     visible = _visible(nodes, served)
     _require_context(visible, "the visible corpus nodes supplied to synthesize")
-    return backend.run(_answer_prompt(question, visible)).strip()
+    reply = backend.run(_answer_prompt(question, visible)).strip()
+    if not reply:
+        raise IncompleteReply("the model returned a blank reply")
+    return reply
 
 
 def _synthesize(state, meter):

@@ -573,17 +573,25 @@ def test_endpoint_files_follow_pytest_collection(
             False,
         ),
         ("@pytest.mark.skip\ndef test_off(): pass\ndef test_live(): pass\n", True),
-        ("@pytest.mark.xfail\ndef test_one(): pass\n", True),
+        ("@pytest.mark.xfail\ndef test_one(): pass\n", False),
         (
             "@pytest.mark.xfail(False, run=False, reason='live')\ndef test_one(): pass\n",
             True,
         ),
         (
             "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.xfail\ndef test_one(): pass\n",
-            True,
+            False,
         ),
         (
             "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip), 2])\ndef test_one(x): pass\n",
+            True,
+        ),
+        ("@pytest.mark.skipif(FAST)\ndef test_one(): pass\n", False),
+        ("def test_one(self): pytest.importorskip('x')\n", False),
+        ("def test_one(self): ready()\n", False),
+        ("@pytest.mark.skipif(FAST)\ndef test_a(): pass\ndef test_b(): pass\n", True),
+        (
+            "def test_one(self): optional_deps.importorskip('f', extra='transport')\n",
             True,
         ),
     ],
@@ -602,6 +610,11 @@ def test_endpoint_files_follow_pytest_collection(
         "false-xfail",
         "closest-xfail",
         "live-parameter",
+        "skipif",
+        "skip-in-body",
+        "skip-in-helper",
+        "always-run-sibling",
+        "extra-the-project-owes",
     ],
 )
 def test_endpoint_markers_require_a_source_visible_running_test(
@@ -617,7 +630,8 @@ def test_endpoint_markers_require_a_source_visible_running_test(
     target.write_text(
         "import pytest\n" + module_skip + "@pytest.mark.endpoint('rest GET /sample')\n"
         "class TestScenario:\n"
-        + "".join("    " + line + "\n" for line in source.splitlines()),
+        + "".join("    " + line + "\n" for line in source.splitlines())
+        + "import optional_deps\ndef ready(): pytest.skip('not here')\n",
         encoding="utf-8",
     )
     named, errors = scan_markers(root, collect_rule)
@@ -626,7 +640,24 @@ def test_endpoint_markers_require_a_source_visible_running_test(
         assert errors == []
     else:
         assert named == {}
-        assert len(errors) == 1 and "cannot run" in errors[0], errors
+        assert len(errors) == 1, errors
+        assert "cannot run" in errors[0] or "may be skipped" in errors[0], errors
+
+
+def test_an_exemption_may_excuse_an_endpoint_only_a_skippable_test_names(
+    tmp_path: Path, collect_rule: CollectionRule
+) -> None:
+    root = _write_config(
+        tmp_path, lambda data: data["e2e"].update(exempt={"rest GET /sample": "why"})
+    )
+    target = root / "tests/e2e/test_running.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import pytest\n@pytest.mark.endpoint('rest GET /sample')\n"
+        "def test_one(): pytest.skip('off')\n",
+        encoding="utf-8",
+    )
+    assert scan_markers(root, collect_rule) == ({}, [])
 
 
 _ELSEWHERE = "elsewhere_routes"

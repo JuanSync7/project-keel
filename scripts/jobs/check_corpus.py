@@ -265,8 +265,7 @@ def _invalid(what, count):
         ExitCode.FAILED,
         "check_corpus: the corpus is not valid",
         "%s (%d ERROR line(s) above)" % (what, count),
-        "fix what each ERROR line names; a stale corpus is regenerated with "
-        "`make site-data`",
+        "fix what each ERROR line names; `make verify` rebuilds a stale corpus",
     )
 
 
@@ -335,7 +334,7 @@ def _check(args: argparse.Namespace) -> int:
                 ExitCode.FAILED,
                 "check_corpus: the corpus could not be read",
                 "%s (%s)" % (args.corpus, why),
-                "regenerate it with `make site-data`",
+                "delete it, or restore it from where it was written",
             )
         errs = validate(corpus)
         for m in errs:
@@ -351,7 +350,7 @@ def _check(args: argparse.Namespace) -> int:
         ):
             print(
                 "WARN check_corpus: %s is stale vs a fresh build "
-                "(regenerate with `make site-data`)" % args.corpus
+                "(`make verify` rebuilds wiki/corpus.json)" % args.corpus
             )
         if errs:
             return _invalid(args.corpus, len(errs))
@@ -380,8 +379,8 @@ def _check(args: argparse.Namespace) -> int:
     # 33 nodes behind the tree at a green gate). Absent is a real state, not a
     # drift — a fresh clone, CI, and a day-one generated project have none — so
     # say it loudly and stay green (the ADR-K-0007 absent-vs-drifted split).
-    # Present-but-stale is an ERROR naming the repair; a check that writes is
-    # not a check, so nothing here regenerates anything.
+    # Present-but-stale is an ERROR. scripts/refresh.py rebuilds it before a gate;
+    # a check that writes is not a check, so nothing here does.
     local = os.path.join(args.root, "wiki", "corpus.json")
     if not os.path.exists(local):
         print(
@@ -398,7 +397,7 @@ def _check(args: argparse.Namespace) -> int:
         if why:
             sys.stderr.write(
                 "ERROR check_corpus: wiki/corpus.json could not be read (%s) -- "
-                "regenerate with `make site-data`\n" % why
+                "delete it and build one with `make site-data`\n" % why
             )
             problems += 1
         else:
@@ -412,7 +411,7 @@ def _check(args: argparse.Namespace) -> int:
                 sys.stderr.write(
                     "ERROR check_corpus: wiki/corpus.json is stale vs the tree "
                     "-- the corpus the agents query is not the project they "
-                    "are in; regenerate with `make site-data`\n"
+                    "are in; `make verify` rebuilds it\n"
                 )
                 problems += 1
 

@@ -1,0 +1,1 @@
+| `scripts/jobs/build_corpus.py --refresh` | flag | — | present or absent | `scripts/jobs/build_corpus.py` | Adds the edges of `scripts/jobs/link_corpus.py` in the same write, and refuses to replace a corpus that holds generated text and cannot be read. `make site-data` and `scripts/refresh.py` pass it. | the edges alone: `scripts/jobs/link_corpus.py` | always |

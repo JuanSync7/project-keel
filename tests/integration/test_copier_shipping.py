@@ -414,6 +414,57 @@ def test_a_template_test_that_ships_is_a_finding(shipped, files, rules, answers)
     assert finding.startswith("scripts/x.py: `template-test:%s`" % shipped), finding
 
 
+def _dead_names(text, unshipped):
+    """The tests of *unshipped* that a paragraph, list item or table row of *text*
+    names with no word that they are the template's."""
+    blocks, dead = [""], []
+    for line in text.splitlines():
+        start = line.lstrip()
+        if not start or start.startswith(("- ", "* ", "|", "#")):
+            blocks.append("")
+        blocks[-1] += " " + start
+    for block in blocks:
+        named = {
+            t for t in unshipped if t in block or "`%s`" % t.split("/")[-1] in block
+        }
+        said = "the template" in block.lower() or "<template>" in block
+        dead += [] if said else sorted(named)
+    return dead
+
+
+def test_a_shipped_guide_says_which_tests_stay_in_the_template(
+    guide, guide_text, files, rules, answers
+):
+    dests = {path: destination(path, rules["suffix"]) for path in files}
+    shipped = set().union(*(shipped_paths(files, rules, a) for a in answers))
+    unshipped = {
+        path
+        for path in files
+        if path.startswith("tests/") and "/test_" in path and dests[path] not in shipped
+    }
+    # The exclusion table is the list of what stays behind, under a line that says so.
+    table = [row for row in guide_text.splitlines() if row.startswith("| `tests/")]
+    findings, read = [], 0
+    for path, dest in dests.items():
+        name = dest.rsplit("/", 1)[-1]
+        if dest not in shipped or not dest.endswith(".md"):
+            continue
+        if "README" not in name and not dest.startswith("docs/guides/"):
+            continue
+        read += 1
+        text = (_ROOT / path).read_text(encoding="utf-8")
+        if dest == guide:
+            text = "\n".join(ln for ln in text.splitlines() if ln not in table)
+        findings += ["%s: `%s`" % (path, t) for t in _dead_names(text, unshipped)]
+    assert unshipped and read, "no test stays behind, or no guide ships -- zero items"
+    assert not findings, "say `the template's` before each:\n%s" % "\n".join(findings)
+
+
+def test_a_dead_name_is_found_in_its_own_paragraph_only():
+    text = "The template's `tests/test_a.py` holds it.\n\nSee\n`test_a.py`.\n"
+    assert _dead_names(text, {"tests/test_a.py"}) == ["tests/test_a.py"]
+
+
 def test_a_practice_that_names_a_template_test_is_read():
     text = json.dumps(
         {"practices": [{"enforced_by": ["check:A", "template-test:t.py"]}]}

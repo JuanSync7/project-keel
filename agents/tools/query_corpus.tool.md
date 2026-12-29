@@ -10,7 +10,7 @@ tags: [tool, corpus, retrieval, query]
 summary: Read-only retrieval over wiki/corpus.json — candidate nodes for a question.
 id: tool-query-corpus
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 tool_command: python3 scripts/query_corpus.py "QUESTION" --corpus wiki/corpus.json
@@ -42,7 +42,7 @@ provenance and accountability.
 ## Args
 | Flag | Required | Default | Meaning |
 |------|----------|---------|---------|
-| `QUESTION` | yes | — | the question / keywords |
+| `QUESTION` | yes | — | the question / keywords; `-` reads them, of any length, from stdin as UTF-8 |
 | `--corpus` | no | the `--root` checkout's `wiki/corpus.json` | the corpus to read, only at its checkout's `wiki/corpus.json`: the directory that keeps it is the checkout whose files are read with it; a relative path is taken from the caller's directory; never with `--root` |
 | `--max-nodes` | no | 8 | retrieval budget |
 | `--root` | no | the project the script ships in | the checkout whose `wiki/corpus.json` is read and whose files are read for their level now; never with `--corpus` |

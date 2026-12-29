@@ -1,0 +1,6 @@
+- The `openai-compatible` adapter says a model is absent (`ModelUnavailable`, which the
+  doc-review, refactor and on-stop tools skip with exit 0) only when no server is there:
+  unknown host, no route, connection refused, or a lookup or connect that does not end in
+  time. A refused certificate, a proxy that is down or refuses the tunnel (`ProxyFailed`)
+  and a stalled TLS handshake fail the run and name the cause's class. A set-up that was
+  skipped in silence before now fails.

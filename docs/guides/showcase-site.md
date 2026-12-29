@@ -10,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -84,7 +84,7 @@ links within full document bodies.
 Fragments keep their spelling, but the Markdown renderer assigns no heading ids,
 so a retained `#part` does not provide a heading landing point.
 
-So the loop is real: change a doc → `make site-data` (rebuild the corpus) →
+So the loop is real: change a doc → run any gate, or `make refresh` (rebuilds the corpus) →
 reload the page → the wiki, counts, and search reflect it. No frontend rebuild.
 
 ## What the site never shows
@@ -112,7 +112,7 @@ the tree the build walked: `build_corpus.py` records the directories it left
 out (`structure.excluded_trees` entries git ignores, and `tests.cache_dir`) as
 `leave_out` in `wiki/corpus.json`, the live walk skips exactly those, and a
 corpus with nodes and no usable `leave_out` is refused (the router answers
-500, each job exits 14, nothing is written) until `make site-data` rebuilds it.
+500, each job exits 14, nothing is written) until `make verify` rebuilds it.
 Un-excluding a tree, or git tracking a file under one, is seen only after that
 rebuild. Each read takes the SHA-256
 of the file and of each `README.md` on the chain and parses again only when
@@ -205,10 +205,10 @@ JSON, and the frontend reads those files instead of a live backend.
   runner proves it leaves the tree alone (CONVENTIONS §7).
 - **Frontend** — `src/frontend/astro/src/lib/api.ts` has two modes: *live*
   (default; fetch `/api/*`) and *static* (`PUBLIC_DATA_MODE=static`; read the
-  snapshot under the site base). Search runs client-side over `nodes.json` (a
-  reduced mirror of the API's keyword search — the live API does full corpus-graph
-  ranking). Internal links go through `lib/links.ts` `withBase()` so they work
-  under a project-page base.
+  snapshot under the site base). Search runs client-side over `nodes.json`
+  (`lib/search.ts`) and gives the API's hits and order; both are held to the cases
+  in `tests/fixtures/showcase-search.json`. Internal links go through
+  `lib/links.ts` `withBase()` so they work under a project-page base.
 - **Base path** — a project site serves at `/<repo>/`, so the build needs
   `PUBLIC_BASE_PATH=/<repo>`, and the export's `--base-url` (Makefile `BASE_URL`)
   **must match it** so the `llms.txt` links resolve. The workflow derives both

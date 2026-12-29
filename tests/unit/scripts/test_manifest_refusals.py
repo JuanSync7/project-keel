@@ -698,6 +698,17 @@ _READERS = (
         ),
     ),
     (
+        "scripts/refresh.py",
+        "manifest",
+        (),
+        (
+            14,
+            "",
+            "refresh: cannot tell what is stale: config/project.json does not exist; "
+            "correct it, then run again\n",
+        ),
+    ),
+    (
         "scripts/query_corpus.py",
         "levels",
         ("what",),

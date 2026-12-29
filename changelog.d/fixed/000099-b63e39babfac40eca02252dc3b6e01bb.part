@@ -1,0 +1,3 @@
+- A saved agent run records the model name and address its adapter was built with, and a
+  resume after `models.options` changed either is refused naming both. A run saved before
+  this is still resumed, judged by its adapter's name alone.

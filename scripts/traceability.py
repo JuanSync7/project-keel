@@ -6,8 +6,8 @@ summary: The rules of requirement traceability: how a requirement and its number
 
 It imports no test and runs none, so it says that a test names a requirement, never
 that the test proves it. A bare requirement id never covers numbered criteria. A
-test counts only when pytest would collect it and no skip visible in the source
-disables it (scripts/pytest_markers.py); docs/guides/limits-and-troubleshooting.md
+test counts only when pytest would collect it and nothing visible in the source may
+skip it (scripts/pytest_markers.py); docs/guides/limits-and-troubleshooting.md
 lists the skip forms it sees and the ones it misses. An id is read against the
 longest listed prefix it starts with, never a shorter one.
 
@@ -101,6 +101,11 @@ FINDING_KINDS = (
 STATES = ("traced", "no-requirements", "incomplete", "refused")
 RESULTS = ("pass", "fail", "incomplete", "refused")
 _STOPPED = ("incomplete", "refused")
+_WEAK = (
+    "%s: `%s` names %s and does not count: `%s` may stop it before it passes — "
+    "name the requirement on a test that always runs, or give it a "
+    "traceability.gaps reason"
+)
 
 AC_SEP = "#AC-"
 # The labels of the three field lines a requirement carries below its heading,
@@ -185,6 +190,8 @@ class Policy:
     statuses: tuple[str, ...]
     ears: tuple[EarsPattern, ...]
     modal: str
+    # The enabled transports' extras: tests/optional_deps.py never skips for one.
+    owed: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -229,11 +236,13 @@ class Catalogue:
 @dataclass(frozen=True)
 class Citation:
     """One readable marker call that sits on collected tests: the ids it
-    names as written, the tests it applies to, and its `file:line`."""
+    names as written, the tests it applies to that count, its `file:line`, and
+    each test that does not count with where and what may stop it."""
 
     ids: tuple[str, ...]
     tests: tuple[str, ...]
     where: str
+    skippable: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -252,7 +261,8 @@ class Unit:
 @dataclass(frozen=True)
 class Judgement:
     """What judge decided. `counts` values are None when there was nothing to
-    count, which is not the same as zero."""
+    count, which is not the same as zero. `unproven` gives, for each uncovered
+    unit some test names, one `file:line: ` line per test that does not count."""
 
     units: tuple[Unit, ...]
     findings: list[dict[str, object]]
@@ -260,6 +270,7 @@ class Judgement:
     state: str
     result: str
     counts: Mapping[str, int | None]
+    unproven: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -542,10 +553,13 @@ def load_policy(manifest: object) -> Policy:
     if isinstance(block["id_prefixes"], list):
         for index, row in enumerate(block["id_prefixes"]):
             _prefix_row(row, index)
+    keys = [
+        ("transports", k) for k in ("enabled", "extras") if "transports" in manifest
+    ]
     try:
         values = config_loader.resolve(
             manifest,
-            config_loader.rows((BLOCK,), *((BLOCK, key) for key in _BLOCK_KEYS)),
+            config_loader.rows((BLOCK,), *((BLOCK, key) for key in _BLOCK_KEYS), *keys),
             MANIFEST,
             environ={},
             stream=io.StringIO(),
@@ -605,6 +619,9 @@ def load_policy(manifest: object) -> Policy:
         statuses=_word_list(block["statuses"], "statuses"),
         ears=ears,
         modal=_word(block["ears_modal"], "ears_modal"),
+        owed=frozenset(e for t, e in values[keys[1]].items() if t in values[keys[0]])
+        if keys
+        else frozenset(),
     )
 
 
@@ -955,23 +972,9 @@ def scan_tests(
     `<marker>` with no call, is a
     `marker-unreadable` finding; a call that applies to no collected test is a
     `marker-unattached` finding per id and its ids cover nothing. No test file
-    is imported. Source-visible unconditional or true non-string literal
-    conditional skips, or a first applicable `xfail` with no condition or a
-    true non-string literal condition (positional or `condition=`) and a false
-    literal `run`, remove disabled tests from
-    citations, leaving ids subject to validation. This includes literal
-    parameter cases and empty sets, augmented pytestmark, module-level
-    pytest.skip, unittest.skip and skips
-    inherited from earlier unrebound direct same-file bases, resolving names
-    through module import bindings. Unittest class skips require TestCase;
-    unresolved bases and runtime marks remain documented limits.
-    Nonliteral conditions and string expressions alone still count. Literal
-    false xfail conditions fall through to later marks; an earlier applicable
-    running xfail blocks later false-run marks. A nonliteral false-run condition
-    followed by an unconditional false-run mark disables both possible paths.
-    Raises TraceError when a
-    collected file does not parse, a subtree cannot be walked or a symlink
-    target cannot be stat'ed, including a dangling link."""
+    is imported. A test `pytest_markers.skippable_tests` names covers nothing.
+    Raises TraceError when a collected file does not parse, a subtree cannot be
+    walked or a symlink target cannot be stat'ed, including a dangling link."""
     marker = policy.marker
     cited: list[tuple[tuple[str, int, int], Citation]] = []
     faults: list[tuple[tuple[str, int, int], dict[str, object]]] = []
@@ -980,19 +983,30 @@ def scan_tests(
     def enters(path: str, rel: str) -> bool:
         return pytest_markers.dir_recursed(path, rel, norecurse)
 
-    files = _files_under(root, policy.tests_root, "tests_root", _TEST_SUFFIX, enters)
-    for rel in files:
-        if not pytest_markers.file_collected(rel, rule[2]):
-            continue
+    def parsed(rel: str) -> ast.Module:
         try:
-            tree = ast.parse(_read(root, rel))
+            return ast.parse(_read(root, rel))
         except (SyntaxError, ValueError) as exc:
             raise TraceError(
                 "%s does not parse (%s), so its markers cannot be read"
                 % (rel, type(exc).__name__)
             ) from None
+
+    files = _files_under(root, policy.tests_root, "tests_root", _TEST_SUFFIX, enters)
+
+    def conftest(rel: str) -> ast.Module | None:
+        return parsed(rel) if rel in files else None
+
+    for rel in files:
+        if not pytest_markers.file_collected(rel, rule[2]):
+            continue
+        tree = parsed(rel)
         applies = pytest_markers.marked_tests(tree, marker, rule)
-        nonrunning = pytest_markers.nonrunning_tests(tree, rule)
+        skippable = {}
+        if applies:
+            skippable = pytest_markers.skippable_tests(
+                tree, rule, rel, policy.owed, conftest
+            )
         called = set()
         for node in ast.walk(tree):
             if not (
@@ -1013,8 +1027,10 @@ def scan_tests(
                     fault = {"kind": "marker-unattached", "where": where, "id": one}
                     faults.append((order, fault))
             else:
-                names = tuple("%s::%s" % (rel, t) for t in tests if t not in nonrunning)
-                cited.append((order, Citation(tuple(ids), names, where)))
+                full = {t: "%s::%s" % (rel, t) for t in tests}
+                names = tuple(full[t] for t in tests if t not in skippable)
+                weak = tuple((full[t], *skippable[t]) for t in tests if t in skippable)
+                cited.append((order, Citation(tuple(ids), names, where, weak)))
         for node in ast.walk(tree):
             if pytest_markers.is_marker(node, marker) and id(node) not in called:
                 order = (rel, node.lineno, node.col_offset)
@@ -1068,6 +1084,7 @@ def judge(
         findings.append({"kind": kind, "where": where, "id": unit})
 
     named: dict[str, set[str]] = {}
+    weak: dict[str, set[str]] = {}
     whole: dict[str, set[str]] = {}
     for citation in citations:
         for text in citation.ids:
@@ -1081,8 +1098,13 @@ def judge(
             elif parsed.ac is None and catalogue.requirements[parsed.req].criteria:
                 if citation.tests:
                     whole.setdefault(parsed.req, set()).update(citation.tests)
-            elif citation.tests:
-                named.setdefault(str(parsed), set()).update(citation.tests)
+            else:
+                for test in citation.tests:
+                    named.setdefault(str(parsed), set()).add(test)
+                weak.setdefault(str(parsed), set()).update(
+                    _WEAK % (where, test, parsed, what)
+                    for test, where, what in citation.skippable
+                )
 
     excused: dict[str, str] = {}
     for text in sorted(policy.gaps):
@@ -1143,6 +1165,11 @@ def judge(
         state=state,
         result="fail" if findings else "pass",
         counts=counts,
+        unproven={
+            u.id: tuple(sorted(weak[u.id]))
+            for u in units
+            if u.verdict == "uncovered" and weak.get(u.id)
+        },
     )
 
 

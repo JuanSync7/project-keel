@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-27
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -158,7 +158,7 @@ It uses the same configured workers and scheduler as `make test-ship`.
 There is no second selection list.
 An empty ship set, a missing or uncollected ship module, or an empty complement
 fails with a named diagnostic.
-`tests/integration/test_fast_selection.py` proves the complement over collected
+The template's `tests/integration/test_fast_selection.py` proves the complement over collected
 modules, the refusals and pytest failure propagation.
 The selection took about 24 minutes, measured by the lead on a 32-core host.
 This tier catches suite-wide gate failures before the renderer tier.
@@ -168,7 +168,7 @@ This tier catches suite-wide gate failures before the renderer tier.
 `[local]` label covers generated projects and test scratch outside the
 checkout. It does not replace full verify.
 
-`tests/integration/test_copier_ship_set.py` derives the set from executable
+The template's `tests/integration/test_copier_ship_set.py` derives the set from executable
 Copier `run_copy`, `run_update` and `Worker` calls and Copier child-process
 argv across every Python file under `tests/`, without importing or running
 those files. The set contains test modules that render a project, directly or
@@ -507,11 +507,9 @@ routes and transport endpoints are `tests/e2e/` scenarios.
 ## Requirement traceability
 
 A requirement a spec states is named by a test, or it is a documented gap.
-`make verify` runs `make trace` as a goal, and `make trace` runs
-`scripts/trace_requirements.py`. The command reads every `kind: spec` document
-under config/project.json `traceability.specs_root` (`docs/specs`) and every
-test file pytest collects under `traceability.tests_root` (`tests`), entering
-no directory pytest's `norecursedirs` skips.
+`make verify` runs `make trace` (`scripts/trace_requirements.py`), which reads
+the specs under config/project.json `traceability.specs_root` and the tests
+pytest collects under `traceability.tests_root`.
 [`docs/specs/README.md`](../specs/README.md) gives the grammar of an id and of
 a criterion line.
 
@@ -527,28 +525,21 @@ One pass for a new requirement:
 3. Make the test pass. `make trace` exits 0 once every unit is `covered`.
 
 A requirement with numbered criteria is covered criterion by criterion: a
-marker that names the bare requirement id covers none of them. A unit no test
-can name yet goes in `traceability.gaps`, keyed by its id, with the reason. A
-gap row whose id does not parse, names nothing a spec defines or names a unit
-a test already covers is a finding (exit 1); a blank reason is refused
-(exit 2). A marker that names an undefined or malformed id, that pytest reads
-on no collected test, or whose arguments are not string literals is a finding.
-`tests/integration/test_requirement_trace_gate.py` also asks pytest's own
-collection which test carries which id, and fails when the reader disagrees.
+marker that names the bare requirement id covers none of them. A test a skip may
+stop covers nothing. A unit no test can name yet goes in `traceability.gaps`,
+keyed by its id, with the reason. A gap row or a marker whose id does not parse
+or names nothing a spec defines, a gap row for a covered unit, and a marker
+pytest reads on no collected test or whose arguments are not string literals
+are findings (exit 1); a blank reason is refused (exit 2).
 
-A project with no requirement yet states why in
-`traceability.no_requirements` (`null` as shipped, since the template ships a
-spec). Zero requirements under `null` is a finding, and so is a reason left in
-place once a requirement or a marker exists.
+A project with no requirement yet states why in `traceability.no_requirements`.
+Zero requirements without it is a finding, and so is a reason left in place once
+a requirement or a marker exists.
 
-The command writes one file, `traceability.matrix_path`
-(`.evidence/traceability/matrix.json`): every requirement, its units, each
-unit's verdict and the tests that name it.
-`tests/integration/test_requirement_trace_gate.py` judges the same tree
-inside `make test`, so a run of the suite alone still fails an uncovered
-requirement. The gate reads marker calls from source and imports no test: it
-checks that a test names a requirement, not that the test asserts what the
-requirement says.
+The command writes `traceability.matrix_path`: each unit's verdict and the tests
+that name it. `tests/integration/test_requirement_trace_gate.py` judges the same
+tree inside `make test`, and asks pytest's own collection which test carries
+which id. Neither checks that the test asserts what the requirement says.
 
 ## The prompt-change loop (evals)
 

@@ -10,7 +10,7 @@ tags: [tool, corpus, index, AXI]
 summary: Walk the repo into wiki/corpus.json (doc/module/section/symbol nodes); writes.
 id: tool-build-corpus
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 tool_command: python3 scripts/jobs/build_corpus.py --out wiki/corpus.json
@@ -30,7 +30,7 @@ tags, resolved owner, and provenance. An H1 ends the preceding H2's parent and
 owner scope. Prose directly under that H1 before the next H2 belongs to no
 section node.
 Authored summaries (frontmatter/docstring) take precedence. `main()` reads the
-previous output and keeps `generated` summaries only when node id, path, title
+previous output and keeps `generated` summaries and links only when node id, path, title
 and `text_excerpt` are unchanged and previous visibility is known and no
 stricter than the rebuilt level. An unreadable or malformed previous output
 supplies no summaries. Remaining unauthored nodes are emitted as gaps
@@ -49,6 +49,7 @@ supplies no summaries. Remaining unauthored nodes are emitted as gaps
 |------|----------|---------|---------|
 | `--root` | no | repo root | tree to index |
 | `--out` | no | `wiki/corpus.json` | output path |
+| `--refresh` | no | off | add `link_corpus`'s edges in the same write, and refuse to replace a corpus that holds generated text and cannot be read |
 
 ## Output
 Writes `wiki/corpus.json` (`{schema_version, root, leave_out, nodes:[...]}`);

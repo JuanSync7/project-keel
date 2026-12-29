@@ -25,11 +25,12 @@ that git does not ignore (exit 2). An interrupt exits 130.
 It stops at the first failing goal unless make was given `-k`. Under `make -n`, `-q`
 or `-t` it passes the flag on and writes nothing.
 
-`--alongside` names goals that may run beside the others (config: the Makefile's
-GATE_ALONGSIDE). The first goal always runs alone. The record is the one the same
-goals give one after another: a goal after the first failing one, in the order
-given, is not-run, even when it had started. SIGTERM, SIGHUP and SIGQUIT end every goal
-that is running, then this process.
+`--rebuild` names a goal that runs before all others and may change the tree: the
+record describes the tree it left. `--alongside` names goals that may run beside the
+others (config: the Makefile's GATE_ALONGSIDE) once the first of them has passed. The
+record is the one the same goals give one after another: a goal after the first failing
+one, in the order given, is not-run, even when it had started. SIGTERM, SIGHUP and
+SIGQUIT end every goal that is running, then this process.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -675,7 +676,7 @@ def _parse(argv):
         description=(
             "Run a gate's make goals in order and write its evidence record to "
             "config/project.json evidence.dir as <gate>.json. Usage: "
-            "gate_evidence.py --gate <token> [--alongside <goals>] -- <make> <goal>..."
+            "gate_evidence.py --gate <token> [--rebuild <goal>] [--alongside <goals>] -- <make> <goal>..."
         ),
     )
     ap.add_argument(
@@ -683,6 +684,9 @@ def _parse(argv):
         required=True,
         help="the gate's name: the record's file name and its `gate` field "
         "(lower-case letters, digits and '-')",
+    )
+    ap.add_argument(
+        "--rebuild", help="a goal that runs before the others and may change the tree"
     )
     ap.add_argument(
         "--alongside",
@@ -709,8 +713,8 @@ def _refuse(message, next_step):
 def _git_refusal(policy, exc):
     return _refuse(
         "git could not say whether config/project.json evidence.dir %s is ignored "
-        "or what the tree holds, and a failure is not an answer, so nothing was "
-        "written (%s)" % (config_loader.quoted(policy["dir"]), _shown(str(exc))),
+        "or what the tree holds, and a failure is not an answer (%s)"
+        % (config_loader.quoted(policy["dir"]), _shown(str(exc))),
         "repair the repository git reads here and run the gate again",
     )
 
@@ -735,7 +739,8 @@ def main(argv=None, runner=None, clock=None):
             "--gate %r is not a gate token ([a-z0-9][a-z0-9-]*)" % args.gate, usage
         )
     make, goals = (command[0], command[1:]) if command else (None, [])
-    bad = [g for g in goals if not _GOAL.fullmatch(g)]
+    opening = [args.rebuild] if args.rebuild and goals else []
+    bad = [g for g in opening + goals if not _GOAL.fullmatch(g)]
     if bad:
         return _refuse("goal(s) %s are not make target tokens" % ", ".join(bad), usage)
     alongside = args.alongside.split()
@@ -805,7 +810,7 @@ def main(argv=None, runner=None, clock=None):
             return _refuse("no goal to run after `-- <make>`", usage)
         done = run_goals(
             make,
-            goals,
+            opening + goals,
             root,
             junit_dir,
             keep_going,
@@ -817,7 +822,7 @@ def main(argv=None, runner=None, clock=None):
         return _exit_code(done, "pass", said)
     # Check the persistent entries before touching any of them; the publication
     # helper exclusively creates its own temporary file in the record's parent.
-    guarded = [rel] + [_junit_path(junit_dir, g) for g in goals]
+    guarded = [rel] + [_junit_path(junit_dir, g) for g in opening + goals]
     # Before the ignore rule, which like the config check judges the path as
     # text: a symlinked component leads somewhere neither of them looked.
     linked = git_tree.through_symlink(root, guarded)
@@ -841,10 +846,7 @@ def main(argv=None, runner=None, clock=None):
             "add config/project.json evidence.dir (%s) to .gitignore, so a gate "
             "run never changes what git lists" % _shown(policy["dir"]),
         )
-    try:
-        before, source = _source(root)
-    except git_tree.GitFailedError as exc:
-        return _git_refusal(policy, exc)
+    source = dict.fromkeys(("commit", "dirty", "tree_changed", "tree_digest"))
 
     def record(targets, tests, checks, result, reasons):
         return {
@@ -862,7 +864,7 @@ def main(argv=None, runner=None, clock=None):
     targets = None
     red_written = False
     try:
-        placeholder = [_not_run(g) for g in goals]
+        placeholder = [_not_run(g) for g in opening + goals]
         write_record(
             root,
             rel,
@@ -879,17 +881,18 @@ def main(argv=None, runner=None, clock=None):
         red_written = True
         if not goals:
             return _refuse("no goal to run after `-- <make>`: the record is red", usage)
-        targets = run_goals(
-            make,
-            goals,
-            root,
-            junit_dir,
-            keep_going,
-            forward,
-            runner,
-            extra=dated,
-            alongside=alongside,
-        )
+        # Asked only now: a run killed while git works must not leave an older green.
+        try:
+            before, source = _source(root)
+        except git_tree.GitFailedError as exc:
+            return _git_refusal(policy, exc)
+        how = (root, junit_dir, keep_going, forward, runner)
+        targets = run_goals(make, opening, *how, extra=dated)
+        if keep_going or all(target["result"] == "pass" for target in targets):
+            before, source = _source(root) if opening else (before, source)
+            targets += run_goals(make, goals, *how, extra=dated, alongside=alongside)
+        else:
+            targets += [_not_run(g) for g in goals]
         for target in targets:
             if target["result"] != "not-run":
                 target["tests"] = junit_counts(
@@ -936,7 +939,7 @@ def main(argv=None, runner=None, clock=None):
                 pass
             except OSError:
                 traceback.print_exc()
-        done = targets or [_not_run(g) for g in goals]
+        done = targets or [_not_run(g) for g in opening + goals]
         # json.dumps, not render: render may be the very thing that failed.
         try:
             write_record(

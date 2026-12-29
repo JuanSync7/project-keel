@@ -10,7 +10,7 @@ tags: [practices, gate, advisory, ruff, mypy, types, llm, cuda, langgraph, guide
 summary: The catalogue of good-Python practices Keel promotes for general and LLM/CUDA/LangGraph code — each sorted onto the gate/advisory/doc line, sourced from config/practices.json.
 id: docs-guides-coding-practices
 created: 2026-07-06
-updated: 2026-12-22
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -99,6 +99,9 @@ a check that repairs its own subject reports success instead of drift. The
 formatter is left at its **defaults** deliberately — the value of this tier is
 that no one re-litigates layout, and a tuned formatter reopens exactly that
 argument. It reflows *code* only, so the `E501` deferral below still holds.
+Its target is keel's own floor (`--target-version=py310` in the Makefile and
+`.pre-commit-config.yaml`), so a project on Python 3.14 is not told to rewrite
+the files it was given; a bare `ruff format` there does rewrite them.
 
 One thing to know if you suppress a rule: `ruff format` can move a `# noqa` off
 the line whose diagnostic it silenced (it did, in `check_practices.py`). Anchor

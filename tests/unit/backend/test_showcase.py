@@ -913,6 +913,25 @@ def test_search_and_the_corpus_read_words_of_any_script():
     assert found == words
 
 
+_SEARCH = json.loads((_ROOT / "tests/fixtures/showcase-search.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", _SEARCH["cases"], ids=lambda c: c["query"][:20])
+def test_search_agrees_with_the_static_sites(case):
+    """The static site ranks in the browser: src/frontend/astro/src/lib/search.ts
+    must give these same hits, which its own test reads from the same file."""
+    nodes = [{**node, "visibility": "internal"} for node in _SEARCH["nodes"]]
+    showcase = Showcase(
+        name="demoproj",
+        project=_project(),
+        corpus={"nodes": nodes},
+        served_visibilities=_SERVED,
+        **_RULES,
+    )
+    hits = showcase.search(case["query"], case["limit"])
+    assert [[h.node.node_id, h.score] for h in hits] == case["hits"]
+
+
 def test_search_ranks_by_overlap():
     hits = _sc().search("AXI", limit=5)
     ids = [h.node.node_id for h in hits]

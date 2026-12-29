@@ -265,3 +265,10 @@ def test_keel_parses_whole_under_this_interpreter(monkeypatch):
 def test_floor_numbers_preserve_the_declared_bound(repo, spec, expected):
     _floor(repo, spec)
     assert cs._declared_python_floor() == expected
+
+
+def test_a_comment_in_a_too_deep_config_is_named_alike_on_every_python():
+    """The decoder reads 2000 nested arrays on 3.14 and refuses them on 3.11, so
+    keel's own limit decides whether a comment is named by key path or by line."""
+    text = '{"_comment": "why", "deep": %s}' % ("[" * 2000 + "]" * 2000)
+    assert cs._config_comments(text) == [("line 1 _comment", "why")]

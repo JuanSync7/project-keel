@@ -4,10 +4,12 @@ layer: backend
 public_api: no
 summary: Talks to any model server that speaks the OpenAI chat-completions API: OpenAI, a local Ollama or vLLM server, or a gateway. The provider is a setting, and config/project.json `models.allowed_hosts` must list the server's host before anything is sent to it.
 
-Absent and broken are different answers. An endpoint that cannot be reached is
-ModelUnavailable. One that answers with an error, a redirect, a body that is not a
-chat completion, or a reply over `models.max_reply_bytes` is a RuntimeError naming
-the endpoint and the class of fault, never the server's own text. A reply cut short,
+Absent and broken are different answers. ModelUnavailable means only that no server
+is there: its name does not resolve, no route leads to it, it refuses the connection,
+or neither lookup nor connect ends in time. Every other fault is a ModelFailed naming
+the endpoint and the class of fault, never the server's own text: a refused
+certificate, a proxy that fails, an error status, a redirect, a body that is not a
+chat completion, or a reply over `models.max_reply_bytes`. A reply cut short,
 by a stated `finish_reason` other than `stop` or `eos`, is IncompleteReply.
 
 The credential stays with the host the config admitted. The URL must be https, or
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import contextvars
 import email.message
+import errno
 import functools
 import http.client
 import io
@@ -46,7 +49,7 @@ from typing import IO, Any, Callable, Dict, List, Optional, Tuple
 from scripts import config_loader
 from scripts.child_env import canonical_host_entry, load_policy
 
-from .contracts import IncompleteReply, ModelBackend, ModelUnavailable
+from .contracts import IncompleteReply, ModelBackend, ModelFailed, ModelUnavailable
 from .limits import max_reply_bytes, timeout_seconds
 from .redaction import declared_secrets, redact
 
@@ -354,6 +357,29 @@ class _DeadlineResponse(http.client.HTTPResponse):
         super().__init__(_DeadlineSocket(sock), *args, **kwargs)  # type: ignore[arg-type]
 
 
+class NoServer(OSError):
+    """No server is at the endpoint: the closed list _is_absence judges."""
+
+
+class ProxyFailed(OSError):
+    """The proxy, not the endpoint, could not be reached or refused the tunnel."""
+
+
+def _is_absence(failure: OSError) -> bool:
+    """Whether *failure*, of a lookup or a direct connect, says no server is there.
+    A cause not listed is a fault to show, a certificate refusal included."""
+    if isinstance(failure, socket.gaierror):
+        # EAI_AGAIN is what a machine with no network gets for every name.
+        return failure.errno in (
+            socket.EAI_NONAME,
+            getattr(socket, "EAI_NODATA", socket.EAI_NONAME),
+            socket.EAI_AGAIN,
+        )
+    return isinstance(failure, (ConnectionRefusedError, socket.timeout)) or (
+        failure.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ENETDOWN)
+    )
+
+
 class _DeadlineConnection(http.client.HTTPConnection):
     """An HTTP connection that connects, sends and reads its response each
     within the time left."""
@@ -386,7 +412,17 @@ class _DeadlineConnection(http.client.HTTPConnection):
                 return sock
             raise failure or OSError("no address for %s" % address[0])
 
-        self._create_connection = create_within_deadline
+        def create_or_name_the_cause(*args: Any) -> socket.socket:
+            try:
+                return create_within_deadline(*args)
+            except OSError as exc:
+                if self._tunnel_host:  # type: ignore[attr-defined]
+                    raise ProxyFailed from exc
+                if _is_absence(exc):
+                    raise NoServer from exc
+                raise
+
+        self._create_connection = create_or_name_the_cause
 
     def connect(self) -> None:
         self.timeout = _time_left()
@@ -396,7 +432,10 @@ class _DeadlineConnection(http.client.HTTPConnection):
         # Through a CONNECT proxy, TLS wraps the socket after the proxy's
         # reply, whose last read left the socket's wait at the time left when
         # that read began (measured: 3.80 s at a 2.0 s limit).
-        super()._tunnel()  # type: ignore[misc]
+        try:
+            super()._tunnel()  # type: ignore[misc]
+        except OSError as exc:
+            raise ProxyFailed from exc
         if self.sock is not None:
             self.sock.settimeout(_time_left())
 
@@ -455,7 +494,7 @@ def _urlopen(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)  # own, checked URL
 
 
-class _ResponseError(RuntimeError):
+class _ResponseError(ModelFailed):
     """An HTTP call failed; only the endpoint, error class and status leave it."""
 
 
@@ -511,12 +550,12 @@ def _post_json(
             # can raise any exception, including one with unsafe text.
             with suppress(Exception):  # noqa: DROP002 -- cleanup must preserve the original sanitized HTTP failure
                 exc.close()
-        error = (
-            ModelUnavailable
-            if isinstance(exc, urllib.error.URLError)
-            and not isinstance(exc, urllib.error.HTTPError)
-            else _ResponseError
-        )
+        cause = getattr(exc, "reason", None)  # urllib wraps what the connection raised
+        error = ModelUnavailable if isinstance(cause, NoServer) else _ResponseError
+        if isinstance(cause, OSError):
+            # The class of what was behind it too, its text never.
+            names = [type(e).__name__ for e in (cause, cause.__cause__) if e]
+            status = " (%s)" % ": ".join(names)
         raise error("%s: %s%s" % (_endpoint(url), type(exc).__name__, status)) from None
     finally:
         if deadline is not None:
@@ -623,9 +662,9 @@ class OpenAICompatible(ModelBackend):
                 )
             reply = choice["message"]["content"]
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
-            raise RuntimeError(
+            raise ModelFailed(
                 "unexpected response from %s: %s" % (_endpoint(url), _shape(data))
             ) from exc
         if not isinstance(reply, str):
-            raise RuntimeError("non-text reply: %s" % type(reply).__name__)
+            raise ModelFailed("non-text reply: %s" % type(reply).__name__)
         return redact(reply, secrets)

@@ -15,7 +15,7 @@
         "type": "object"
       },
       "ThingIn": {
-        "description": "Request body for creating a Thing (mirrors src/shared).",
+        "description": "Request body for creating a Thing.",
         "properties": {
           "name": {
             "title": "Name",
@@ -23,6 +23,8 @@
           },
           "value": {
             "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": -2147483648.0,
             "title": "Value",
             "type": "integer"
           }
@@ -34,7 +36,7 @@
         "type": "object"
       },
       "ThingOut": {
-        "description": "Response body for a created Thing (mirrors src/shared).",
+        "description": "Response body for a created Thing.",
         "properties": {
           "name": {
             "title": "Name",

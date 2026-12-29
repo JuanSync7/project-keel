@@ -217,9 +217,8 @@ def _chunks(report, root, max_chunks, withhold):
     *max_chunks* findings *withhold* clears, each with its file's text, and a
     (chunk id, why) pair for every finding it does not, whose text is never
     read. Stale stamps are counted (`stale`) but never a chunk: a rule
-    decides them, so the deterministic writer clears them
-    (`make restamp-docs`), and while one is outstanding `make check-docs` is
-    red, so a gated edit could never land and the baseline stops the run."""
+    decides them, so a gate a person runs restamps it, and while one is outstanding an
+    unattended `make check-docs` is red and the baseline stops the run."""
     findings = (
         [
             {
@@ -403,7 +402,7 @@ def _retrieve(state):
             "no style rules were retrieved, so no model is asked for edits",
             "query_corpus found no node for the rule query in the corpus under "
             "%s" % state["root"],
-            "run `make site-data` in that checkout so its corpus holds %s, "
+            "run `make verify` in that checkout so its corpus holds %s, "
             "then rerun" % guide,
         )
     rules = [n for n in nodes if n.get("path") == guide]
@@ -412,7 +411,7 @@ def _retrieve(state):
             "no retrieved node is from the style guide, so none is sent as its rules",
             "query_corpus found %d node(s) under %s and none has the path %s"
             % (len(nodes), state["root"], guide),
-            "run `make site-data` in that checkout so its corpus holds %s, "
+            "run `make verify` in that checkout so its corpus holds %s, "
             "then rerun" % guide,
         )
     chunks = state.get("chunks", [])

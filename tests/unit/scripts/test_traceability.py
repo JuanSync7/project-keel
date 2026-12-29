@@ -15,6 +15,7 @@ import json
 import os
 import random
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -24,6 +25,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import child_env  # noqa: E402
 import traceability as tr  # noqa: E402
 
 import optional_deps  # noqa: E402
@@ -955,23 +957,23 @@ def test_a_regular_dot_prefixed_spec_is_still_read(tmp_path):
         ("pytest.mark.xfail(run=False)", False),
         ('mark.xfail(run=False, reason="disabled")', False),
         ("pytest.mark.skipif(True, reason='always')", False),
-        ("pytest.mark.skipif(CONDITION, reason='conditional')", True),
+        ("pytest.mark.skipif(CONDITION, reason='conditional')", False),
         ("pytest.mark.skipif(False, reason='conditional')", True),
-        ("pytest.mark.xfail", True),
-        ("pytest.mark.xfail(run=True)", True),
+        ("pytest.mark.xfail", False),
+        ("pytest.mark.xfail(run=True)", False),
         ("pytest.mark.xfail(False, run=False)", True),
         ("pytest.mark.xfail(condition=True, run=False)", False),
         ("pytest.mark.xfail(True, run=False)", False),
-        ("pytest.mark.xfail(CONDITION, run=False)", True),
-        ("pytest.mark.xfail('False', run=False)", True),
-        ("pytest.mark.xfail(condition='FLAG', run=False)", True),
-        ("pytest.mark.xfail(**options, run=False)", True),
+        ("pytest.mark.xfail(CONDITION, run=False)", False),
+        ("pytest.mark.xfail('False', run=False)", False),
+        ("pytest.mark.xfail(condition='FLAG', run=False)", False),
+        ("pytest.mark.xfail(**options, run=False)", False),
         ("mark.skip", False),
         ("mark.skip()", False),
     ],
 )
 @pytest.mark.parametrize("scope", ["function", "class", "module", "annotated"])
-def test_only_tests_without_unconditional_nonrunning_markers_cover_requirements(
+def test_only_tests_no_marker_may_stop_cover_requirements(
     tmp_path, marker, counts, scope
 ):
     req = '@pytest.mark.req("REQ-0002")\n'
@@ -1608,3 +1610,384 @@ def test_policy_paths_are_declared_and_resolved_by_the_loader(monkeypatch):
     monkeypatch.setattr(config_loader, "resolve", resolve)
     tr.load_policy({tr.BLOCK: _shipped()})
     assert expected <= set(seen)
+
+
+_NEEDS = "def _needs():\n    if not DOCKER: pytest.skip('no docker')\n"
+_FIXTURE = (
+    "@pytest.fixture\ndef docker():\n    if not DOCKER: pytest.skip('no docker')\n"
+)
+_CONFTEST = "import pytest\nDOCKER = False\n" + _FIXTURE
+
+
+def _in_test(body, args=""):
+    return "@REQ\ndef test_one(%s):\n    %s\n" % (args, body)
+
+
+# (id, source, conftest, the line and the name of what stops test_one, or None
+# when the test always runs). The two header lines are lines 1 and 2, and every
+# source leaves one other test running.
+_MAY_STOP = [
+    ("always-runs", _in_test("pass"), "", None),
+    ("body", _in_test("pytest.skip('off')"), "", ("5", "pytest.skip")),
+    ("branch", _in_test("if not DOCKER: pytest.skip('off')"), "", ("5", "pytest.skip")),
+    (
+        "importorskip",
+        _in_test("pytest.importorskip('nope')"),
+        "",
+        ("5", "pytest.importorskip"),
+    ),
+    ("xfail-call", _in_test("pytest.xfail('known')"), "", ("5", "pytest.xfail")),
+    (
+        "raise",
+        _in_test("raise unittest.SkipTest('off')"),
+        "",
+        ("5", "unittest.SkipTest"),
+    ),
+    (
+        "local-import",
+        _in_test("from pytest import skip as off; off('x')"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "optional-dependency",
+        _in_test("optional_deps.importorskip('nope', 'x')"),
+        "",
+        ("5", "optional_deps.importorskip"),
+    ),
+    ("helper", _NEEDS + _in_test("_needs()"), "", ("4", "pytest.skip")),
+    (
+        "helper-of-a-helper",
+        "def _outer(): _needs()\n" + _NEEDS + _in_test("_outer()"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    ("fixture", _FIXTURE + _in_test("pass", "docker"), "", ("5", "pytest.skip")),
+    (
+        "getfixturevalue",
+        _FIXTURE + _in_test("request.getfixturevalue('docker')", "request"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "usefixtures",
+        _FIXTURE + "@pytest.mark.usefixtures('docker')\n" + _in_test("pass"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "autouse",
+        _FIXTURE.replace("fixture", "fixture(autouse=True)") + _in_test("pass"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "conftest-fixture",
+        _in_test("pass", "docker"),
+        _CONFTEST,
+        ("conftest:5", "pytest.skip"),
+    ),
+    (
+        "conftest-autouse",
+        _in_test("pass"),
+        _CONFTEST.replace("fixture", "fixture(autouse=True)"),
+        ("conftest:5", "pytest.skip"),
+    ),
+    (
+        "conftest-fixture-overridden",
+        "@pytest.fixture\ndef docker(): pass\n" + _in_test("pass", "docker"),
+        _CONFTEST,
+        None,
+    ),
+    (
+        "module-importorskip",
+        "nope = pytest.importorskip('nope')\n" + _in_test("pass"),
+        "",
+        ("3", "pytest.importorskip"),
+    ),
+    (
+        "module-branch",
+        "if not DOCKER:\n    pytest.skip('off', allow_module_level=True)\n"
+        + _in_test("pass"),
+        "",
+        ("4", "pytest.skip"),
+    ),
+    (
+        "named-mark",
+        "docker = pytest.mark.skipif(not DOCKER, reason='off')\n@docker\n"
+        + _in_test("pass"),
+        "",
+        ("3", "pytest.mark.skipif"),
+    ),
+    (
+        "expected-failure",
+        "@pytest.mark.xfail\n" + _in_test("assert DOCKER"),
+        "",
+        ("3", "pytest.mark.xfail"),
+    ),
+    (
+        "every-case",
+        "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skipif(not DOCKER, reason='off'))])\n"
+        + _in_test("pass", "x"),
+        "",
+        ("3", "pytest.mark.skipif"),
+    ),
+    (
+        "one-certain-case",
+        "@pytest.mark.parametrize('x', [0, pytest.param(1, marks=pytest.mark.skipif(not DOCKER, reason='off'))])\n"
+        + _in_test("pass", "x"),
+        "",
+        None,
+    ),
+    (
+        "no-case",
+        "@pytest.mark.parametrize('x', [])\n" + _in_test("pass", "x"),
+        "",
+        ("5", "an empty set"),
+    ),
+    (
+        "fixture-named",
+        _FIXTURE.replace("fixture", "fixture(name='db')") + _in_test("pass", "db"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "conftest-fixture-used-by-the-one-that-overrides-it",
+        "@pytest.fixture\ndef docker(docker): pass\n" + _in_test("pass", "docker"),
+        _CONFTEST,
+        ("conftest:5", "pytest.skip"),
+    ),
+    (
+        "conftest-fixture-asks-for-one-the-file-overrides",
+        "@pytest.fixture\ndef docker(): pass\n" + _in_test("pass", "db"),
+        _CONFTEST + "@pytest.fixture\ndef db(docker): pass\n",
+        None,
+    ),
+    (
+        "conftest-fixture-beside-a-method-of-its-name",
+        "class Helper:\n    def docker(self): pass\n" + _in_test("pass", "docker"),
+        _CONFTEST,
+        ("conftest:5", "pytest.skip"),
+    ),
+    (
+        "fixture-beside-a-method-of-its-name",
+        "class Helper:\n    def docker(self): pytest.skip('off')\n"
+        "@pytest.fixture\ndef docker(): pass\n" + _in_test("pass", "docker"),
+        "",
+        None,
+    ),
+    (
+        "annotated-import",
+        "nope: object = pytest.importorskip('nope')\n" + _in_test("pass"),
+        "",
+        ("3", "pytest.importorskip"),
+    ),
+    (
+        "bare-decorator",
+        "def docker(test):\n    def run():\n        if not DOCKER: pytest.skip('off')\n"
+        "        test()\n    return run\n@docker\n" + _in_test("pass"),
+        "",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "decorator-that-returns-a-mark",
+        "def needs(what):\n    return pytest.mark.skipif(not DOCKER, reason=what)\n"
+        "@needs('docker')\n" + _in_test("pass"),
+        "",
+        ("4", "pytest.mark.skipif"),
+    ),
+    (
+        "decorator-of-another-test",
+        "def docker(test):\n    def run(): pytest.skip('off')\n    return run\n"
+        "@docker\ndef test_other(): pass\n" + _in_test("pass"),
+        "",
+        None,
+    ),
+    (
+        "raise-skip-exception",
+        _in_test("raise pytest.skip.Exception('off')"),
+        "",
+        ("5", "pytest.skip.Exception"),
+    ),
+    (
+        "raise-from-optional-deps",
+        "optional_deps.Off = unittest.SkipTest\n"
+        "@pytest.mark.parametrize('off', [0, 1])\n"
+        + _in_test("if off > 1: raise optional_deps.Off('x', 'y')", "off"),
+        "",
+        None,
+    ),
+    (
+        "method-by-its-class",
+        "class Helper:\n    def needs(self): pytest.skip('off')\n"
+        + _in_test("Helper.needs(None)"),
+        "",
+        ("4", "pytest.skip"),
+    ),
+]
+_IN_CLASS = [
+    (
+        "inherited-autouse",
+        "class Base:\n    @pytest.fixture(autouse=True)\n"
+        "    def docker(self): pytest.skip('off')\nclass TestA(Base):\n",
+        ("5", "pytest.skip"),
+    ),
+    (
+        "inherited-hook",
+        "class Base:\n    def setup_method(self): pytest.skip('off')\n"
+        "class TestA(Base):\n    def setup_method(self): super().setup_method()\n",
+        ("4", "pytest.skip"),
+    ),
+    (
+        "setUp",
+        "class TestA(unittest.TestCase):\n    def setUp(self): self.skipTest('off')\n",
+        ("4", "skipTest"),
+    ),
+    (
+        "setup-method",
+        "class TestA:\n    def setup_method(self): pytest.skip('off')\n",
+        ("4", "pytest.skip"),
+    ),
+    (
+        "skipIf",
+        "@unittest.skipIf(not DOCKER, 'off')\nclass TestA(unittest.TestCase):\n",
+        ("3", "unittest.skipIf"),
+    ),
+    (
+        "own-helper",
+        "class TestA:\n    def needs(self): pytest.skip('off')\n    @REQ\n    def test_a(self): self.needs()\n",
+        ("4", "pytest.skip"),
+    ),
+]
+
+
+def _write_case(root, source, conftest=""):
+    _tests(
+        root,
+        {
+            "tests/test_case.py": "import pytest, unittest, optional_deps; DOCKER = False\n"
+            "REQ = None\n" + source.replace("@REQ", '@pytest.mark.req("REQ-0002")'),
+            "tests/conftest.py": conftest,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "name, source, conftest, stop", _MAY_STOP, ids=[c[0] for c in _MAY_STOP]
+)
+def test_a_test_something_may_stop_is_no_proof_and_says_where(
+    tmp_path, name, source, conftest, stop
+):
+    _write_case(tmp_path, source, conftest)
+    policy = _policy(_ROWS)
+    citations, findings = tr.scan_tests(str(tmp_path), policy, _RULE)
+    judged = tr.judge(_catalogue(), citations, policy, findings)
+    verdict = {u.id: u.verdict for u in judged.units}["REQ-0002"]
+    if stop is None:
+        assert (verdict, judged.unproven) == ("covered", {})
+        return
+    assert verdict == "uncovered"
+    where, what = stop
+    home = (
+        "tests/conftest.py:5"
+        if where == "conftest:5"
+        else "tests/test_case.py:" + where
+    )
+    (line,) = judged.unproven["REQ-0002"]
+    assert line.startswith(home + ": `tests/test_case.py::test_one` names REQ-0002 ")
+    assert "`%s`" % what in line
+    assert "traceability.gaps" in line
+
+
+@pytest.mark.parametrize("name, source, stop", _IN_CLASS, ids=[c[0] for c in _IN_CLASS])
+def test_what_stops_one_class_leaves_the_others_as_proof(tmp_path, name, source, stop):
+    if "test_a" not in source:
+        source += "    @REQ\n    def test_a(self): pass\n"
+    _write_case(tmp_path, source)
+    citations, _ = tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+    assert [c.tests for c in citations] == [()]
+    assert citations[0].skippable == (
+        ("tests/test_case.py::TestA::test_a", "tests/test_case.py:" + stop[0], stop[1]),
+    )
+    _write_case(
+        tmp_path, source + "class TestB:\n    @REQ\n    def test_b(self): pass\n"
+    )
+    citations, _ = tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+    assert [c.tests for c in citations] == [(), ("tests/test_case.py::TestB::test_b",)]
+
+
+@pytest.mark.parametrize(
+    "guard, counts",
+    [
+        ("optional_deps.importorskip('fastapi', extra='transport')", True),
+        ("optional_deps.importorskip('fastapi', 'transport')", True),
+        ("optional_deps.require_or_skip(DOCKER, 'transport', 'none')", True),
+        ("optional_deps.importorskip('grpc', extra='grpc')", False),
+        ("optional_deps.importorskip('transport', extra='grpc')", False),
+        ("pytest.importorskip('transport')", False),
+    ],
+)
+def test_the_guard_of_an_enabled_transport_never_skips(tmp_path, guard, counts):
+    """config/project.json says which extras are owed, so no machine decides."""
+    manifest = {
+        tr.BLOCK: dict(_shipped(), id_prefixes=_ROWS),
+        "transports": {
+            "enabled": ["rest"],
+            "extras": {"rest": "transport", "grpc": "grpc"},
+        },
+    }
+    policy = tr.load_policy(manifest)
+    assert policy.owed == {"transport"}
+    _write_case(tmp_path, guard + "\n" + _in_test("pass"))
+    citations, _ = tr.scan_tests(str(tmp_path), policy, _RULE)
+    assert bool(citations[0].tests) is counts
+
+
+def test_a_skippable_test_beside_a_certain_one_costs_nothing(tmp_path):
+    _write_case(
+        tmp_path,
+        _in_test("pytest.skip('off')")
+        + _in_test("pass").replace("test_one", "test_two"),
+    )
+    policy = _policy(_ROWS)
+    citations, findings = tr.scan_tests(str(tmp_path), policy, _RULE)
+    judged = tr.judge(_catalogue(), citations, policy, findings)
+    assert "REQ-0002" not in judged.unproven
+    assert {u.id: u.tests for u in judged.units}["REQ-0002"] == (
+        "tests/test_case.py::test_two",
+    )
+
+
+def test_a_gap_row_may_excuse_what_only_a_skippable_test_names(tmp_path):
+    _write_case(tmp_path, _in_test("pytest.importorskip('nope')"))
+    policy = _policy(_ROWS, gaps={"REQ-0002": "needs the vendor's service"})
+    citations, findings = tr.scan_tests(str(tmp_path), policy, _RULE)
+    judged = tr.judge(_catalogue(), citations, policy, findings)
+    assert {u.id: u.verdict for u in judged.units}["REQ-0002"] == "gap"
+    assert judged.unproven == {}
+
+
+def test_pytest_agrees_that_nothing_called_skippable_passes(tmp_path):
+    """One real pytest run over every sample above: a sample the reader refuses
+    must not pass where its condition stops it, and one it credits must."""
+    for name, source, conftest, _ in _MAY_STOP:
+        _write_case(tmp_path / name, source, conftest)
+    helpers = [str(_ROOT / "tests"), str(_ROOT / "scripts")]
+    ran = subprocess.run(
+        [sys.executable, "-m", "pytest", "-rp", "--import-mode=importlib"]
+        + ["-p", "no:cacheprovider", "-c", os.devnull, "--rootdir", "."]
+        + [name for name, _, _, _ in _MAY_STOP],
+        cwd=str(tmp_path),
+        env=child_env.build_child_env(extra={"PYTHONPATH": os.pathsep.join(helpers)}),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+    )
+    passed = {
+        line.split()[1].split("/")[0]
+        for line in ran.stdout.splitlines()
+        if line.startswith("PASSED ")
+    }
+    assert passed == {name for name, _, _, stop in _MAY_STOP if stop is None}, (
+        ran.stdout
+    )

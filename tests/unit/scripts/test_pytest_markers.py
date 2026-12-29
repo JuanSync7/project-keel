@@ -24,6 +24,13 @@ import pytest_markers as pm  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+def _attached(tree, marker, rule):
+    return {
+        call for call, tests in pm.marked_tests(tree, marker, rule).items() if tests
+    }
+
+
 _RULE = (("test",), ("Test",), ("test_*.py", "*_test.py"))
 
 _SOURCE = """
@@ -158,7 +165,7 @@ def test_scope_marks_count_inherited_tests(levels: int, placement: str) -> None:
 def test_unresolved_test_bindings_do_not_attach_scope_marks(source: str) -> None:
     found = _by_first_arg(source)
     assert found["M"] == []
-    assert pm.attached_markers(ast.parse(source), "req", _RULE) == set()
+    assert _attached(ast.parse(source), "req", _RULE) == set()
 
 
 def test_inherited_test_search_ends_at_a_cycle() -> None:
@@ -268,15 +275,6 @@ def test_the_projects_own_rule_decides_what_is_collected():
     assert _by_first_arg(source, marker="endpoint") == {}
 
 
-def test_marked_tests_and_attached_markers_agree_on_placement():
-    """Only a marker mapped to at least one collected test is attached."""
-    tree = ast.parse(_SOURCE)
-    attached = pm.attached_markers(tree, "req", _RULE[:2])
-    assert attached == {
-        call for call, tests in pm.marked_tests(tree, "req", _RULE).items() if tests
-    }
-
-
 @pytest.mark.parametrize(
     "binding",
     [
@@ -348,7 +346,7 @@ def test_a_tuple_pytestmark_is_read_like_a_list():
         if isinstance(n, ast.Call) and pm.is_marker(n.func, "req")
     ]
     assert len(calls) == 2
-    assert pm.attached_markers(tree, "req", _RULE[:2]) == {id(n) for n in calls}
+    assert _attached(tree, "req", _RULE[:2]) == {id(n) for n in calls}
 
 
 def test_annotated_pytestmarks_apply_at_module_and_class_level():
@@ -365,7 +363,7 @@ def test_annotated_pytestmarks_apply_at_module_and_class_level():
         "C": ["TestBox::test_b"],
     }
     tree = ast.parse(source)
-    assert pm.attached_markers(tree, "req", _RULE[:2]) == {
+    assert _attached(tree, "req", _RULE[:2]) == {
         id(node)
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and pm.is_marker(node.func, "req")
@@ -375,7 +373,7 @@ def test_annotated_pytestmarks_apply_at_module_and_class_level():
 def test_a_pytestmark_annotation_without_a_value_attaches_nothing():
     source = "import pytest\npytestmark: object\ndef test_a(): pass\n"
     assert _by_first_arg(source) == {}
-    assert pm.attached_markers(ast.parse(source), "req", _RULE[:2]) == set()
+    assert _attached(ast.parse(source), "req", _RULE[:2]) == set()
 
 
 def test_nonrunning_tests_respects_closest_marks_and_local_base_skips():
@@ -470,7 +468,7 @@ _NEVER_COLLECTED = {
 def test_a_marker_on_a_definition_pytest_never_collects_marks_nothing(name):
     source = "import pytest\n" + _NEVER_COLLECTED[name]
     assert _by_first_arg(source) == {"X": []}, name
-    assert pm.attached_markers(ast.parse(source), "req", _RULE[:2]) == set(), name
+    assert _attached(ast.parse(source), "req", _RULE[:2]) == set(), name
 
 
 def test_an_assignment_of_any_shape_is_read_without_error():
@@ -597,7 +595,6 @@ def test_the_rule_read_outside_a_session_equals_the_sessions_rule(pytestconfig):
     rule = pm.collection_rule_from_ini(str(_ROOT), "tests")
     assert rule == pm.full_rule(pytestconfig)
     assert isinstance(rule, pm.CollectionRule)
-    assert rule[:2] == pm.collection_rule(pytestconfig)
     assert all(rule), rule
     assert dict(os.environ) == env and list(sys.path) == path
     # Nothing under tests/ is imported: collection is switched off.

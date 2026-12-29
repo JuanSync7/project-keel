@@ -1,0 +1,5 @@
+- The agent-surface guide mounts the surface with `health_path="/agent/health"`: mounted at
+  the default on the shipped app, the descriptor sent consumers to the app's own `/health`,
+  which answered ok for a surface that was down. A project that followed the guide passes
+  the argument; `tests/unit/api/test_rest_app.py` fails until no method and path is
+  registered twice.

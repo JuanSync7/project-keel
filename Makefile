@@ -116,7 +116,7 @@ define TEMPLATE_CHECKOUT_HINT
 read _src_path in .copier-answers.yml; for a local template folder run make -C <template-folder> $(1); for a remote source (including gh:), clone it first and run make -C <clone-folder> $(1)
 endef
 
-new: ## [local] Generate a NEW project from this template into DEST (interactive Q&A); refuses a generated project. Needs the 'template' extra.
+new: ## [local] Generate a NEW project from this template into DEST (interactive Q&A); needs the 'template' extra (template checkout only)
 	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "new runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,new DEST=../my-new-project); DEST is relative to the template folder"; }
 	@test -n "$(DEST)" || { echo "usage: make new DEST=../my-new-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
@@ -143,7 +143,7 @@ new-test: check-python ## [tree] Create a failing mirror test for SOURCE=src/<pk
 # The floor is a recipe line after the stub and usage lines, not a
 # prerequisite: a prerequisite would run first, so a generated project's stub,
 # or a call without DEST, would answer with the interpreter's version instead.
-audit-project: ## [local] Report what DEST, another keel project, would fail under this template's current gates after `copier update`, judged on a real update of a scratch copy; never writes DEST
+audit-project: ## [local] Report what DEST, another keel project, would fail under this template's current gates after `copier update`, judged on a real update of a scratch copy; never writes DEST (template checkout only)
 	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "audit-project runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,audit-project DEST=$(abspath $(or $(DEST),$(CURDIR))))"; }
 	@test -n "$(DEST)" || { echo "usage: make audit-project DEST=../my-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
@@ -156,37 +156,46 @@ audit-project: ## [local] Report what DEST, another keel project, would fail und
 # doer (copier.yml `_exclude`), so a generated project keeps the stub, as
 # audit-project does. CANARY_FLAGS passes `--set NAME` and `--path` through.
 CANARY_FLAGS =
-canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (keel checkout only)
+canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (template checkout only)
 	@[ -f scripts/canary.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "canary runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,canary)"; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/canary.py $(CANARY_FLAGS)
+
+# `[local]`, though a person's gate first rebuilds what their change made stale: while CI
+# or RALPH is set scripts/refresh.py writes no file git lists
+# (docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
+.PHONY: refresh before-gate
+refresh: check-python ## [tree] Rebuild every derived file whose source changed; the gates and the commit hook do it by themselves
+	$(PY) scripts/refresh.py
+before-gate: ## [local] What a gate runs first: rebuild stale git-ignored files and, unless CI or a gate runner calls, committed ones, naming each
+	@$(PY) scripts/refresh.py --before gate
 
 check: ## [local] Validate structure + frontmatter (3.6-safe)
 	$(PY) scripts/check_structure.py
 
 check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
-check-corpus: check-python ## [local] Corpus integrity + build determinism (needs the project interpreter)
+check-corpus: check-python before-gate ## [local] Corpus integrity + build determinism (needs the project interpreter)
 	$(PY) scripts/jobs/check_corpus.py
-check-openapi: check-python ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
+check-openapi: check-python before-gate ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
 	$(PY) api/rest_fastapi/export_openapi.py --check
-check-aad: check-python ## [local] Committed AAD schema in sync with the model (fails naming the extra if pydantic is absent)
+check-aad: check-python before-gate ## [local] Committed AAD schema in sync with the model (fails naming the extra if pydantic is absent)
 	$(PY) scripts/agent_surface/generate_aad_schema.py --check
 check-cdmon: ## [local] cdmon code-doc drift (no config/cdmon/cdmon.yaml: a stated skip; refuses a configured project without cdmon, or an unreadable config)
 	$(PY) scripts/cdmon_sync.py --check
-check-exit-codes: check-python ## [local] The exit-code table in the limits guide, and the shell helper scripts/exit_codes.sh, are what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
+check-exit-codes: check-python before-gate ## [local] The exit-code table in the limits guide, and the shell helper scripts/exit_codes.sh, are what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
 	$(PY) scripts/exit_code_table.py --check
 	$(PY) scripts/exit_code_table.py --shell --check
-check-child-env-copy: check-python ## [local] The packaged copy of the child-environment helper, if config/project.json packaged_child_env.path declares one, is what scripts/child_env_copy.py writes (needs the project interpreter)
+check-child-env-copy: check-python before-gate ## [local] The packaged copy of the child-environment helper, if config/project.json packaged_child_env.path declares one, is what scripts/child_env_copy.py writes (needs the project interpreter)
 	$(PY) scripts/child_env_copy.py --check
 .PHONY: assemble-fragments check-fragments
 assemble-fragments: check-python ## [tree] Assemble reference tables and Unreleased from entry files
 	$(PY) scripts/assemble_fragments.py
-check-fragments: check-python ## [local] Fail stale reference tables or Unreleased without writing
+check-fragments: check-python before-gate ## [local] Fail stale reference tables or Unreleased without writing
 	$(PY) scripts/assemble_fragments.py --check
-check-docs: check check-fragments ## [local] The structure gate + strict doc freshness: what every doc-review edit is gated on
+check-docs: before-gate check check-fragments ## [local] The structure gate + strict doc freshness: what every doc-review edit is gated on
 	$(PY) scripts/jobs/review_docs.py --strict
 
-restamp-docs: ## [tree] Set a stale `updated:` to today on every changed, new or committed-stale doc (the fix check-docs names)
+restamp-docs: ## [tree] Set a stale `updated:` to today on every changed, new or committed-stale doc; the gates and the commit hook do it by themselves
 	$(PY) scripts/jobs/restamp_docs.py
 
 doc-review: check-python ## [local] Review the docs (dry-run: findings, rules, baseline; no model, writes nothing)
@@ -206,20 +215,17 @@ check-generic: advise ## [local] Alias for `advise` (the generic-solution + prac
 long-scripts: ## [local] Propose the scripts whose last run recorded by scripts/launch.py took longer than config/project.json launcher.long_after_seconds and that launcher.long_scripts does not list
 	$(PY) scripts/long_scripts.py
 
-# The goals sit on the driver's `$(MAKE)` line, not on the prerequisite list: make
-# stops at a failed prerequisite and never runs the recipe, so a red gate would
-# leave an earlier green record standing. scripts/gate_evidence.py runs each goal,
+# No prerequisites, before-gate included: make stops at a failed one and never runs the
+# recipe, so an earlier green record would stand. scripts/gate_evidence.py runs each goal,
 # passes the first failing code through and writes the record to config/project.json
-# evidence.dir (an ignored path, so [local] stays true). check_W reads the goals of
-# this `$(MAKE)` line, so the label still closes over all ten. make runs a
-# `$(MAKE)` line even under -n; the driver reads -n/-q/-t from MAKEFLAGS and writes
-# nothing then. -j reaches each goal's own make, never the list of goals: the driver
-# runs them in this order, but starts each goal GATE_ALONGSIDE names right after the
-# first one and lets it run beside the rest. `test` is last, so any goal that fails
-# ends the test run early. `make verify GATE_ALONGSIDE=` runs them all in turn.
+# evidence.dir (an ignored path, so [local] stays true). check_W reads the goals of this
+# `$(MAKE)` line, which make runs even under -n: the driver reads -n/-q/-t from MAKEFLAGS
+# and writes nothing then. -j reaches each goal's own make, never the list of goals.
+# GATE_ALONGSIDE names what runs beside the rest once the first goal has passed; `test`
+# is last, so any goal that fails ends it early.
 GATE_ALONGSIDE ?= test
 verify: ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + traceability + evals + frontend tests + shell tests + tests) and write their evidence record to config/project.json evidence.dir
-	$(PY) scripts/gate_evidence.py --gate $@ --alongside "$(GATE_ALONGSIDE)" -- $(MAKE) preflight check-all secret-scan lint typecheck trace eval test-fe test-sh test
+	$(PY) scripts/gate_evidence.py --gate $@ --rebuild before-gate --alongside "$(GATE_ALONGSIDE)" -- $(MAKE) preflight check-all secret-scan lint typecheck trace eval test-fe test-sh test
 
 # JUNIT_XML is empty unless scripts/gate_evidence.py sets it per goal: pytest then
 # writes its own junit report, the only source of the evidence record's test
@@ -235,20 +241,20 @@ verify: ## [local] Check local installs first, then run all gates (all checks + 
 # process.
 # The preflight refuses malformed PYTEST_ADDOPTS before pytest parses it;
 # the CLI flag also checks the actual invocation, without leaking to children.
-test: check-python ## [local] Run the whole test suite on config/project.json tests.workers parallel workers
+test: check-python before-gate ## [local] Run the whole test suite on config/project.json tests.workers parallel workers
 	$(PY) tests/selection_guard.py
 	@durations="$$($(PY) scripts/config_get.py tests.durations)" && \
 	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider --keel-full-gate -n auto --dist worksteal --durations "$$durations" $(if $(JUNIT_XML),--junitxml=$(JUNIT_XML))
 
 # Paths come only from the loader. An empty downstream declaration refuses
 # instead of letting pytest's default selection run the whole suite.
-test-ship: check-python ## [local] Run exactly config/project.json tests.ship_set before full verify
+test-ship: check-python ## [local] Run exactly config/project.json tests.ship_set before full verify (template checkout only)
 	@ship_set="$$($(PY) scripts/config_get.py tests.ship_set)" && \
 	ship_paths="$$(printf '%s\n' "$$ship_set" | $(PY) -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')" && \
 	{ test -n "$$ship_paths" || { echo "test-ship: tests.ship_set is empty; configure renderer test modules" >&2; exit 2; }; } && \
 	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -n auto --dist worksteal $$ship_paths
 
-test-fast: check-python ## [local] Run the collected Python suite minus tests.ship_set before test-ship
+test-fast: check-python ## [local] Run the collected Python suite minus tests.ship_set before test-ship (template checkout only)
 	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/fast_tests.py -p no:cacheprovider -n auto --dist worksteal
 
 test-changed: check-python ## [local] Rerun only recorded failures (--lf keeps the loop small; cold cache runs all); never the gate
@@ -299,15 +305,18 @@ lint-fe: ## [local] Lint frontend apps (ESLint) — generic to any FE framework
 		else echo "skip $$app (no node_modules — run 'make fe-install'; verify preflight refuses missing installs)" >&2; fi; \
 	done
 
+# Keel's own floor, whatever the project's is: for 3.14 and later ruff drops the
+# parentheses of `except (A, B):`, which the files keel ships keep. Both forms pass.
+PY_FORMAT := --target-version=py310
 fmt: check-python ## [tree] Format Python (ruff, via the selected interpreter)
-	$(PY) -m ruff format $(PY_ROOTS)
+	$(PY) -m ruff format $(PY_FORMAT) $(PY_ROOTS)
 # The gate half of `fmt`. Formatting is the one readability rule a machine can
 # decide with no judgment at all, so it belongs in `lint` rather than in review;
 # a fix-it command nobody is required to run is decorative (measured: 109 files
 # had drifted while `make verify` stayed green). Read-only ON PURPOSE — a check
 # that writes is not a check, and CI must report drift, not silently repair it.
 fmt-check: check-python ## [local] Check Python formatting without writing (rides `make lint`)
-	$(PY) -m ruff format --check $(PY_ROOTS)
+	$(PY) -m ruff format $(PY_FORMAT) --check $(PY_ROOTS)
 
 # Shell scripts. One adapter, scripts/shell_gate.py, maps each role to the tool
 # config/project.json shell names, so these targets name a role and never a
@@ -442,8 +451,7 @@ run: check-python ## [local] Run the composition root config/project.json layers
 # the showcase READ MODEL, so its renderer is pruned along with the showcase
 # (copier.yml `showcase`), and this says so instead of dying on a missing script.
 site-data: check-python ## [local] Rebuild the corpus (+ agent llms.txt where the showcase ships)
-	$(PY) scripts/jobs/build_corpus.py
-	$(PY) scripts/jobs/link_corpus.py
+	$(PY) scripts/jobs/build_corpus.py --refresh
 	@if [ -f scripts/jobs/build_llms_txt.py ]; then $(PY) scripts/jobs/build_llms_txt.py; \
 	else echo "skip llms.txt (this project declined the showcase)"; fi
 # --out-dir comes from the SAME discovery as run-web/lint-fe (FE_APPS), so the

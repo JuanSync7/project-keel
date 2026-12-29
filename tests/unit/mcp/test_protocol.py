@@ -34,6 +34,18 @@ _INVALID_REQUEST = -32600
 _INVALID_PARAMS = -32602
 
 
+def test_a_result_nested_past_keels_limit_is_a_tool_error_on_every_python():
+    """json.dumps alone refuses a depth that differs by release (2000 raises on
+    3.11 and is written on 3.14)."""
+    nested = []
+    for _ in range(2000):
+        nested = [nested]
+    tool = p.Tool("deep", "", {"type": "object"}, lambda arguments: nested)
+    result = p.ToolServer(name="probe", tools=[tool]).call_tool("deep", {})
+    assert result["isError"] is True
+    assert "cannot be written as JSON" in result["content"][0]["text"], result
+
+
 @pytest.fixture()
 def server():
     return p.ToolServer(name="probe", tools=[])
@@ -847,3 +859,12 @@ def test_a_request_limit_out_of_bound_is_refused_before_serving(
         p.config_loader.WrongValue, match=r"transports\.mcp\.max_request_bytes"
     ):
         p.run_stdio_server(server, root=str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "method, params",
+    [("canary-1", {}), ("tools/call", {"name": "canary-1"})],
+)
+def test_a_name_the_server_does_not_know_is_not_repeated(server, method, params):
+    msg = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    assert "canary" not in json.dumps(p.handle_message(server, msg))

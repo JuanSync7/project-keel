@@ -12,7 +12,14 @@ the entry point returns `report(...)`.
 
 from __future__ import annotations
 
-from models import CAP_KEY, CallCapReached, approved_cap, choose_model
+from models import (
+    CAP_KEY,
+    CallCapReached,
+    RunNotApproved,
+    approved_cap,
+    choose_model,
+    get_model,
+)
 
 __all__ = ["CAP_KEY", "SpendRefused", "announce", "approve", "cap", "stopped"]
 
@@ -63,8 +70,17 @@ def approve(needed: int | None, cap: int, flag: str | None) -> None:
 
 def announce(prog: str, model: str | None) -> str | None:
     """The line telling the user which model runs and why, when *model* names
-    none; None when the user named one, since they already know."""
+    none; None when the user named one, since they already know. RunNotApproved
+    when the model cannot be built, so a run is refused before it starts."""
     choice = choose_model(model)
+    try:
+        get_model(choice.name)
+    except (KeyError, ValueError) as exc:
+        raise RunNotApproved(
+            "the model cannot be used",
+            exc.args[0],
+            "pass --model a registered name, or correct the setting named here",
+        ) from exc
     if not choice.defaulted:
         return None
     return (

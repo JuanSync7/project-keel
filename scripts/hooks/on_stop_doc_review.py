@@ -39,8 +39,7 @@ from agents.doc_reviewer import (  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    IncompleteReply,
-    ModelStartError,
+    ModelFailed,
     ModelUnavailable,
     RunNotApproved,
 )
@@ -105,15 +104,16 @@ def main(argv=None):
                 exc.on,
                 exc.next_step,
             )
-        chosen = model_budget.announce("on_stop_doc_review", args.model)
-        if chosen is not None:
-            sys.stderr.write(chosen + "\n")
     if args.payload == "-" and sys.stdin is not None and not sys.stdin.isatty():
         # Any bytes at all: they are dropped, so none may fail the hook.
         if isinstance(sys.stdin, io.TextIOWrapper):
             sys.stdin.reconfigure(errors="replace")
         sys.stdin.read()  # the trigger's payload; the review reads the tree, not the event
     try:
+        if args.execute:
+            chosen = model_budget.announce("on_stop_doc_review", args.model)
+            if chosen is not None:
+                sys.stderr.write(chosen + "\n")
         report = review(
             execute=args.execute,
             model=args.model,
@@ -172,7 +172,7 @@ def main(argv=None):
                 next_step,
             )
         return _said(what, on, next_step)
-    except (IncompleteReply, ModelStartError) as exc:
+    except ModelFailed as exc:
         return exit_codes.report(
             exit_codes.ExitCode.FAILED,
             "on_stop_doc_review: model call failed",

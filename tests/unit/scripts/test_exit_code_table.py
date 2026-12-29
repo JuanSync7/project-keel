@@ -856,7 +856,7 @@ def test_main_writes_the_region_only_and_a_second_run_changes_nothing(
     assert et.main(["--check"], root=str(root)) == ExitCode.FAILED
     assert _bytes(root) == before, "--check wrote"
     err = capsys.readouterr().err
-    assert "the exit-code table is stale" in err and "make exit-codes" in err
+    assert "the exit-code table is stale" in err and "`git commit`" in err
 
     assert et.main([], root=str(root)) is ExitCode.OK
     first = _bytes(root)
@@ -1034,7 +1034,7 @@ def test_main_shell_writes_the_helper_and_a_second_run_changes_nothing(
     assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILED
     assert not _helper_sh(root).exists(), "--check wrote"
     err = capsys.readouterr().err
-    assert et.HELPER_SH in err and "make exit-codes-sh" in err
+    assert et.HELPER_SH in err and "`git commit`" in err
 
     assert et.main(["--shell"], root=str(root)) is ExitCode.OK
     first = _helper_sh(root).read_bytes()

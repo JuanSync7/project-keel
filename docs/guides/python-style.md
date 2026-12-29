@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -183,7 +183,7 @@ Every rule here exists because one of those was found and measured:
   failed, on which input, and what to do next. `finish` puts it on the last
   stderr line, `<prog>: exit <code> <NAME>: <meaning>`, which every ending
   prints, success included.
-  `regenerate with make site-data` beats `stale`. A script that wraps a tool
+  `install the transport extra` beats `missing`. A script that wraps a tool
   returns `passthrough(<the tool's status>)` where it reads that status;
   `passthrough` over `main`'s result, a literal, a member or a function of the
   module that returns only those is the script's own status, and so is
@@ -207,7 +207,7 @@ Every rule here exists because one of those was found and measured:
   `check_D` gives tests no exception for private submodules:
   `_private_submodule_findings` in `scripts/check_structure.py` excuses a
   `from pkg import _sub` only inside that package's directory.
-  `tests/unit/scripts/test_check_d.py` proves the boundary and the public-module
+  The template's `tests/unit/scripts/test_check_d.py` proves the boundary and the public-module
   private-function case that this submodule check does not judge.
 - **A configured value comes through the loader.** Read config/project.json,
   config/practices.json or a variable they declare through
@@ -219,7 +219,7 @@ Every rule here exists because one of those was found and measured:
   `report(ExitCode.CONFIG, ...)`. (Gated:
   `tests/integration/test_config_reads_gate.py` fails a direct read that
   config/project.json `config_reads.allowed` does not excuse;
-  `tests/unit/scripts/test_config_loader.py` holds the loader to its lines.)
+  the template's `tests/unit/scripts/test_config_loader.py` holds the loader to its lines.)
 
 For a script wrapping an external tool (an EDA flow, a license query, a farm
 submission), assume the tool **will** misbehave: check the return code, check

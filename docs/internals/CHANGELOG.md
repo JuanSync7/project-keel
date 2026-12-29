@@ -678,6 +678,10 @@ version rather than a bare commit:
   `config/own-hosts.example.json` are now one sentence each, and what they said
   about a setting is in `docs/reference/settings.md` (#87).
 
+- Keel's own unit tests run every week, and on demand, on the oldest and the newest
+  Python it claims (issue #52): `requires-python`'s floor and `canary.python_newest`,
+  through `scripts/check_toolchain.py versions --python floor|newest`. The job is in
+  the keel-only `.github/workflows/canary.yml`, so no project receives it.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -1312,6 +1316,64 @@ version rather than a bare commit:
   once. `scripts/config_loader.py` names the paths of a config file only when the
   file holds a non-finite number, and `scripts/jobs/review_docs.py` builds two
   child environments for one git read, not three.
+- **A test that may be skipped is no longer proof of a requirement.** `make trace`
+  counts a `@pytest.mark.req` test only when nothing visible in its source may
+  skip it: not a condition, an `importorskip`, a `pytest.skip()` in its body, a
+  helper or a fixture, and not an `xfail`, whose test may fail while the suite
+  stays green. The `tests/optional_deps.py` guard of an enabled transport's
+  extra never skips, so tests behind it count. A fixture is found as pytest finds
+  it, by its `name=` in the class, the file and the nearest `conftest.py`, and a
+  seeded sample of generated tests holds the reader to a real pytest run. It reads
+  no run's record, so every machine gives one answer. `attached_markers` and
+  `collection_rule`, which only keel's tests called, left `scripts/pytest_markers.py`:
+  use `marked_tests` and `full_rule`. A
+  requirement that only such a test names is `uncovered`, and the message gives
+  the test, the line of the skip and what to do. In an existing project
+  `make gate-baseline` records each one after the update; it warns until
+  `expiring_tier.expires` and then fails.
+- **A changed source rebuilds the files made from it, and nothing asks you to run a
+  build command.** `scripts/refresh.py` runs before every gate that judges a derived
+  file and in the commit hook `derived-files`, which replaces the hooks `aad-schema`
+  and `openapi`. It names each committed file it rebuilt; the hook then stops the
+  commit once, for you to add them. With `CI` or `RALPH` set a committed file is only
+  checked. Your own derived files go in `config/project.json` `derived_files`; a stale
+  one fails the gate. A rebuild that would drop text a person or a model wrote, that
+  fails, that runs past `make_targets.refresh_timeout_seconds` or that you stop puts
+  every file back and says which. After a killed run your hand edit may no longer be in
+  the file, and the gate still passes: copy it back from the path the next run prints.
+  Keel's builders pass what they read as `expected=` to `scripts/atomic_write.py`, which
+  fails if the file changed since; a builder of yours that writes back a file it read must
+  too. While a merge is in progress, a document the other side wrote keeps its `updated:` date
+  (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
+  If a script of yours sets `SKIP=openapi` or `SKIP=aad-schema`, name
+  `derived-files`.
+- **A generated project is lighter: the tests of the agents keel ships stay in the
+  template.** `tests/unit/agents/`, four modules that drive `doc_reviewer`,
+  `practice_refactor` and `index_enforcer`, and the live eval run against a stub model
+  server prove keel's own tools, so keel's suite runs them and a project does not
+  (ADR-K-0033). Five gates arrive without the cases that prove them: the effect labels
+  of make targets, document freshness, the pip cache, transport imports and agent tool
+  limits. Each still judges your files. A minimal project drops from 500 files and
+  about 140,900 lines to 485 files and about 133,200. **Your next `copier update`
+  removes each of these tests you never changed**, keeps and names one you did change,
+  and leaves your own tests alone. If you edit one of these agents, the upgrade guide
+  shows how to copy its test from the version you run.
+- REST `POST /things` refuses a `value` outside 32 bits with 422, the range the gRPC message
+  carries; it was accepted, and gRPC and a JavaScript client could not carry it.
+- **A test that may be skipped no longer proves an endpoint or a second run.** The endpoint gate
+  (`tests/integration/test_e2e_coverage.py`) and `tests/integration/test_idempotence.py` hold
+  their tests to the rule `make trace` uses. If one of yours names an endpoint or `@covers` a
+  writer and has a `skipif`, an `importorskip` or an `xfail`, let it always run, or give the
+  endpoint an `e2e.exempt` reason. The helper `_require` is gone: delete its call from your cases.
+- The generated GitLab job is `interruptible`, so a newer pipeline on the same ref cancels the
+  running one, as the GitHub workflow already does.
+- `transports.grpc.max_concurrent_calls` (`64`) bounds the gRPC calls held at once, those
+  waiting for a worker included; one past it is answered `RESOURCE_EXHAUSTED`. They queued
+  without bound before.
+- **`make help` in a generated project lists what a project can run.** `new`,
+  `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
+  end with a refusal in a project. One closing line names them; in the template they
+  are listed as before.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1997,6 +2059,11 @@ version rather than a bare commit:
   under test: 15 failures in an untouched project.
 - Gate refusals remain visible across namespace aliases and migration retries: `scripts/standard_checks.py` follows plain, annotated, walrus and reassigned parameter aliases of the module, accepts a named list of reads, and refuses any other use of `sys.modules`, of `sys` as a value, or of the module itself, because a later edit through it cannot be seen; `scripts/jobs/declare_no_app.py` refuses unresolved runner targets before writing, including unescaped single-character make references; `scripts/assemble_fragments.py` indexes resolved fragment paths so overlap validation uses a linear number of resolutions.
 - Structure gates warn on linked taxonomy directories and retain extra_toplevel advice for other links. Child-environment helper checks reject package and module stand-ins at every dotted import prefix, across all import suffixes and search roots, and identify the search-roots key when the helper is unreachable. Missing or empty tool kinds produce one finding. Stale twin diagnostics count omitted lines. Make checks retain every pytest recipe selection, detect guard aliases and judge tracked standalone Makefiles within taxonomy directories. A nested write-shape or pattern exemption is keyed `<makefile path>:<target>`; a missing nested owner or target produces one stale finding. A project whose tracked nested Makefile has a pattern rule (Sphinx writes `%: Makefile`) adds a reviewed `make_targets.pattern_rule_exempt` entry when it upgrades. Missing git warns that standalone Makefiles were not judged. Tool and extension exclusions keep their existing scope.
+- **A long question to the MCP Q&A server is answered.** The question reached
+  `scripts/query_corpus.py` as a command argument, so one over 128 KiB failed on
+  Linux with "Argument list too long", and any question showed in the process
+  list. `agents/wiki_navigator` now passes it on stdin, which the script reads
+  when its question is `-`.
 - Close false assertion credit for unconsumed generators while recognizing known consuming methods, and remove requirement credit for literal-true disabled xfail tests with matching documentation. Normalize Showcase section boundaries at the first text line of top-level setext paragraphs after complete reference definitions, preserve definition paragraph boundaries, exclude nonheading blocks and nested list headings, respect escaped image markers, index comment ends and join link edits. Copy predicate state with one transactional dict memo that rolls back every mapping mutator and C-written child entries on failure. Correct the index-enforcer visibility, requested-root, status and corpus-merge description.
 - **The audit's environment test passes with copier 9.19**, which sets GIT_DIR
   and GIT_WORK_TREE on some of its own git calls. The test plants a decoy in
@@ -2268,6 +2335,55 @@ version rather than a bare commit:
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
+- The `openai-compatible` adapter says a model is absent (`ModelUnavailable`, which the
+  doc-review, refactor and on-stop tools skip with exit 0) only when no server is there:
+  unknown host, no route, connection refused, or a lookup or connect that does not end in
+  time. A refused certificate, a proxy that is down or refuses the tunnel (`ProxyFailed`)
+  and a stalled TLS handshake fail the run and name the cause's class. A set-up that was
+  skipped in silence before now fails.
+- A model call that fails ends an agent's command line in one line, never a traceback: a model
+  process that exits with an error, runs out of time or writes too much, and an endpoint that
+  answers with an error. `models.ModelFailed` is the shared class; an adapter you added should
+  raise it, or a subclass, instead of `RuntimeError`. An unknown `--model`, or one the settings
+  do not allow, is refused with exit 2 before the run starts.
+- A new project whose Python floor is 3.14 or later passes its first `make lint`.
+  ruff takes its target from `requires-python` and from 3.14 on rewrites
+  `except (A, B):`, so 42 files keel ships were reported as unformatted. `make fmt`,
+  `make fmt-check` and the commit hook name `py310`, keel's own floor. Both
+  spellings pass, so a project that already reformatted its files changes nothing.
+- `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
+  `models.IncompleteReply` instead of returning it as an answer. In the evals, a recorded
+  blank reply for one of them is a case error, not a low score.
+- The agent surface's `/ask` answers 422, not 500, for a question that is `NaN`, past the
+  largest float or half a surrogate pair, on any app it is mounted on.
+- Two more readers use keel's own limit of 100 nested JSON containers, so every
+  Python gives one answer: an MCP tool result nested deeper is a tool error, and
+  a `_comment` in a config file nested deeper is named by its line.
+- A question or prompt that holds half a surrogate pair reaches the child process as its
+  backslash escape, where it ended in `UnicodeEncodeError`.
+- The agent-surface guide mounts the surface with `health_path="/agent/health"`: mounted at
+  the default on the shipped app, the descriptor sent consumers to the app's own `/health`,
+  which answered ok for a surface that was down. A project that followed the guide passes
+  the argument; `tests/unit/api/test_rest_app.py` fails until no method and path is
+  registered twice.
+- The static showcase site's search gives the live API's hits and order. It matched parts
+  of words, so `plan` found "Planning" on GitHub Pages and nothing on a served site.
+  `tests/fixtures/showcase-search.json` holds both to the same cases.
+- `scripts/refactor_practice.py --runtime` refuses an engine name it does not know
+  with a usage error, exit 2, instead of a traceback.
+- The index enforcer holds its tools to the reviewed `--root`'s `agents.tool_timeout_seconds`
+  and `agents.tool_max_output_bytes`, as the other agents do, not to this checkout's.
+- A saved agent run records the model name and address its adapter was built with, and a
+  resume after `models.options` changed either is refused naming both. A run saved before
+  this is still resumed, judged by its adapter's name alone.
+- `backend.shared.project_identity` falls back to the directory's name only when there is no
+  manifest, no `name` or an empty one. A manifest that cannot be read or parsed, or a `name`
+  of another type (`0`, `null`, `[]`), raises `IdentityUnreadable`.
+- An MCP server's refusal no longer repeats what the caller sent: an unknown tool or method
+  name, a number JSON cannot hold, or the action server's `out`.
+- A saved agent run and its refusal hold only the scheme, host and port of a model's
+  address; the whole address is compared as a digest, a trailing slash being the same one.
+- A test that skips through a local name for `pytest.skip` is no proof of a requirement.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -2578,6 +2694,14 @@ version rather than a bare commit:
   that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
   in its place.
 - The launcher's printed and recorded key now also hides a password joined to its name by a colon, and the password in a user option's `name:password` value.
+- **The REST API refuses a request body over 1 MiB.** Only the shipped nginx
+  configuration had a limit, by nginx's own default, so a server reached
+  directly read a body of any size into memory. The new config/project.json key
+  `transports.rest.max_request_bytes` (1048576) holds on every route: a larger
+  body is answered 413 with a JSON `detail`, on its `Content-Length` or as soon
+  as the bytes that arrived pass the limit. `api/edge_nginx/nginx.conf` now
+  states the same number. A project whose clients send larger bodies raises
+  both, or gets 413 after the update.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

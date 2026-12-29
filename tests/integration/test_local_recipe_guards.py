@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
-    "hook_id", ["structure", "eslint", "cdmon", "openapi", "doc-review"]
+    "hook_id", ["structure", "eslint", "cdmon", "derived-files", "doc-review"]
 )
 def test_passing_hook_skip_output_is_visible(hook_id: str) -> None:
     text = (ROOT / ".pre-commit-config.yaml").read_text()

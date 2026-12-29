@@ -3,7 +3,7 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: First step of `make site-data`: walks the repository and writes wiki/corpus.json, the index of the documents and Python modules that search and the agents read. Deterministic and no model.
+summary: Walks the repository and writes wiki/corpus.json, the index of the documents and Python modules that search and the agents read. Deterministic and no model.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -73,6 +73,7 @@ from corpus_level import (  # noqa: E402
 )
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
+from link_corpus import link_corpus  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -864,34 +865,43 @@ def _duplicate_ids(nodes):
     return sorted(dups)
 
 
-def _keep_generated(corpus: dict, out: str) -> None:
-    """Keep generated summaries of unchanged nodes from a readable old output.
+def _keep_generated(corpus: dict, out: str) -> bytes | None:
+    """Keep generated summaries and links of unchanged nodes from a readable old output.
 
     Unknown or previously stricter visibility cannot authorize reuse at the
     rebuilt level, and a blank summary is a gap, never kept. Authored
-    summaries always win, and only summaries transfer:
-    every other field comes from the current source tree.
+    summaries always win, and a link needs a target that still exists. Every
+    other field comes from the current source tree. Returns the bytes read, or None when
+    the old output holds generated text and cannot be read, so none of it is kept.
     """
+    raw = b'"generated"' if os.path.exists(out) else b""
     try:
-        with open(out, encoding="utf-8") as fh:
-            previous = json.load(fh)
+        with open(out, "rb") as fh:
+            raw = fh.read()
+        previous = json.loads(raw.decode("utf-8"))
         config_loader.check_json_depth(previous)
-    except (OSError, ValueError, RecursionError):  # noqa: DROP001 -- an unavailable old output authorizes no summary reuse; rebuild solely from sources
-        return
+    except (OSError, ValueError, RecursionError):  # noqa: DROP001 -- an unavailable old output authorizes no reuse; the answer says what is lost
+        return None if b'"generated"' in raw else raw
     if shape_fault(previous) or _duplicate_ids(previous["nodes"]):
-        return
+        return None if b'"generated"' in raw else raw
     by_id = {n["node_id"]: n for n in previous["nodes"]}
+    now_ids = {n["node_id"] for n in corpus["nodes"]}
     for node in corpus["nodes"]:
         old = by_id.get(node["node_id"])
+        if old is None or any(
+            old.get(key) != node[key] for key in ("path", "title", "text_excerpt")
+        ):
+            continue
+        node["links"] += [
+            link
+            for link in old.get("links") or []
+            if link.get("source") == "generated" and link.get("to") in now_ids
+        ]
         if (
             node["summary_source"]
-            or old is None
             or old.get("summary_source") != "generated"
             or not isinstance(old.get("summary"), str)
             or not old["summary"].strip()
-            or any(
-                old.get(key) != node[key] for key in ("path", "title", "text_excerpt")
-            )
         ):
             continue
         before, now = old.get("visibility"), node["visibility"]
@@ -903,6 +913,7 @@ def _keep_generated(corpus: dict, out: str) -> None:
             continue
         node["summary"] = old["summary"]
         node["summary_source"] = "generated"
+    return raw
 
 
 def main(argv=None) -> int:
@@ -914,6 +925,11 @@ def main(argv=None) -> int:
         "--out",
         default=os.path.join("wiki", "corpus.json"),
         help="output path (default: wiki/corpus.json)",
+    )
+    ap.add_argument(
+        "--refresh",
+        action="store_true",
+        help="add link_corpus.py's edges in the same write, and lose no generated text",
     )
     args = ap.parse_args(argv)
     args.root = os.path.abspath(args.root)
@@ -968,11 +984,25 @@ def main(argv=None) -> int:
             config_loader.shown(str(exc), bare=True),
             "keep relative --out inside --root or choose an explicit absolute output",
         )
-    _keep_generated(corpus, out)
+    old = _keep_generated(corpus, out)
+    if args.refresh and old is None:
+        return report(
+            ExitCode.FAILED,
+            "build_corpus: a rebuild would lose the generated text of an old corpus "
+            "that cannot be read; nothing was written",
+            _rel(out, args.root),
+            "repair the file, or delete it to give that text up",
+        )
+    if args.refresh:
+        link_corpus(corpus)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    write_if_changed(
-        out, (json.dumps(corpus, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    )
+    text = json.dumps(corpus, indent=2, sort_keys=True) + "\n"
+    try:
+        write_if_changed(out, text, expected=old or None)
+    except OSError as exc:
+        return report(
+            ExitCode.USAGE, "build_corpus: no write", str(exc), "run it again"
+        )
     gaps = sum(1 for n in corpus["nodes"] if not n["summary_source"])
     unowned = sum(1 for n in corpus["nodes"] if n["owner_source"] == "none")
     defaulted = sum(1 for n in corpus["nodes"] if n["owner_source"] == "default")

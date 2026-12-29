@@ -284,7 +284,7 @@ def _repository_top(root, *, filter_drivers=None):
     return top
 
 
-def modified_paths(root, *, filter_drivers=None):
+def modified_paths(root, *, filter_drivers=None, brought=None):
     """The root-relative paths whose index or working-tree copy differs from
     HEAD (untracked files excluded), or None when *root* is in no git work tree.
     Raises git_tree.GitFailedError when a repository is there and git failed.
@@ -293,7 +293,9 @@ def modified_paths(root, *, filter_drivers=None):
     .git/index; `git diff HEAD` refreshes and rewrites it. Porcelain names
     every path from the repository top, so the root's own prefix (`rev-parse
     --show-prefix`) is kept and stripped: a project below the top (`--root
-    sub`) matches its own documents (measured)."""
+    sub`) matches its own documents (measured).
+    With a set as *brought*, a path that a merge, cherry-pick or rebase in progress
+    staged as the other side wrote it, unedited since, goes there instead."""
     if _repository_top(root, filter_drivers=filter_drivers) is None:
         return None
     prefix = git_output(
@@ -319,13 +321,27 @@ def modified_paths(root, *, filter_drivers=None):
     )
     if out is None:
         return None
-    found = set()
-    for entry in out.split("\0"):
-        # `XY path`: two status letters and a space, then the top-relative path.
-        path = entry[3:]
-        if entry and path.startswith(prefix):
-            found.add(path[len(prefix) :])
-    return found
+    # `XY path`: Y is blank when the work tree equals the index.
+    letters = {entry[3:]: entry[1] for entry in out.split("\0") if entry}
+    for side in _taken_in(root, filter_drivers) if brought is not None else ():
+        diff = ("diff-index", "--cached", "--name-only", "-z", side, "--", ".")
+        other = git_output(root, *diff, filter_drivers=filter_drivers) or ""
+        for path in {p for p in letters if letters[p] == " "} - set(other.split("\0")):
+            del letters[path]
+            brought.add(path[len(prefix) :])
+    return {path[len(prefix) :] for path in letters if path.startswith(prefix)}
+
+
+def _taken_in(root, filter_drivers):
+    """The commits a merge, cherry-pick or rebase in progress takes in."""
+    ask = ("rev-parse", "--absolute-git-dir")
+    folder = (git_output(root, *ask, filter_drivers=filter_drivers) or "").rstrip("\n")
+    commits = []
+    for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"):
+        if os.path.isfile(os.path.join(folder, name)):
+            with open(os.path.join(folder, name), encoding="ascii") as fh:
+                commits += fh.read().split()
+    return commits
 
 
 def collect(root):
@@ -333,7 +349,7 @@ def collect(root):
     modified). Governed = git-tracked, not a symlink, frontmatter carries
     `updated:`. `last_commit` is the ISO author date of the file's newest commit
     (None for a file never committed); `modified` says the working tree differs
-    from HEAD. A document the gate's walk leaves out, a file under the declared
+    from HEAD; one that a merge in progress *brought* in has None and False. A document the gate's walk leaves out, a file under the declared
     `tests.cache_dir` or a `structure.excluded_trees` entry (scripts/changed_cache.py
     `left_out_trees`), has no record, since git lists a cache that is not ignored and the gate never judges it.
     Returns None when there is no git repository to ask, and raises
@@ -357,11 +373,12 @@ def collect(root):
     if listed is None:
         return None
     tracked = [p for p in listed.split("\0") if p]
+    brought = set()
     if unborn:
         # Before the first commit every tracked file is a change being made.
         modified = set(tracked)
     else:
-        modified = modified_paths(root, filter_drivers=filter_drivers)
+        modified = modified_paths(root, filter_drivers=filter_drivers, brought=brought)
         if modified is None:
             return None  # git listed the files but would not say what changed
     leave_out = changed_cache.left_out_trees(root).dirs
@@ -380,7 +397,7 @@ def collect(root):
         # `git log` fails with no commit to walk: that is "never committed".
         stamp = (
             None
-            if unborn
+            if unborn or relpath in brought
             else git_output(
                 root,
                 "log",
@@ -433,7 +450,7 @@ def stale_findings(records, today):
                     "updated": updated,
                     "expected": last_commit,
                     "reason": "last committed %s but stamped %s -- a change landed "
-                    "without restamping `updated:`; run `make restamp-docs`"
+                    "without restamping `updated:`; `make verify` or `git commit` on your machine sets it"
                     % (last_commit, updated),
                 }
             )
@@ -444,8 +461,8 @@ def stale_findings(records, today):
                     "updated": updated,
                     "expected": today,
                     "reason": "modified in the working tree but stamped %s -- set "
-                    "`updated: %s` in the same change (`make restamp-docs` "
-                    "does it)" % (updated, today),
+                    "`updated: %s` in the same change (`make verify` or "
+                    "`git commit` on your machine does it)" % (updated, today),
                 }
             )
     return findings
@@ -857,7 +874,7 @@ def _main(argv=None):
         ExitCode.FAILED,
         "review_docs: a governed document changed without its `updated:` stamp",
         "%d stale document(s), each a STALE line above" % len(findings),
-        "run `make restamp-docs`",
+        "`make verify` or `git commit` on your machine sets it to today; commit the result",
     )
 
 

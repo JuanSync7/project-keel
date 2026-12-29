@@ -38,7 +38,7 @@ def test_fill_rebuild_fill_keeps_unchanged_generated_summaries(tmp_path, monkeyp
             prompts.append(prompt)
             return "Generated summary."
 
-    def run(args):
+    def run(args, root):
         if args[0] == "scripts/jobs/build_corpus.py":
             return job.main(args[1:]), "", ""
         return 0, "[]", ""
@@ -174,7 +174,7 @@ def test_unusable_old_corpus_authorizes_no_summary_reuse(
         real_open = builtins.open
 
         def refusing_open(path, mode="r", *args, **kwargs):
-            if os.fspath(path) == str(output) and mode == "r":
+            if os.fspath(path) == str(output) and mode in ("r", "rb"):
                 raise PermissionError("old corpus is unreadable")
             return real_open(path, mode, *args, **kwargs)
 
@@ -326,7 +326,7 @@ def test_explicit_outside_root(escaped, monkeypatch):
 @pytest.mark.parametrize("existing", [False, True])
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_readers_see_only_complete_replacements(
-    tmp_path, monkeypatch, existing, interrupt
+    tmp_path, monkeypatch, capsys, existing, interrupt
 ):
     path = tmp_path / "wiki" / "corpus.json"
     path.parent.mkdir()
@@ -352,8 +352,8 @@ def test_readers_see_only_complete_replacements(
     monkeypatch.setattr(os, "replace", publish)
     args = ["--root", str(tmp_path)]
     if interrupt:
-        with pytest.raises(InterruptedError, match="before publication"):
-            job.main(args)
+        assert job.main(args) == ExitCode.USAGE
+        assert "interrupted before publication" in capsys.readouterr().err
         assert path.read_bytes() == before if existing else not path.exists()
     else:
         assert job.main(args) == ExitCode.OK

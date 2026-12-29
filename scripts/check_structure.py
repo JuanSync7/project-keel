@@ -2422,6 +2422,7 @@ def _config_comments(text):
     is not until it is rendered. Pure."""
     try:
         todo = [("", json.loads(text))]
+        config_loader.check_json_depth(todo[0][1])
     except (ValueError, RecursionError):
         return _unparsed_comments(text)
     found = []
@@ -2494,7 +2495,7 @@ def _comment_detail_home():
     sets = block.get("sets") if isinstance(block, dict) else None
     for entry in sets if isinstance(sets, list) else []:
         if isinstance(entry, dict) and entry.get("output") == page:
-            return "%s/, then run `make assemble-fragments`" % _shown(
+            return "%s/, which scripts/refresh.py assembles" % _shown(
                 str(entry.get("folder"))
             )
     return page
@@ -7360,6 +7361,7 @@ _POLICY_KEYS = (
 _POLICY_OPTIONAL_KEYS = (
     "gate_timeout_seconds",
     "gate_stop_grace_seconds",
+    "refresh_timeout_seconds",
     "effect_proof_timeout_seconds",
     "effect_proof_timeouts",
     "pattern_rule_exempt",

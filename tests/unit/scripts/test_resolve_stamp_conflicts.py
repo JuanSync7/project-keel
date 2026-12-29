@@ -477,8 +477,8 @@ def test_parent_escape(escaped, monkeypatch, first):
     assert rc == ExitCode.USAGE
 
 
-@pytest.mark.parametrize("removed", [False, True])
-def test_internal_parent_link(tmp_path, monkeypatch, removed):
+@pytest.mark.parametrize("meanwhile", ["", "removed", "saved"])
+def test_internal_parent_link(tmp_path, monkeypatch, meanwhile):
     root = tmp_path / "project"
     real = root / "real"
     real.mkdir(parents=True)
@@ -517,15 +517,20 @@ def test_internal_parent_link(tmp_path, monkeypatch, removed):
     def merged(
         root: str, project: bytes, base: bytes, template: bytes
     ) -> tuple[bytes, bytes]:
-        if removed:
+        if meanwhile == "removed":
             doc.unlink()
+        elif meanwhile:
+            doc.write_bytes(before + b"PERSON\n")
         return project, template
 
     monkeypatch.setattr(rsc, "_merged_sides", merged)
     status = rsc.main(["--root", str(root)])
-    if removed:
+    if meanwhile == "removed":
         assert status == ExitCode.USAGE
         assert list(real.iterdir()) == []
+    elif meanwhile:
+        assert status == ExitCode.USAGE
+        assert doc.read_bytes() == before + b"PERSON\n"
     else:
         assert status == ExitCode.OK
         assert doc.read_bytes() == b"---\nupdated: 2021-01-01\n---\n"

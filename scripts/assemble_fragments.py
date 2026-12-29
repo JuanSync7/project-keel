@@ -198,7 +198,7 @@ def _stamp(text: str) -> re.Match[str] | None:
     return None
 
 
-def _render(root: Path, spec: object, suffix: str) -> tuple[Path, str]:
+def _render(root: Path, spec: object, suffix: str) -> tuple[Path, str, str | None]:
     if not isinstance(spec, dict) or set(spec) != {"output", "head", "folder"}:
         raise FragmentError("each set needs exactly output, head and folder")
     output, head, folder = (
@@ -219,8 +219,9 @@ def _render(root: Path, spec: object, suffix: str) -> tuple[Path, str]:
     rendered = (
         _text(head) + "".join(_table(table, suffix) for table in tables) + _text(tail)
     )
-    if output.exists():
-        old_stamp, new_stamp = _stamp(_text(output)), _stamp(rendered)
+    old = _text(output) if output.exists() else None
+    if old is not None:
+        old_stamp, new_stamp = _stamp(old), _stamp(rendered)
         if old_stamp is None or new_stamp is None:
             raise FragmentError(f"{output}: missing frontmatter updated: line")
         rendered = (
@@ -230,11 +231,11 @@ def _render(root: Path, spec: object, suffix: str) -> tuple[Path, str]:
         )
     elif _stamp(rendered) is None:
         raise FragmentError(f"{head}: missing frontmatter updated: line")
-    return output, rendered
+    return output, rendered, old
 
 
-def assemble(root: Path) -> list[tuple[Path, str]]:
-    """Validate all configured sets and return their prospective output bytes."""
+def assemble(root: Path) -> list[tuple[Path, str, str | None]]:
+    """Validate all configured sets; return each output, its new text and its old."""
     config = config_loader.resolve(
         config_loader.read(str(root)),
         config_loader.rows(_KEY),
@@ -379,7 +380,7 @@ def _changelog_entries(folder: Path, suffix: str) -> tuple[str, list[Path]]:
 
 def changelog_plan(
     root: Path, version: str | None, date: str | None
-) -> tuple[list[tuple[Path, str]], list[Path]]:
+) -> tuple[list[tuple[Path, str, str | None]], list[Path]]:
     """Return a lossless changelog publication and, for a release, consumed files."""
     manifest = config_loader.read(str(root))
     config = config_loader.resolve(
@@ -483,7 +484,9 @@ def changelog_plan(
                 "release heading does not match changelog.headings.release_pattern"
             )
         body = f"\n## {release_heading}\n" + body
-    return [(output, head + body + tail)], sources if version is not None else []
+    return [
+        (output, head + body + tail, current)
+    ], sources if version is not None else []
 
 
 def main(argv: list[str] | None = None) -> ExitCode:
@@ -521,20 +524,16 @@ def main(argv: list[str] | None = None) -> ExitCode:
         rendered = assemble(args.root)
         changelog, consumed = changelog_plan(args.root, args.release, args.date)
         rendered.extend(changelog)
-        stale = [
-            (path, text)
-            for path, text in rendered
-            if not path.exists() or path.read_bytes() != text.encode("utf-8")
-        ]
+        stale = [row for row in rendered if row[1] != row[2]]
         if args.check and stale:
             return report(
                 ExitCode.FAILED,
                 "stale fragment output",
-                ", ".join(str(p) for p, _ in stale),
-                "run make assemble-fragments",
+                ", ".join(str(row[0]) for row in stale),
+                "`make verify` or `git commit` on your machine rebuilds it; commit the result",
             )
-        for path, text in stale:
-            write_if_changed(str(path), text)
+        for path, text, old in stale:
+            write_if_changed(str(path), text, expected=old)
         for path in consumed:
             path.unlink()
     except config_loader.ConfigError as exc:

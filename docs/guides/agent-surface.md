@@ -10,7 +10,7 @@ tags: [agent, surface, aad, discovery, guide]
 summary: When and how to make a service discoverable as an agent — the neutral surface + a wire adapter (AAD).
 id: docs-guides-agent-surface
 created: 2026-06-18
-updated: 2026-12-23
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -70,15 +70,24 @@ class MyService(AgentSurface):
     def ask(self, q): return AgentReply(answer=do_real_work(q))
     def health(self): return {"status": "ok"}
 
-app.include_router(build_aad_router(MyService()))   # now discoverable
+app.include_router(  # now discoverable
+    build_aad_router(MyService(), health_path="/agent/health")
+)
 ```
+
+`health_path` is where the descriptor sends consumers for the service's own
+health. `app.py` already serves `/health`, the process's liveness, and of two
+routes on one method and path the first registered answers, so the default would
+report a service that is down as healthy. `tests/unit/api/test_rest_app.py`
+fails an app that registers a method and path twice. On an app with no `/health`
+of its own, leave the default.
 
 ## Versioning
 
 `aad_version` is `MAJOR.MINOR`. A **minor** is additive-only — a reader that
 knows an older minor ignores unknown fields, so old descriptors keep onboarding.
 A **major** is breaking. A shipped field is never renamed or repurposed. The
-committed JSON Schema is generated from the model (`make agent-surface-schema`)
+committed JSON Schema is generated from the model (a gate or a commit rebuilds it)
 so the published contract can't silently drift from the code.
 
 ## Auth

@@ -258,6 +258,12 @@
           }
         ]
       },
+      "/pattern_allowlist/allowed/tests~1integration~1test_evals_live_stub.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_practice_refactor.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
       "/pattern_allowlist/allowed/tests~1integration~1test_copier_audit.py": {
         "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
       },
@@ -539,7 +545,8 @@
       "K-0031-a-packaged-copy-of-the-child-environment-helper.md",
       "K-0032-playbooks-come-from-agent-kit-not-the-vault.md",
       "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md",
-      "K-0034-a-project-proves-only-the-targets-it-changed.md"
+      "K-0034-a-project-proves-only-the-targets-it-changed.md",
+      "K-0035-a-changed-source-rebuilds-its-derived-files.md"
     ]
   },
   "refactor": {
@@ -720,6 +727,7 @@
     "empty_test_selections": {},
     "gate_vars": ["PY"],
     "gate_timeout_seconds": 14400,
+    "refresh_timeout_seconds": 600,
     "gate_stop_grace_seconds": 15
   },
   "evidence": {
@@ -739,6 +747,7 @@
       "default": {},
       "skeleton": {"frontend_stack": "none", "shell": false, "showcase": false, "transports": ["grpc"]}
     },
+    "python_newest": "3.14",
     "scratch_root": ".canary",
     "step_timeout_minutes": 90,
     "workers": 1
@@ -960,8 +969,8 @@
       "mcp": "mcp"
     },
     "mcp": {"max_request_bytes": 8388608},
-    "grpc": {"host": "127.0.0.1", "port": 50051, "workers": 8},
-    "rest": {"port": 8000, "cors_origins": ["http://localhost:4321", "http://127.0.0.1:4321"]},
+    "grpc": {"host": "127.0.0.1", "port": 50051, "workers": 8, "max_concurrent_calls": 64},
+    "rest": {"port": 8000, "max_request_bytes": 1048576, "cors_origins": ["http://localhost:4321", "http://127.0.0.1:4321"]},
     "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 10}
   },
   "e2e": {
@@ -1190,7 +1199,7 @@
           "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
           "sites": 1
         },
-        "scripts/pytest_markers.py:nonrunning_tests": {
+        "scripts/pytest_markers.py:skip_helpers": {
           "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
           "sites": 1
         },
@@ -1262,6 +1271,7 @@
       "openai-compatible": ["OPENAI_API_KEY"]
     }
   },
+  "derived_files": {},
   "packaged_child_env": {
     "_comment": "Where src/ code keeps its packaged copy of the child-environment helper. See `packaged_child_env.*` in docs/reference/settings.md.",
 

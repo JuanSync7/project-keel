@@ -74,7 +74,9 @@ def test_the_index_enforcer_runs_under_its_roots_cap(tmp_path, monkeypatch):
     corpus = tmp_path / "wiki" / "corpus.json"
     corpus.parent.mkdir()
     corpus.write_text(json.dumps({"nodes": []}), encoding="utf-8")
-    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain._run", lambda args, root: (0, "[]", "")
+    )
     with pytest.raises(RuntimeError, match=_CAPPED):
         enforce(root=_checkout(tmp_path))
 

@@ -2,7 +2,7 @@
 title: gRPC API
 layer: backend
 public_api: no
-summary: Starts the gRPC server, a thin layer over the backend. The host, port and worker count come from config/project.json `transports.grpc`. It listens without TLS and, as shipped, on this machine only.
+summary: Starts the gRPC server, a thin layer over the backend. The host, port, worker count and most calls held at once come from config/project.json `transports.grpc`. It listens without TLS and, as shipped, on this machine only.
 
 Memory is capped before it listens. The first SIGTERM or SIGINT gives the calls in
 flight `transports.serve.shutdown_grace_seconds`, and the process then exits 0. A
@@ -33,6 +33,7 @@ with project_imports(str(_REPO)):
 _HOST = ("transports", "grpc", "host")
 _PORT = ("transports", "grpc", "port")
 _WORKERS = ("transports", "grpc", "workers")
+_CALLS = ("transports", "grpc", "max_concurrent_calls")
 
 
 class AddressRefused(RuntimeError):
@@ -50,7 +51,9 @@ def configured(root: str | None = None) -> dict:
     when None); config_loader.WrongValue for a value out of its bound."""
     loaded = config_loader.read(str(_REPO) if root is None else root)
     return config_loader.resolve(
-        loaded, config_loader.rows(_HOST, _PORT, _WORKERS), config_loader.CONFIG_FILE
+        loaded,
+        config_loader.rows(_HOST, _PORT, _WORKERS, _CALLS),
+        config_loader.CONFIG_FILE,
     )
 
 
@@ -75,6 +78,9 @@ def serve(
         # gRPC shares a port by default: a second server would start without an
         # error and take part of the first one's calls.
         options=(("grpc.so_reuseport", 0),),
+        # Without it every call past the workers waits in an unbounded queue; gRPC
+        # answers one past it RESOURCE_EXHAUSTED at once.
+        maximum_concurrent_rpcs=values[_CALLS],
     )
     thing_pb2_grpc.add_ThingServiceServicer_to_server(ThingService(), server)
     try:

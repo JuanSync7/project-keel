@@ -1,0 +1,2 @@
+- REST `POST /things` refuses a `value` outside 32 bits with 422, the range the gRPC message
+  carries; it was accepted, and gRPC and a JavaScript client could not carry it.

@@ -139,13 +139,12 @@ def stamp_text(text, stamp):
     return "".join(lines)
 
 
-def _write_one(rel, real, new):
-    """True when *new* replaced *real*; a failed write is named on stderr and
+def _write_one(rel, real, old, new):
+    """True when *new* replaced *old* in *real*; a failed write is named on stderr and
     leaves the document as it was."""
     try:
-        atomic_write.write_atomic(
-            real, new.encode("utf-8"), mode=stat.S_IMODE(os.stat(real).st_mode)
-        )
+        mode = stat.S_IMODE(os.stat(real).st_mode)
+        atomic_write.write_atomic(real, new, mode=mode, expected=old)
     except OSError as exc:  # noqa: DROP001 -- named on stderr here and failed by the caller
         print("stamp_docs: %s: cannot be written: %s" % (rel, exc), file=sys.stderr)
         return False
@@ -241,7 +240,7 @@ def _plan(root):
             failed = True
             continue
         if new is not None:
-            rows.append((rel, real, new))
+            rows.append((rel, real, text, new))
     return rows, notes, failed, bool(seen)
 
 
@@ -315,7 +314,7 @@ def main(argv=None):
     if not args.check:
         rows, unwritten = _write_rows(rows)
     if args.check or not args.quiet:
-        for rel, _real, _new in rows:
+        for rel, *_rest in rows:
             print(rel)
     if not any_governed:
         return report(

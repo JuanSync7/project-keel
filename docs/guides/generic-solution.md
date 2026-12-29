@@ -10,7 +10,7 @@ tags: [generic, overfitting, evals, golden-set, hardcoding, advisory, agents, gu
 summary: How to solve the class behind an eval, golden set or bug report, with tests, review and an advisory answer-key scan.
 id: docs-guides-generic-solution
 created: 2026-06-24
-updated: 2026-12-09
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -180,7 +180,7 @@ The tests selected for a fix enforce only the cases their assertions cover.
    Keep a "how else can this break?" list in the fix brief.
    For corpus diagnostics, include missing roots, selector conflicts,
    unreadable corpora, config refusals and paths repeated inside OS exceptions.
-   `tests/unit/scripts/test_query_corpus.py` checks diagnostic branches.
+   The template's `tests/unit/scripts/test_query_corpus.py` checks diagnostic branches.
    `tests/integration/test_mcp_servers.py` checks the errors exposed by
    `wiki_answer` and public `answer`.
    Review alone checks the breadth of the matrix and the planted-fault sweep.

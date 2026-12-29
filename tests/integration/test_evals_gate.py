@@ -214,16 +214,20 @@ def test_every_shipped_case_can_fail():
     assert vacuous == []
 
 
-def _fail_first(repo):
+def _fail_first(repo, reply="no such answer"):
     """Record a response the first case's scorer rejects (hash kept true)."""
     path = _example(repo)
     cases = _cases(path)
     scorer = SCORERS[cases[0]["scorer"]["name"]]
-    assert scorer.score("", cases[0]["scorer"]["params"])[0] is False
-    cases[0]["recorded"]["response"] = ""
-    cases[0]["recorded"]["sha256"] = _sha("")
+    assert scorer.score(reply, cases[0]["scorer"]["params"])[0] is False
+    cases[0]["recorded"]["response"] = reply
+    cases[0]["recorded"]["sha256"] = _sha(reply)
     _write_cases(path, cases)
     return cases[0]["id"]
+
+
+def _blank_first(repo):
+    return _fail_first(repo, "")
 
 
 def _stale_prompt(repo):
@@ -270,6 +274,7 @@ def _stray_file(repo):
     "fault, code, result, reasons, case_outcome",
     [
         (_fail_first, 1, "fail", ["below-threshold"], "fail"),
+        (_blank_first, 1, "fail", ["below-threshold", "case-error"], "error"),
         (_stale_prompt, 1, "fail", ["below-threshold", "stale-recording"], "stale"),
         (_stale_hash, 2, "refused", ["refused"], None),
         (_empty, 2, "refused", ["refused"], None),

@@ -55,6 +55,7 @@ import check_structure as cs  # noqa: E402
 import check_venv  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
+import refresh  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -67,6 +68,10 @@ pytestmark = pytest.mark.integration
 # key in config/project.json (see the pass-3 report) — that file is machine-checked
 # and owned elsewhere.
 PRECOMMIT_PYTHON_FLOOR = (3, 6)
+_FORMAT_TARGET = "--target-version=py310"
+# tomllib is stdlib from 3.11 only. Below that its readers import tomli, which the
+# `dev` extra names, so a scan must give the floor the same answer.
+_STDLIB = sys.stdlib_module_names | {"tomllib"}
 
 # PEP 585 generics: illegal in an EVALUATED annotation below 3.9.
 _PEP585_BUILTINS = frozenset(["list", "dict", "tuple", "set", "frozenset", "type"])
@@ -150,12 +155,25 @@ def test_lint_gates_formatting_over_every_code_root():
     )
 
 
+def test_every_formatter_call_names_keels_own_floor():
+    """ruff takes its target from requires-python, so a project whose floor is
+    3.14 would be told to rewrite the files keel ships. The hook and the two make
+    targets name one release instead, or a commit and the gate would disagree."""
+    makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    calls = [ln for ln in makefile.splitlines() if "-m ruff format" in ln]
+    assert len(calls) == 2 and all("$(PY_FORMAT)" in ln for ln in calls), calls
+    assert "PY_FORMAT := %s\n" % _FORMAT_TARGET in makefile
+    hooks = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    assert "id: ruff-format\n        args: [%s]" % _FORMAT_TARGET in hooks
+
+
 def test_the_corpus_is_actually_formatted():
     """Wiring the check proves the recipe; this proves the CORPUS. Same split as
     test_ruff_is_clean_over_every_code_root — pass 3's lesson was that a ruleset can be
     provably SELECTED and never provably APPLIED."""
     r = subprocess.run(
-        [sys.executable, "-m", "ruff", "format", "--check"] + list(cs.CODE_ROOTS),
+        [sys.executable, "-m", "ruff", "format", _FORMAT_TARGET, "--check"]
+        + list(cs.CODE_ROOTS),
         cwd=str(_ROOT),
         capture_output=True,
         text=True,
@@ -789,6 +807,7 @@ def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
 
 # Runs a script with the project's venv, or refuses naming how to build one.
 _PROJECT_PYTHON = "scripts/project_python.py"
+_REFRESH = "scripts/refresh.py"
 
 
 def _python3_hook_commands(text):
@@ -908,6 +927,22 @@ def _import_statements(
     return tuple(found)
 
 
+def _in_scripts(name: str) -> str:
+    """`scripts.x` and `scripts/x`, the two spellings `_import_statements` gives an
+    import of scripts/x.py from the project root, as the bare `x`."""
+    return name.removeprefix("scripts.").removeprefix("scripts/")
+
+
+def _names_scripts_modules_only(path: Path) -> bool:
+    """True when every import *path* makes through the name `scripts` is a file of
+    scripts/, so the import is followed like a bare one."""
+    named = []
+    for level, (module, *below) in _import_statements(path.read_text(), str(path)):
+        if level == 0 and module.split(".")[0] == "scripts":
+            named += below if module == "scripts" else [module]
+    return all((_ROOT / "scripts" / (_in_scripts(n) + ".py")).is_file() for n in named)
+
+
 def _local_imports(path: Path) -> list[Path]:
     """Keel modules `path` imports by sibling name from scripts/ — the `import
     child_env` a script reaches through scripts/ on sys.path. An entry in scripts/
@@ -924,7 +959,7 @@ def _local_imports(path: Path) -> list[Path]:
     found = []
     for level, names in _import_statements(path.read_text(), str(path)):
         search_dirs = [path.parent] if level == 1 else dirs
-        for name in names:
+        for name in map(_in_scripts, names):
             if "." in name:
                 continue
             for d in search_dirs:
@@ -1301,6 +1336,8 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     # `from jobs import x` names the folder, which holds the module followed above.
     local = {p.stem for p in siblings}
     local |= {p.parent.name for p in siblings if p.parent != _ROOT / "scripts"}
+    if _ROOT / "scripts" in path.parents and _names_scripts_modules_only(path):
+        local.add("scripts")
     for name, relative, optional in _imported_names(path):
         if relative and name not in local:
             return False
@@ -1314,6 +1351,12 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     return True
 
 
+def _refreshed_by():
+    """The builders scripts/refresh.py starts on its own interpreter."""
+    entries = refresh._built_in({"sets": []}, "", "", "", "", "a schema")
+    return [entry["build"][0] for entry in entries.values()]
+
+
 def _hooks_needing_the_venv(text):
     """The `entry: python3 <script>` hooks of *text* whose script imports a
     package neither the standard library nor keel holds, and does not go on
@@ -1321,14 +1364,18 @@ def _hooks_needing_the_venv(text):
     return [
         script
         for _python3, script, *_rest in _python3_hook_commands(text)
-        if script != _PROJECT_PYTHON and not _old_python_safe(_ROOT / script)
+        if script != _PROJECT_PYTHON
+        and not all(
+            _old_python_safe(_ROOT / path)
+            for path in [script] + (_refreshed_by() if script == _REFRESH else [])
+        )
     ]
 
 
 def test_a_hook_that_needs_the_venv_does_not_run_on_the_hosts_python():
     """git runs a hook with the committing shell's PATH, and pre-commit builds
     no environment for a `language: system` one, so a bare `python3` is the
-    host's. The two contract hooks import the project's packages there and
+    host's. The contract builders import the project's packages there and
     refused every commit made without the venv active."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     needing = _hooks_needing_the_venv(text)
@@ -1771,7 +1818,7 @@ def _third_party_imports(root):
             else:
                 continue
             heads = {name.split(".")[0] for name in names}
-            found |= {(rel, h) for h in heads - own - sys.stdlib_module_names}
+            found |= {(rel, h) for h in heads - own - _STDLIB}
     return found
 
 
@@ -2033,13 +2080,10 @@ def test_extra_backed_commit_hooks_use_the_project_interpreter(script):
         for hook in repo["hooks"]
     ]
     entries = [
-        hook["entry"].split() for hook in hooks if script in hook["entry"].split()
+        hook["entry"].split() for hook in hooks if _REFRESH in hook["entry"].split()
     ]
-    assert entries, script
-    assert all(
-        entry[:3] == ["python3", "scripts/project_python.py", script]
-        for entry in entries
-    ), entries
+    assert script in _refreshed_by()
+    assert entries == [["python3", _PROJECT_PYTHON, _REFRESH, "--before", "commit"]]
 
 
 def _recipe(target):

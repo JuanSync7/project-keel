@@ -1,0 +1,2 @@
+- `scripts/refactor_practice.py --runtime` refuses an engine name it does not know
+  with a usage error, exit 2, instead of a traceback.

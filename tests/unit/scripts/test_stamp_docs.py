@@ -79,7 +79,8 @@ def test_planning_needs_only_the_root_and_reports_whether_a_document_was_seen(tm
 
     rows, notes, failed, seen = stamp_docs._plan(str(tmp_path))
 
-    assert rows == [("docs/a.md", str(doc), stamp_docs.stamp_text(_FM, STAMP))]
+    new = stamp_docs.stamp_text(_FM, STAMP)
+    assert rows == [("docs/a.md", str(doc), _FM, new)]
     assert notes == [] and not failed and seen
     assert doc.read_text(encoding="utf-8") == _FM
 
@@ -767,7 +768,7 @@ def test_a_document_removed_after_planning_is_not_recreated(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     doc = tmp_path / "missing.md"
-    assert not stamp_docs._write_one("missing.md", str(doc), _FM)
+    assert not stamp_docs._write_one("missing.md", str(doc), _FM, _FM)
     assert "cannot be written" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == []
 

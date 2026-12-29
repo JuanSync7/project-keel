@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -39,8 +39,10 @@ equal.
 
 - `app.py` — routes; each calls `backend.do_thing` (thin). A page on another
   origin may read GET answers only when config/project.json
-  `transports.rest.cors_origins` lists that origin.
-- `schemas.py` — Pydantic HTTP DTOs that MIRROR `src/shared/`.
+  `transports.rest.cors_origins` lists that origin. A request body over
+  `transports.rest.max_request_bytes` (1 MiB) is answered 413, as at the nginx edge.
+- `schemas.py` — Pydantic HTTP DTOs of the domain's `Thing`; `value` is held to the 32
+  bits gRPC's `int32` carries, and one past them is a 422.
 - `openapi.json` — checked-in contract snapshot.
 - `export_openapi.py` — regenerates `openapi.json` from the app.
 - `serve.py` — the server entry: caps the process's memory and owns its stop

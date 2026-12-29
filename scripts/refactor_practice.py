@@ -44,12 +44,11 @@ from agents.practice_refactor import (  # noqa: E402  (after sys.path setup)
 from child_env_entry import child_env_errors  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    IncompleteReply,
-    ModelStartError,
+    ModelFailed,
     ModelUnavailable,
     RunNotApproved,
 )
-from runtimes import ResumeRefused  # noqa: E402
+from runtimes import ResumeRefused, list_runtimes  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
     ChildTimedOut,
@@ -111,7 +110,10 @@ def main(argv=None):
         "repo); not with --corpus" % corpus_level.CORPUS_PATH,
     )
     ap.add_argument(
-        "--runtime", default=None, help="runtime engine name (default: inprocess)"
+        "--runtime",
+        default=None,
+        choices=list_runtimes(),
+        help="runtime engine name (default: inprocess)",
     )
     ap.add_argument("--json", action="store_true", help="emit the report as JSON")
     args = ap.parse_args(argv)
@@ -154,11 +156,12 @@ def main(argv=None):
                 exc.on,
                 exc.next_step,
             )
-        chosen = model_budget.announce("refactor_practice", args.model)
-        if chosen is not None:
-            sys.stderr.write(chosen + "\n")
 
     try:
+        if args.execute:
+            chosen = model_budget.announce("refactor_practice", args.model)
+            if chosen is not None:
+                sys.stderr.write(chosen + "\n")
         report = refactor(
             args.practice,
             execute=args.execute,
@@ -207,7 +210,7 @@ def main(argv=None):
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
-    except (IncompleteReply, ModelStartError) as exc:
+    except ModelFailed as exc:
         return exit_codes.report(
             exit_codes.ExitCode.FAILED,
             "refactor_practice: model call failed",
@@ -243,7 +246,7 @@ def main(argv=None):
         if not report.candidates:
             sys.stdout.write(
                 "  (no corpus nodes matched — is the practice id right and the "
-                "corpus built? try `make site-data`)\n"
+                "corpus built? `make site-data` builds the first one)\n"
             )
     return exit_codes.ExitCode.OK
 

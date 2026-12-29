@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from scripts import config_loader
 
 from .contracts import ModelBackend
-from .registry import choose_model
+from .registry import choose_model, model_identity
 
 __all__ = [
     "CAP_KEY",
@@ -179,14 +179,29 @@ class SessionBudget:
         return build
 
 
+def _named(identity: Mapping[str, str]) -> str:
+    shown = [pair for pair in sorted(identity.items()) if "sha256" not in pair[0]]
+    return ", ".join("%s=%r" % pair for pair in shown)
+
+
 def approve_resume(
-    *, where: str, saved_model: str | None, model: str | None, left: int, cap: int
+    *,
+    where: str,
+    saved_model: str | None,
+    model: str | None,
+    left: int,
+    cap: int,
+    saved_identity: Mapping[str, str] | None = None,
 ) -> None:
     """Pass a saved run, at *where*, that resumes on *model* with at most *cap*
     model calls *left*. Raises RunNotApproved when its *saved_model* resolves
-    to another model than *model* does, or when *left* is over *cap*: a resume
-    takes its state from the snapshot, so without this check it would run on
-    the saved model and to the saved bound, not the approved ones."""
+    to another adapter than *model* does, when *saved_identity*, what
+    registry.model_identity said at its start, differs from what it says now,
+    or when *left* is over *cap*: a resume takes its state from the snapshot,
+    so without this check it would run on the saved model and to the saved
+    bound, not the approved ones. A snapshot from before the identity was saved
+    gives None and is judged by its adapter alone: its paid work is not lost,
+    and the model it resumes on is the one the config names now."""
     saved, approved = choose_model(saved_model).name, choose_model(model).name
     if saved != approved:
         raise RunNotApproved(
@@ -194,6 +209,18 @@ def approve_resume(
             % (saved, approved),
             where,
             "run again with --model %r, or remove %s to start afresh" % (saved, where),
+        )
+    now = model_identity(model)
+    if saved_identity is not None and saved_identity != now:
+        # Another shape is not shown: what it holds may be a whole address.
+        named = isinstance(saved_identity, dict) and saved_identity.keys() == now.keys()
+        began = _named(saved_identity) if named else "a model it does not name"
+        raise RunNotApproved(
+            "the saved run was started on %s, and config/project.json models.options "
+            "now makes it %s (the path of a base_url is compared, not shown)"
+            % (began, _named(now)),
+            where,
+            "restore models.options to resume, or remove %s to start afresh" % where,
         )
     if left > cap:
         raise RunNotApproved(

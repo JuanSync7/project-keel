@@ -10,7 +10,7 @@ tags: [agent, wiki, retrieval, qa]
 summary: Answers questions from the wiki corpus with citations and provenance.
 id: agents-wiki-navigator-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -24,8 +24,8 @@ An example agent that answers a question by traversing the wiki corpus the
 entity/keyword links) with the read-only `query_corpus` tool, then synthesizes
 an answer via `models/` -- citing every source.
 
-Retrieval passes the question after `--`, so leading hyphens (including
-`--help`) are query text.
+Retrieval passes the question on stdin, so it may be of any length, `--help`
+is query text, and the process list does not show it.
 Retrieval reads a successful query's stdout through `scripts/tool_reports.py`
 `read_report(..., container=list)`.
 Blank, non-JSON, too deeply nested or wrong-shaped output raises the shared
@@ -36,8 +36,8 @@ no model.
 A readable `[]` keeps an empty dry-run preview; an execute run raises
 `ContextRefused` before building a backend.
 A nonzero query status raises plain `RuntimeError` before stdout is decoded.
-`tests/unit/agents/test_wiki_navigator_step.py` and
-`tests/integration/test_mcp_servers.py` check these refusals and served citations.
+`tests/integration/test_mcp_servers.py` and the template's
+`tests/unit/agents/test_wiki_navigator_step.py` check these refusals and served citations.
 
 It is thin: policy + prompt only. The entry point is `answer(...)`,
 returning an `Answer` whose `citations` carry each source's `summary_source`

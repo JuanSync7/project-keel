@@ -52,6 +52,12 @@ def test_display_title_does_not_reach_for_a_default():
     [
         "[1]",
         '{"name": [1]}',
+        '{"name": 0}',
+        '{"name": []}',
+        '{"name": false}',
+        '{"name": {}}',
+        '{"name": null}',
+        '{"name": ',
         '{"name": "depth-refusal", "extra": '
         + "[" * JSON_MAX_DEPTH
         + "0"
@@ -63,6 +69,20 @@ def test_identity_decode_refusal_names_manifest_and_repair(tmp_path, text):
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text(text, encoding="utf-8")
     with pytest.raises(IdentityUnreadable, match=r"config/project.json.*repair"):
+        project_identity(str(tmp_path))
+
+
+@pytest.mark.parametrize("text", [None, "{}", '{"name": ""}'])
+def test_an_unnamed_project_takes_its_directorys_name(tmp_path, text):
+    if text is not None:
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config/project.json").write_text(text, encoding="utf-8")
+    assert project_identity(str(tmp_path))[0] == tmp_path.name
+
+
+def test_a_manifest_that_cannot_be_opened_is_no_missing_name(tmp_path):
+    (tmp_path / "config/project.json").mkdir(parents=True)
+    with pytest.raises(IdentityUnreadable, match="IsADirectoryError"):
         project_identity(str(tmp_path))
 
 

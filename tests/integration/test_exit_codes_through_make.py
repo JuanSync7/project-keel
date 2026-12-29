@@ -192,7 +192,7 @@ def gate(tmp_path_factory):
         "%s/\n__pycache__/\n" % _EVIDENCE["dir"], encoding="utf-8"
     )
     (repo / "Makefile").write_text(
-        'PY ?= python3\n.PHONY: verify %s\n%s%s:\n\t$(PY) -c "%s"\n'
+        'PY ?= python3\n.PHONY: verify before-gate %s\nbefore-gate:\n\t@:\n%s%s:\n\t$(PY) -c "%s"\n'
         % (
             _GOAL,
             _scratch_verify(),
