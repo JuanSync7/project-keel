@@ -235,7 +235,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   Only `check_python_version.py` applies the 3.10 minimum to that result.
 - **E. Authored coverage** — every `__all__`-exported symbol defined in-file has
   a docstring: the corpus's symbol summaries (error since ADR-K-0008). An
-  `__all__` that is not one plain assignment of a literal list warns with its
+  `__all__` that is not one plain assignment of a literal list or tuple warns with its
   file and line; in an `__init__.py` check_C reports it.
 - **F. Tool specs governed** (error) + **accountability** (error) — valid
   `kind: tool` frontmatter with a resolvable `public_api`, a `tool_effect` from

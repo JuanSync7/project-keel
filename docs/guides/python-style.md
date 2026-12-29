@@ -91,7 +91,7 @@ two lines *true*:
 
 **Docstrings**: every name in `__all__` has one. The gate (`check_E`) proves
 this for symbols *defined in the exporting module*, and warns about an `__all__` that
-is not one plain assignment of a literal list; a re-exported name is held
+is not one plain assignment of a literal list or tuple; a re-exported name is held
 to the same rule at its definition site by convention — the gate does not yet
 follow it there. The first line is the summary an agent retrieves, so make
 it a sentence about behavior, not a restatement of the signature:
