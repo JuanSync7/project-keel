@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -60,15 +60,22 @@ template ships no file of that name, so `copier update` never touches yours. The
 router's `lifespan` runs when the server starts, and an error in it stops the start.
 
 ```python
-import os
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
+from backend.util import Secret, read_settings
 from fastapi import APIRouter, Request
+
+
+@dataclass(frozen=True)
+class Settings:
+    api_token: Secret  # no default, so API_TOKEN must be set
+    greeting: str = "hello"  # GREETING overrides it
 
 
 @asynccontextmanager
 async def startup(app):
-    app.state.greeting = os.environ["GREETING"]
+    app.state.settings = read_settings(Settings)
     yield  # the server runs here; below, close what you opened
 
 
@@ -77,11 +84,13 @@ router = APIRouter(lifespan=startup)
 
 @router.get("/greeting")
 def greeting(request: Request):
-    return {"greeting": request.app.state.greeting}
+    return {"greeting": request.app.state.settings.greeting}
 ```
 
+- `Settings` holds one field for each setting (CONVENTIONS §8). `serve.py` reads it
+  before anything starts: a missing or wrong variable is exit 14, all named in one line.
 - Read a setting in the startup, not at import: `make check-openapi` imports this
-  file with none set. Add a row for it to `docs/reference/settings.md`.
+  file with none set. Read a secret with `settings.api_token.reveal()`.
 - Name what a test server needs in config/project.json `e2e.server.env`, or
   `e2e.server.secret_env` for a secret.
 - Declare each status a GET route answers, such as `responses={401: {}}`.

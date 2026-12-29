@@ -57,8 +57,8 @@ _LOADER = "scripts/config_loader.py"
 _CEILING = 5
 # Separate file and site bounds keep a reviewed exception from silently
 # admitting another reference in the same file. Generated projects ship fewer.
-_GENERIC_CEILING = 6
-_GENERIC_SITE_CEILING = 23
+_GENERIC_CEILING = 7
+_GENERIC_SITE_CEILING = 24
 # The finding tests' check ids in scripts/expiring_tier_data.py CHECKS: the
 # tier judges what each one sees (red in the template, warn-then-fail in a
 # generated project).

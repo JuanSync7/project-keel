@@ -3,7 +3,8 @@
 title: run_app — run the composition root config/project.json declares
 summary: `make run`: starts the application config/project.json `layers.app` names, with the arguments you give. With no app declared it exits 2 and says so.
 
-An integer exit from the app passes through; one that is not an integer is FAILED.
+An integer exit from the app passes through; one that is not an integer is FAILED. A
+backend.util SettingsError it lets through is CONFIG, naming each variable.
 `-h` as the first argument describes this runner, so put the app's own arguments
 after `--` when the first would be read here.
 
@@ -103,6 +104,17 @@ def main(argv=None, root=None):
             "run_app: the composition root exited with a noninteger status",
             str(stop.code).strip() or "an empty exit message",
             "return an integer status from the composition root",
+        )
+    except Exception as exc:
+        # The app imported the class if it raised one; a project may have no backend.
+        refusal = getattr(sys.modules.get("backend.util"), "SettingsError", None)
+        if refusal is None or not isinstance(exc, refusal):
+            raise
+        return report(
+            ExitCode.CONFIG,
+            "run_app: the app's settings are refused",
+            str(exc),
+            "export each variable the line names, then run again",
         )
     return ExitCode.OK
 

@@ -304,7 +304,7 @@ def run(app, **_options):
 # What the README's example grows into: a second /health and a catch-all page, a
 # startup that imports src/app late and says where it looks, and output on stdout.
 _LATE_STARTUP = """
-    import sys
+    import os, sys
     from app import __all__ as composed
     here = [p for p in dict.fromkeys(sys.path) if p.startswith(ROOT)]
     assert here[:4] == [ROOT + d for d in ("", "/scripts", "/src", REST)], here
@@ -332,7 +332,7 @@ def own_routes(tmp_path):
     # Shipping one would hand the file to `copier update`.
     assert not (_ROOT / "api/rest_fastapi/project_api.py").exists()
     script_copy.copy_transport(root, _ROOT)
-    _service(root, env={"GREETING": "hi"})
+    _service(root, env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
     (root / "api/rest_fastapi/app.py").write_bytes(
         (_ROOT / "api/rest_fastapi/app.py").read_bytes()
     )
@@ -358,18 +358,40 @@ def test_the_projects_own_routes_and_startup_run_in_every_server(own_routes):
         assert server.json("GET", "/a/page") == (200, {"page": "a/page"})
     walked = live_server.rest_routes(str(root), rest, 30)["routes"]
     assert "/greeting" in {route["path"] for route in walked}
+    served = _serve(root, stub, GREETING="hi", API_TOKEN="t")
+    assert served.returncode == 0, served.stderr
+    assert '{"greeting":"hi"}' in served.stdout
+
+
+def _serve(root, stub, *options, **variables):
+    """serve.py run in *root* with the stub uvicorn and *variables*."""
     # src/ after serve.py's own folder, where an editable install puts it.
     path = os.pathsep.join([str(stub), str(root / "src")])
-    served = subprocess.run(
-        [sys.executable, os.path.join(rest, "serve.py"), "--port", "1"],
+    script = os.path.join(live_server.rest_dir(str(root)), "serve.py")
+    return subprocess.run(
+        [sys.executable, script, "--port", "1", *options],
         cwd=str(root),
-        env=build_child_env(extra={"PYTHONPATH": path, "GREETING": "hi"}),
+        env=build_child_env(extra={"PYTHONPATH": path, **variables}),
         capture_output=True,
         text=True,
         timeout=60,
     )
-    assert served.returncode == 0, served.stderr
-    assert '{"greeting":"hi"}' in served.stdout
+
+
+@pytest.mark.parametrize("options", [(), ("--reload",)], ids=["plain", "reload"])
+def test_a_missing_secret_stops_the_server_as_config_naming_it(own_routes, options):
+    root, stub = own_routes
+    module = root / "api/rest_fastapi/project_api.py"
+    text = module.read_text(encoding="utf-8")
+    field = "    greeting: str"
+    assert field in text
+    module.write_text(text.replace(field, "    page: int = 1\n" + field), "utf-8")
+    served = _serve(root, stub, *options, PAGE="sentinel-5b1f")
+    assert served.returncode == 14, served.stderr
+    for told in ("API_TOKEN is not set", "PAGE is not a whole number"):
+        assert told in served.stderr, served.stderr
+    assert "sentinel" not in served.stderr and "Traceback" not in served.stderr
+    assert "greeting opened" not in served.stdout
 
 
 def test_a_late_import_works_from_a_checkout_whose_path_holds_a_separator(own_routes):

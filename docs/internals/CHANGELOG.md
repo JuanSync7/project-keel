@@ -694,6 +694,14 @@ version rather than a bare commit:
   no `project_api.py`, so `copier update` leaves it alone while it updates `app.py`.
   `/health` stays above that router, so a catch-all route in it cannot hide the probe.
   A project that added its routes to `app.py` changes nothing.
+- **A reader for your service's settings and secrets.** Declare a dataclass, and
+  `backend.util.read_settings` fills it from the environment. Every missing or wrong
+  variable is named at once, a `Secret` never shows its value, and `serve.py` and
+  `make run` stop with exit 14 for a refused one. CONVENTIONS §8 states one rule for
+  which reader a value has. The example TOMLs nothing read, two in `config/` and one in
+  `models/config/`, are gone: an update removes yours unless you changed it, and
+  a `models/config/` you keep needs its row back in `models/README.md`
+  (`docs/adr/keel/K-0036-a-service-reads-its-settings-into-a-dataclass.md`).
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

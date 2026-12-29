@@ -11,7 +11,7 @@ tags: [adr, decisions, template]
 summary: The architecture decisions the template ships into every project, numbered in their own space as K-NNNN-<slug>.md and cited as ADR-K-NNNN.
 id: docs-adr-keel-readme
 created: 2026-10-07
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -68,3 +68,4 @@ copy the update names, as the parent README describes.
 | `K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md` | A test that proves a tool keel ships and judges no file a project's author writes stays in the template, with the helpers only it uses; the planted cases of a gate that ships are in `test_<name>_proof.py`; `copier.yml` `_exclude` is the one list; a header or practice names such a test as `template-test:<path>`, which a project resolves on the `_commit` it records; an update removes only an unchanged one, and the upgrade guide shows how to copy one back. | How an update judges a retired path an answer chose: `K-0006-answer-retirement-via-migrations.md`. The expiring tier of the gate tests that do ship: `K-0027-a-project-s-own-code-warns-until-a-hard-date.md`. |
 | `K-0034-a-project-proves-only-the-targets-it-changed.md` | A generated project's effect proof runs only the `[local]` targets that differ from `config/shipped-targets.json`, which a copier task writes from the template, and nine whose effect a config file decides. | What an effect label means: `K-0011-make-target-effect-labels.md`. |
 | `K-0035-a-changed-source-rebuilds-its-derived-files.md` | When a source changes, `scripts/refresh.py` rebuilds the files made from it before a gate and in the commit hook; with `CI` or `RALPH` set a committed one is only checked, and only a rebuild that would lose text stops. | Making a writer safe to run twice: `docs/guides/idempotency.md`. |
+| `K-0036-a-service-reads-its-settings-into-a-dataclass.md` | Proposed: a service declares its settings and secrets as the fields of one dataclass, and `backend.util.read_settings` fills it from the environment, naming every missing or wrong variable at once; no settings file is parsed. | keel's own keys in config/project.json: `K-0022-one-config-loader.md`. |
