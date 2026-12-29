@@ -1194,11 +1194,13 @@ def _in_scripts(name: str) -> str:
 def _names_scripts_modules_only(path: Path) -> bool:
     """True when every import *path* makes through the name `scripts` is a file of
     scripts/, so the import is followed like a bare one."""
-    named = []
-    for level, (module, *below) in _import_statements(path.read_text(), str(path)):
-        if level == 0 and module.split(".")[0] == "scripts":
-            named += below if module == "scripts" else [module]
-    return all((_ROOT / "scripts" / (_in_scripts(n) + ".py")).is_file() for n in named)
+    named = {
+        name.split("/")[1]
+        for level, names in _import_statements(path.read_text(), str(path))
+        for name in names
+        if level == 0 and name.startswith("scripts/")
+    }
+    return all((_ROOT / "scripts" / (n + ".py")).is_file() for n in named)
 
 
 def _local_imports(path: Path) -> list[Path]:
