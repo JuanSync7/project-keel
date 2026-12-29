@@ -611,6 +611,35 @@ def test_a_plan_table_is_read_as_a_rendered_table(table, cells):
     assert ("CMP-1.S1" in mentioned) is not bool(cells), mentioned
 
 
+@pytest.mark.parametrize("prefix", ["", "> "])
+@pytest.mark.parametrize("border", ["", "|"])
+@pytest.mark.parametrize("column", ["Slice", "Other"])
+def test_plan_mentions_between_cells_are_judged(repo, prefix, border, column):
+    rows = [
+        column + " | Before | Reference | After",
+        "---|---|---|---",
+        "CMP-1.S1 | ` | CMP-3.S9 | `",
+        r"CMP-1.S2 | `hidden\|CMP-8.S8` | `CMP-7.S7` | plain",
+    ]
+    table = "\n".join(prefix + border + row + border for row in rows)
+    text = "## CMP-1\n\n" + table + "\n"
+    parsed = cs.parse_plan(text, _BLOCK, "demo")
+    assert (5, "CMP-3.S9", 3, 9) in parsed["mentions"]
+    assert not {"CMP-8.S8", "CMP-7.S7"} & {m[1] for m in parsed["mentions"]}
+    assert ("CMP-1.S1" in {m[1] for m in parsed["mentions"]}) == (column != "Slice")
+    if column == "Slice":
+        assert [row["cell"] for row in parsed["tables"][0]["rows"]] == [
+            "CMP-1.S1",
+            "CMP-1.S2",
+        ]
+    _doc(repo / "docs/design/plan.md", text)
+    errors, _warnings = _zs()
+    assert any(
+        "CMP-3.S9" in error and "docs/design/plan.md:13:" in error for error in errors
+    )
+    assert not any("CMP-8.S8" in error or "CMP-7.S7" in error for error in errors)
+
+
 _UNDER = "{h}## CMP-1\n{gap}\n{t}| Slice |\n{t}|---|\n{t}| CMP-1.S1 |\n"
 
 

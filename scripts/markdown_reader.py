@@ -343,18 +343,30 @@ def _prose_lines(text):
 def _read_prose(text):
     """_prose_lines' answer, from the text."""
     lines = unfenced_lines(text)
+    body, containers = _contained(lines)
+    table_lines = {i for table in _tables(lines, body, containers) for i in table}
+    # GFM splits cells before reading spans. Table rows also end paragraphs,
+    # including borderless rows that markdown_paragraphs would otherwise join.
+    prose = ["" if i in table_lines else line for i, line in enumerate(lines)]
     out = []
     at = 0
     # A span may wrap onto the next line, so spans are read on the paragraph
     # (code_spans), then blanked in each of its lines; numbering is kept.
     for _rel, _first, paragraph, _starts in markdown_paragraphs(
-        [("", i, line) for i, line in enumerate(lines, 1)]
+        [("", i, line) for i, line in enumerate(prose, 1)]
     ):
         count = paragraph.count("\n") + 1
-        joined = "\n".join(lines[at : at + count])
+        joined = "\n".join(prose[at : at + count])
         kept = blank_code_spans(joined)
         out.extend(kept.split("\n"))
         at += count
+    for at in sorted(table_lines):
+        line, cursor = lines[at], 0
+        for cell in _row_cells(line)[1]:
+            start = line.index(cell, cursor)
+            cursor = start + len(cell)
+            line = line[:start] + blank_code_spans(cell) + line[cursor:]
+        out[at] = line
     return out
 
 
