@@ -45,7 +45,8 @@ Checks:
      older than pyproject.toml's requires-python floor: then the run prints one WARN
      counting the files and naming check_C among the checks not run for them
   E. Authored coverage (ERR): every __all__-exported symbol defined in-file
-     has a docstring — the corpus's symbol summaries (WARN until ADR-K-0008)
+     has a docstring — the corpus's symbol summaries. An export list it
+     cannot read whole is a WARN with its line; check_C judges __init__.py
   F. Tool specs governed (ERR) + accountability: config/project.json
      accountability.default_owner is judged on every run (a refused value is
      an ERR); a tool/agent doc's `TBD` owner, in any letter case, inherits it,
@@ -1733,11 +1734,25 @@ def _exported_names(tree):
     return out
 
 
+def _unread_exports(tree):
+    """The line of an export list _exported_names cannot read whole, or None."""
+    assignment, refused_line = _all_assignment(tree)
+    if assignment is None:
+        return refused_line
+    value = assignment.value
+    if isinstance(value, (ast.List, ast.Tuple)) and all(
+        _literal_str(elt) is not None for elt in value.elts
+    ):
+        return None
+    return assignment.lineno
+
+
 def check_E():
     """ERROR when an __all__-exported symbol defined in-file has no docstring.
     Authored docstrings are the canonical corpus summaries — a gap is a symbol
-    an agent can name but not explain. WARN until ADR-K-0008 promoted it (the
-    tree measured zero findings, so promotion cost nothing)."""
+    an agent can name but not explain. An export list it cannot read whole
+    is a WARN, not an ERROR, so that a generated project with such a module does
+    not turn red on update; check_C reports the list of an __init__.py."""
     for croot in CODE_ROOTS:
         base = os.path.join(ROOT, croot)
         if not os.path.isdir(base):
@@ -1753,6 +1768,14 @@ def check_E():
                 text, tree = parsed
                 if not _may_name_all(text):
                     continue
+                unread = _unread_exports(tree) if f != "__init__.py" else None
+                if unread is not None:
+                    warn(
+                        "%s:%d: check_E cannot judge exports: __all__ must be one "
+                        "plain top-level assignment of a list or tuple of string "
+                        "literals -- write the whole list as one assignment"
+                        % (rel(full), unread)
+                    )
                 exported = _exported_names(tree)
                 if not exported:
                     continue

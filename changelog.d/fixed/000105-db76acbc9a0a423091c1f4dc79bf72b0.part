@@ -1,0 +1,1 @@
+- `check_E` warns with the file and line of a module whose `__all__` it cannot read whole, such as one grown with `+=` or built from another list, where it used to pass the module in silence. Backlog: KEEL-ALLREAD-1.

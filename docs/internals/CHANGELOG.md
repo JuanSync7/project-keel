@@ -2549,6 +2549,7 @@ version rather than a bare commit:
   address; the whole address is compared as a digest, a trailing slash being the same one.
 - A test that skips through a local name for `pytest.skip` is no proof of a requirement.
 - Markdown prose readers blank code spans within each table cell, so backticks in separate cells cannot hide plan references or links; escaped pipes stay inside their cells and source offsets are preserved.
+- `check_E` warns with the file and line of a module whose `__all__` it cannot read whole, such as one grown with `+=` or built from another list, where it used to pass the module in silence. Backlog: KEEL-ALLREAD-1.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
