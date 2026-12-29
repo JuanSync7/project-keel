@@ -276,9 +276,9 @@ def dir_recursed(path, rel, patterns):
 
 
 def _is_pytestmark(stmt):
-    """Whether *stmt* assigns to `pytestmark` or adds to it."""
+    """Whether *stmt* assigns to `pytestmark`; _pytestmark_growth reads a change
+    in place, `+=` included."""
     targets = [target for target, _ in _plain_assignments(stmt)]
-    targets += [stmt.target] if isinstance(stmt, ast.AugAssign) else []
     return any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets)
 
 

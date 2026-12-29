@@ -168,7 +168,6 @@ def test_an_endpoint_that_answers_with_an_error_is_broken_not_absent(monkeypatch
     """HTTP 500 means the server is there and failing; skipping would hide a defect."""
     import urllib.error
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     def fail(req, timeout):
@@ -297,7 +296,6 @@ def test_an_unreachable_endpoint_is_named_without_its_path(monkeypatch):
     this message reaches logs and the eval report."""
     import urllib.error
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     def refuse(req, timeout):
@@ -378,7 +376,6 @@ def test_a_reply_that_is_not_json_is_broken_and_keeps_no_copy_of_the_body(monkey
     and an endpoint may echo the request's credential in it."""
     import io
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     monkeypatch.setattr(
@@ -728,7 +725,6 @@ def test_a_reply_within_the_cap_is_read_in_pieces_and_decoded(monkeypatch):
 
 
 def test_a_reply_past_the_cap_is_refused_before_it_is_all_read(monkeypatch):
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     # Each read hands out all it is asked for, so a read past the cap shows.
@@ -776,8 +772,8 @@ def test_transport_failures_have_only_safe_fields(monkeypatch, kind):
         raise raised
 
     monkeypatch.setattr(mod, "_urlopen", refuse)
-    owned = ModelUnavailable if kind == "url-error" else ModelError
-    with pytest.raises(owned) as caught:
+    # A URLError whose reason is no listed cause of absence fails the run too.
+    with pytest.raises(ModelError) as caught:
         mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 100)
     assert str(caught.value) == "https://llm.example:8443: " + type(raised).__name__
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
@@ -821,7 +817,6 @@ def test_http_response_json_depth_boundary(monkeypatch, extra):
 def test_incomplete_completion_is_refused_with_readable_reason(
     monkeypatch, reason, content
 ):
-    from models import ModelUnavailable
 
     allowing(monkeypatch, "llm.example")
     backend = get_model(
@@ -878,7 +873,6 @@ def test_short_http_body_is_refused_even_when_received_json_is_complete(monkeypa
     import http.client
     import io
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     reply = b'{"choices": []}'

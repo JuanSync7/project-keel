@@ -627,7 +627,7 @@ def test_every_tool_child_reads_its_limits_under_the_agent_root(tmp_path, monkey
         seen.append((argv[1], kwargs.get("root")))
         return Mock(returncode=0, stdout="[]", stderr="")
 
-    monkeypatch.setattr("agents.index_enforcer._brain.run_tool", run_tool)
+    monkeypatch.setattr("agents.gated_edits.run_tool", run_tool)
 
     enforce(root=str(tmp_path), execute=True)
 

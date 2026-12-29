@@ -1013,7 +1013,6 @@ _LIMIT_CASES = [
         False,
         False,
     ),
-    ("append", "pytestmark = []\npytestmark.append(pytest.mark.skip)\n", False, True),
     ("mark-alias", "marks = pytest.mark\n@marks.skip\n", False, False),
     (
         "conditional-import",

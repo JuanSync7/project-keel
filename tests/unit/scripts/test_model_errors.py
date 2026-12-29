@@ -185,7 +185,7 @@ def test_a_model_that_cannot_be_built_is_refused_before_the_agent_runs(
     ids=["exit", "timeout", "flood", "blank"],
 )
 def test_the_triage_hook_reports_each_way_the_model_process_fails(
-    monkeypatch, capsys, tmp_path, script
+    monkeypatch, capsys, tmp_path, request, script
 ):
     cli = importlib.import_module("scripts.hooks.on_stop_triage")
     adapter = importlib.import_module("models.claude_code_headless")
@@ -198,7 +198,12 @@ def test_the_triage_hook_reports_each_way_the_model_process_fails(
     monkeypatch.setattr(cli.model_budget, "cap", lambda root: 1)
     assert cli.main(["payload", "--execute", "--model", "claude-code-headless"]) == 1
     captured = capsys.readouterr()
-    assert "on_stop_triage: model call failed" in captured.err
+    said = {
+        "timeout": "the model call was ended at its limit",
+        "flood": "the model call was ended at its limit",
+    }
+    case = request.node.callspec.id
+    assert "on_stop_triage: " + said.get(case, "model call failed") in captured.err
     assert not captured.out
 
 

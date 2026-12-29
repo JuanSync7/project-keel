@@ -37,6 +37,7 @@ from models import (  # noqa: E402
     ModelUnavailable,
     RunNotApproved,
 )
+from module_identity import register_module  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
     ChildTimedOut,
@@ -141,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"on_stop_triage: model unavailable ({exc}); skipping")
     return ExitCode.OK
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())

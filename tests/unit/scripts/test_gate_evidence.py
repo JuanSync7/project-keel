@@ -1092,7 +1092,14 @@ def test_missing_git_inside_a_repository_refuses_before_any_write(
     line = _refusal(capsys)
     assert "git is not installed" in line and "evidence.dir" in line
     assert runner.calls == []
-    assert _snapshot(repo) == before
+    after = _snapshot(repo)
+    if guard == "snapshot":
+        # Git is lost after the ignore rule was read: the red record is already
+        # out, so no older green stands, and nothing else moved.
+        record = str((evidence / "verify.json").relative_to(repo))
+        assert json.loads(after.pop(record))["result"] == "fail"
+        before.pop(record)
+    assert after == before
 
 
 def test_a_git_that_fails_before_the_goals_is_refused_naming_its_status(
