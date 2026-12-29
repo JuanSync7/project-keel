@@ -17,7 +17,7 @@ def _is_inside(path: str, folder: str) -> bool:
     """Whether *path*, its links resolved, is below *folder*."""
     try:
         return os.path.realpath(path).startswith(folder)
-    except (OSError, TypeError, ValueError):  # noqa: DROP002 -- import skips an entry it cannot resolve; it keeps its place
+    except (OSError, TypeError, ValueError):  # noqa: DROP001 -- import skips an entry it cannot resolve; it keeps its place
         return False
 
 
