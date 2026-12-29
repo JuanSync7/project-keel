@@ -951,10 +951,6 @@ _INVENTORY = {
                 "dest.rglob('*.py')",
             ),
             (
-                "test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works",
-                "dest.rglob('*.py')",
-            ),
-            (
                 "test_generated_project_does_not_ship_keels_template_meta_tests",
                 "(dest / 'tests' / 'integration').glob('test_copier_*.py')",
             ),
