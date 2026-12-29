@@ -98,7 +98,7 @@ def test_restore_undoes_an_in_place_append():
 
 # State that outlives a run on purpose, by module and name, with the reason.
 _KEPT = {
-    ("check_structure.py", "_NODES"): "held weakly by tree: it goes when the tree goes",
+    ("spawn_flow.py", "_NODES"): "held weakly by tree: it goes when the tree goes",
     ("config_loader.py", "_ANNOUNCED"): "a default is announced once per process",
     ("expiring_tier.py", "_RECORD"): "off until a caller asks for a recording",
 }
