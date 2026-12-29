@@ -89,12 +89,12 @@ def test_versions_mode_prints_the_configured_node_and_python(capsys):
     assert capsys.readouterr().out == "node=20\npython=3.12\n"
 
 
-def test_versions_can_print_either_end_of_the_supported_pythons(capsys, monkeypatch):
+def test_versions_can_print_the_floor_or_the_configured_python(capsys, monkeypatch):
     monkeypatch.setattr(
         check_toolchain.check_python_version, "required_min", lambda root: (3, 12)
     )
-    loaded = dict(_config(20, "3.13"), canary={"python_newest": "3.15"})
-    for end, release in (("floor", "3.12"), ("newest", "3.15"), ("configured", "3.13")):
+    loaded = _config(20, "3.13")
+    for end, release in (("floor", "3.12"), ("configured", "3.13")):
         argv = ["versions", "--python", end]
         assert check_toolchain.main(argv, None, loaded) is ExitCode.OK
         assert capsys.readouterr().out == "node=20\npython=%s\n" % release

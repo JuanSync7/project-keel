@@ -683,10 +683,10 @@ version rather than a bare commit:
   `config/own-hosts.example.json` are now one sentence each, and what they said
   about a setting is in `docs/reference/settings.md` (#87).
 
-- Keel's own unit tests run every week, and on demand, on the oldest and the newest
-  Python it claims (issue #52): `requires-python`'s floor and `canary.python_newest`,
-  through `scripts/check_toolchain.py versions --python floor|newest`. The job is in
-  the keel-only `.github/workflows/canary.yml`, so no project receives it.
+- Keel's own unit tests run every week, and on demand, on the oldest Python it claims,
+  `requires-python`'s floor (issue #52), through `scripts/check_toolchain.py versions
+  --python floor`. The job is in the keel-only `.github/workflows/canary.yml`, so no
+  project receives it.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

@@ -1,4 +1,4 @@
-- Keel's own unit tests run every week, and on demand, on the oldest and the newest
-  Python it claims (issue #52): `requires-python`'s floor and `canary.python_newest`,
-  through `scripts/check_toolchain.py versions --python floor|newest`. The job is in
-  the keel-only `.github/workflows/canary.yml`, so no project receives it.
+- Keel's own unit tests run every week, and on demand, on the oldest Python it claims,
+  `requires-python`'s floor (issue #52), through `scripts/check_toolchain.py versions
+  --python floor`. The job is in the keel-only `.github/workflows/canary.yml`, so no
+  project receives it.

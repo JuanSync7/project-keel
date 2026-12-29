@@ -4,7 +4,7 @@ name: canary
 # as an update from the previous release tag, and that project's own make verify
 # runs. Weekly, not nightly: one run is four project verifies. Keel-only
 # (copier.yml `_exclude`): a generated project's `make canary` is a stub.
-# A second job runs keel's unit tests on the oldest and the newest Python.
+# A second job runs keel's unit tests on the oldest Python.
 on:
   schedule:
     - cron: "0 3 * * 1"        # Mondays at 03:00 UTC
@@ -18,16 +18,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The unit tests on both ends of the Pythons keel claims: the floor is
-  # pyproject.toml requires-python, the other config/project.json
-  # canary.python_newest. The releases between are inferred, not tested, and
-  # ci.yml tests toolchain.python on every push.
-  python-ends:
-    strategy:
-      # One end's failure must not hide the other's.
-      fail-fast: false
-      matrix:
-        end: [floor, newest]
+  # The unit tests on the oldest Python keel claims, pyproject.toml
+  # requires-python. ci.yml tests toolchain.python on every push, and
+  # python-next.yml owns toolchain.python_next.
+  python-floor:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -35,7 +29,7 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - id: toolchain
-        run: python3 scripts/check_toolchain.py versions --python ${{ matrix.end }} >> "$GITHUB_OUTPUT"
+        run: python3 scripts/check_toolchain.py versions --python floor >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6
         with:
           python-version: "${{ steps.toolchain.outputs.python }}"
