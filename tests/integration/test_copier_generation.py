@@ -871,15 +871,15 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
     tmp_path,
     generate,
 ):
-    """The other half: `models/` is NOT free to delete, and the README says so,
-    because code imports it: an error in a file that does is the README's own reason.
+    """The other half: `models/` is NOT free to delete, and the README says so.
 
     Three claims, all load-bearing. (1) The caveat is real — deleting `models/`
     alone must fail, or the README would be warning about nothing. (2) The remedy
     the README gives is complete: after the manifest is cleared, the ONLY thing
     left standing between the user and green is what the README says it is — the
     gate naming, by file and line, each doc that still links into the deleted
-    directory (check_Q). (3) Doing what those lines say leaves only the importing code.
+    directory (check_Q). (3) Doing what those lines say lands green, so a user who
+    follows the README is never stuck.
     """
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", frontend_stack="none")
@@ -920,22 +920,11 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
 
     r = _structure_gate(dest)
     dangling = _dangling_links_into(r.stdout, "models/")
-    importers = [
-        str(path.relative_to(dest))
-        for path in dest.rglob("*.py")
-        if "\nfrom models import " in path.read_text("utf-8")
+    others = [
+        ln
+        for ln in r.stdout.splitlines()
+        if ln.startswith("ERROR ") and ln not in dangling
     ]
-
-    def unexplained(gate_stdout, links):
-        return [
-            ln
-            for ln in gate_stdout.splitlines()
-            if ln.startswith("ERROR ")
-            and ln not in links
-            and ln.split(" ", 2)[1].split(":")[0] not in importers
-        ]
-
-    others = unexplained(r.stdout, dangling)
     assert not others, (
         "after the manifest fix the README documents, the gate still reports "
         "errors that are NOT the links-into-`models/` it says remain:\n"
@@ -949,8 +938,8 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
     for relpath, lineno in dangling.values():
         _unlink_line(dest / relpath, lineno)
     r = _structure_gate(dest)
-    assert "ERROR " in r.stdout and not unexplained(r.stdout, ()), (
-        "unlinking every line the gate named leaves more than the importing code:\n"
+    assert r.returncode == 0, (
+        "unlinking every line the gate named does not produce a green gate:\n"
         + r.stdout
         + r.stderr
     )
