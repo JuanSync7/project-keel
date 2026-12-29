@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The bounded-convergence record for the defects bedrock-platform, the first real project generated from keel, reported back — a red gate on arrival, unknown directories the gate never sees, make targets whose effect nobody declares, and child processes that inherit every credential — plus the command that checks any keel-generated project for all of them. It keeps the queue, the rulings and the open items; each campaign's slices and passes live in its own document under `docs/internals/campaigns/`.
 id: docs-design-downstream-feedback
 created: 2026-10-06
-updated: 2026-12-25
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -114,19 +114,15 @@ Found during the slices and deliberately not started:
 - **A child can read its parent's environment** from `/proc/$PPID/environ`
   while `kernel.yama.ptrace_scope` is 0; closing that is an OS-identity or
   container control, outside keel.
-- **The generation and update clone refuses non-ignored untracked files.**
-  `tests/hermetic_git.py` `clone_including_worktree` checks for them before
-  cloning, lists the first ten paths and their total count, and names both
-  `.git/info/exclude` for scratch paths and `git add -N` for files the clone
-  needs. Its `git diff-index -p --binary --find-renames HEAD` patch carries
-  tracked edits, staged files and intent-to-add files without refreshing the
-  source index. The clone's replay commit receives the gate run's date through
-  `commit_dates(build_child_env())`. The regression
-  cases in `tests/integration/test_hermetic_git_clone.py` reproduce the old
-  silent omission and verify refusal before a destination exists, ignored-file
-  tolerance, patch parity with `git diff HEAD` for modified, deleted, renamed,
-  mode-changed, binary, intent-to-add and content-identical touched files,
-  an unchanged source index with stale file stats, and yesterday's gate date.
+- **The generation and update clone carries files git does not know yet.**
+  `tests/hermetic_git.py` `clone_including_worktree` copies each untracked file
+  git would not ignore, so a scratch path stays out only through
+  `.git/info/exclude`. Its `git diff-index -p --binary --find-renames HEAD`
+  patch carries tracked edits, staged files and intent-to-add files without
+  refreshing the source index. The clone's
+  replay commit receives the gate run's date through
+  `commit_dates(build_child_env())`.
+  `tests/integration/test_hermetic_git_clone.py` proves each of these.
 - **check_N caps its report at five lines** with `[:5]` and says nothing about
   the rest; the audit names the cap, but the check should print the count.
 - **The audit judges `config/practices.json` and the `Makefile` before the

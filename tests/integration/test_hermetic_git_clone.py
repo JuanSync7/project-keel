@@ -1,8 +1,8 @@
 """
-title: Integration — a template clone refuses files its patch cannot carry
+title: Integration — a clone of the working tree carries every file a commit would
 kind: tests
 layer: n/a
-summary: A non-ignored untracked file stops cloning before a destination exists; ignored local files do not stop it, and tracked edits and intent-to-add files reach the clone without changing the source index.
+summary: Tracked edits, staged files and files not yet added to git reach the clone without changing the source index; ignored local files stay out.
 """
 
 import datetime
@@ -47,36 +47,43 @@ def _git(root, *argv):
 
 
 @pytest.mark.parametrize("name", ["new.py", "nested/new file.py", "line\nbreak.py"])
-def test_untracked_files_refuse_before_cloning(source, tmp_path, name):
+def test_an_untracked_file_reaches_the_clone_as_a_commit_would_take_it(
+    source, tmp_path, name
+):
     path = source / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("untracked\n", encoding="utf-8")
+    path.chmod(0o755)
     before = (source / ".git/index").read_bytes()
     dest = tmp_path / "clone"
-    with pytest.raises(AssertionError, match="untracked") as refused:
-        hermetic_git.clone_including_worktree(source, dest, tmp_path)
-    message = str(refused.value)
-    assert repr(name) in message
-    assert "1 non-ignored untracked" in message
-    assert ".git/info/exclude" in message
-    assert "git add -N" in message
-    assert not dest.exists()
+    hermetic_git.clone_including_worktree(source, dest, tmp_path)
+    assert (dest / name).read_text(encoding="utf-8") == "untracked\n"
+    assert (dest / name).stat().st_mode & 0o111
+    assert _git(dest, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", name) == (
+        name.encode() + b"\0"
+    )
+    assert _git(dest, "status", "--porcelain") == b""
     assert (source / ".git/index").read_bytes() == before
 
 
-def test_untracked_refusal_lists_only_the_first_ten_paths(source, tmp_path):
-    names = ["new-%02d.txt" % n for n in range(12)]
-    for name in names:
-        (source / name).write_text("untracked\n", encoding="utf-8")
-    with pytest.raises(AssertionError, match="untracked") as refused:
-        hermetic_git.clone_including_worktree(source, tmp_path / "clone", tmp_path)
-    message = str(refused.value)
-    assert "12 non-ignored untracked" in message
-    for name in names[:10]:
-        assert repr(name) in message
-    for name in names[10:]:
-        assert repr(name) not in message
-    assert "first 10" in message
+def test_an_untracked_link_is_carried_as_a_link(source, tmp_path):
+    (source / "dangling").symlink_to("nowhere")
+    dest = tmp_path / "clone"
+    hermetic_git.clone_including_worktree(source, dest, tmp_path)
+    assert os.readlink(dest / "dangling") == "nowhere"
+
+
+def test_an_untracked_nested_repository_leaves_an_empty_directory(source, tmp_path):
+    """What a clone of the commit `git add` would make holds: the link, no file."""
+    nested = source / "nested"
+    nested.mkdir()
+    _git(nested, "init", "-q")
+    (nested / "inner.txt").write_text("another repository\n", encoding="utf-8")
+    _git(nested, "add", ".")
+    _git(nested, "commit", "-qm", "inner")
+    dest = tmp_path / "clone"
+    hermetic_git.clone_including_worktree(source, dest, tmp_path)
+    assert list((dest / "nested").iterdir()) == []
 
 
 def test_replay_commit_uses_yesterdays_gate_date(source, tmp_path, monkeypatch):

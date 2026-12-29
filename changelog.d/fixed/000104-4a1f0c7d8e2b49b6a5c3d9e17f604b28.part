@@ -1,0 +1,1 @@
+- `make verify` passes with a new file git does not know yet: the effect test's clone carries each such file instead of refusing it after minutes.

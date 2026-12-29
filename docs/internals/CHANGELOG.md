@@ -2415,6 +2415,7 @@ version rather than a bare commit:
 - A saved agent run and its refusal hold only the scheme, host and port of a model's
   address; the whole address is compared as a digest, a trailing slash being the same one.
 - A test that skips through a local name for `pytest.skip` is no proof of a requirement.
+- `make verify` passes with a new file git does not know yet: the effect test's clone carries each such file instead of refusing it after minutes.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

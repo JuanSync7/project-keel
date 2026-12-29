@@ -15,6 +15,7 @@ freshness check would call them stale.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 
@@ -157,8 +158,10 @@ def clone_including_worktree(src, dest, work):
 
     `git diff-index -p --binary --find-renames HEAD` covers modifications,
     deletions and files already `git add`ed without refreshing the source index.
-    A non-ignored untracked file is refused before cloning, because that patch
-    cannot carry it; `git add -N` makes it visible without staging its contents.
+    That patch cannot carry a file git does not know yet, so each one git would
+    not ignore is copied over it. A nested repository leaves an empty directory,
+    as a clone of its gitlink does. So `make verify` runs before `git commit`, the
+    order AGENTS.md gives.
 
     The clone is also a CLEAN checkout, which is the condition generation
     determinism is stated under: copier renders a dirty template by committing it
@@ -190,13 +193,6 @@ def clone_including_worktree(src, dest, work):
         return r.stdout
 
     untracked = _git("ls-files", "--others", "--exclude-standard", "-z", cwd=src)
-    paths = untracked.split("\0")[:-1]
-    assert not paths, (
-        "cannot clone a working tree with %d non-ignored untracked files "
-        "(first 10): %s; add scratch paths to .git/info/exclude, or use "
-        "git add -N for files that belong in the clone, then retry"
-        % (len(paths), ", ".join(repr(path) for path in paths[:10]))
-    )
     _git("clone", "--quiet", "--no-hardlinks", str(src), str(dest), cwd=work)
     patch = subprocess.run(
         ("git", "diff-index", "-p", "--binary", "--find-renames", "HEAD"),
@@ -217,5 +213,13 @@ def clone_including_worktree(src, dest, work):
             "could not replay the working tree onto its clone:\n"
             + applied.stderr.decode("utf-8", "replace")
         )
+    for rel in untracked.split("\0")[:-1]:
+        source, copied = os.path.join(str(src), rel), os.path.join(str(dest), rel)
+        os.makedirs(os.path.dirname(copied), exist_ok=True)
+        if not rel.endswith("/"):
+            shutil.copy2(source, copied, follow_symlinks=False)
+    if untracked:
+        _git("add", "--all", cwd=dest)
+    if _git("status", "--porcelain", cwd=dest):
         _git("commit", "--quiet", "-m", "uncommitted working tree under test", cwd=dest)
     return dest
