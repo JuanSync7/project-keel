@@ -529,17 +529,40 @@ _NODES: "weakref.WeakKeyDictionary[ast.AST, List[ast.AST]]" = (
 )
 
 
-def nodes(tree):
-    """ast.walk(*tree*), listed once for as long as *tree* lives: every reader of
-    Python here asks for all the nodes of a module many times. The caller changes
-    neither *tree* nor its nodes afterwards."""
+# Fields that hold a context, an operator or a plain string: a third of the nodes
+# of a module are the first two, they hold nothing, and no reader asks for one.
+_FIELDS_LEFT_OUT = frozenset(("ctx", "op", "ops", "id", "attr", "kind"))
+
+
+def _child_nodes(node):
+    """ast.iter_child_nodes(*node*) as a list, without contexts and operators.
+    One list for each node takes half the time of the two generators ast runs."""
+    out = []
+    for name in node._fields:
+        if name in _FIELDS_LEFT_OUT:
+            continue
+        value = getattr(node, name, None)
+        if isinstance(value, ast.AST):
+            out.append(value)
+        elif isinstance(value, list):
+            out.extend([item for item in value if isinstance(item, ast.AST)])
+    return out
+
+
+def nodes(tree, *kinds):
+    """ast.walk(*tree*) without contexts and operators, in the same order: every
+    node, or those whose class is one of *kinds*. Listed once for as long as
+    *tree* lives: every reader of Python here asks for the nodes of a module many
+    times. The caller changes neither *tree* nor its nodes afterwards."""
     below = _NODES.get(tree)
     if below is None:
-        below = list(ast.iter_child_nodes(tree))
+        below = _child_nodes(tree)
         for node in below:  # grows as it is read, which is ast.walk's queue
-            below.extend(ast.iter_child_nodes(node))
+            below.extend(_child_nodes(node))
         # Without *tree* itself, or the entry would keep its own key alive.
         _NODES[tree] = below
+    if kinds:
+        return [node for node in [tree] + below if node.__class__ in kinds]
     return [tree] + below
 
 
@@ -1389,12 +1412,24 @@ def check_B():
         )
 
 
+# Every node class that binds a name; the match patterns exist from 3.10 on.
+_BINDERS = frozenset(
+    (ast.Name, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import)
+    + (ast.ImportFrom, ast.arg, ast.ExceptHandler, ast.Global, ast.Nonlocal)
+    + tuple(
+        getattr(ast, name)
+        for name in ("MatchAs", "MatchStar", "MatchMapping")
+        if hasattr(ast, name)
+    )
+)
+
+
 def _all_assignment(tree):
     """(assignment, refused_line) for one direct top-level `__all__` assignment.
     Any other occurrence at any depth refuses the module's export declaration.
     Comments, string contents and attributes on other objects are not names."""
     occurrences = []
-    for node in nodes(tree):
+    for node in nodes(tree, *_BINDERS):
         names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
         occurrences.extend(node for name in names if name == "__all__")
     occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
@@ -1561,14 +1596,14 @@ def _absolute_import_origins(tree):
     """{name: every dotted origin an absolute import gives it} over the whole
     file, whatever the scope: a superset of what _Module resolves a name to."""
     out: Dict[str, Set[str]] = {}
-    for node in nodes(tree):
+    for node in nodes(tree, ast.Import, ast.ImportFrom):
         if isinstance(node, ast.Import):
             for a in node.names:
                 head = a.name.split(".")[0]
                 out.setdefault(a.asname or head, set()).add(
                     a.name if a.asname else head
                 )
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+        elif node.module and not node.level:
             for a in node.names:
                 out.setdefault(a.asname or a.name, set()).add(
                     node.module + "." + a.name
@@ -1610,7 +1645,7 @@ def check_D():
                 tree = parsed[1]
                 module = None
                 origins = _absolute_import_origins(tree)
-                for node in nodes(tree):
+                for node in nodes(tree, ast.ImportFrom, ast.Import, ast.Attribute):
                     if isinstance(node, ast.ImportFrom):
                         for finding in _private_submodule_findings(full, node):
                             err(finding)
@@ -1629,7 +1664,7 @@ def check_D():
                                     "crosses a package boundary"
                                     % (rel(full), node.lineno, alias.name)
                                 )
-                    elif isinstance(node, ast.Attribute) and _private_name(node.attr):
+                    elif _private_name(node.attr):
                         if not _may_reach_a_package(node, origins):
                             continue
                         if module is None:
@@ -2922,9 +2957,7 @@ def _foreign_exception_raises(tree, local_tops, stdlib_mods, pragma):
     on 'foreign import', not on a name suffix (CONVENTIONS §18)."""
     module = _once(_Module, tree, ())
     out = []
-    for node in nodes(tree):
-        if not isinstance(node, ast.Raise):
-            continue
+    for node in nodes(tree, ast.Raise):
         name = _raised_root_name(node.exc)
         target = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
         if name is None:
@@ -3138,7 +3171,7 @@ def _bound_names(node):
 def _binding_lines(tree):
     """Every binding's line, by name, in source order across all scopes."""
     out = {}
-    for node in nodes(tree):
+    for node in nodes(tree, *_BINDERS):
         for name in _bound_names(node):
             out.setdefault(name, []).append(node.lineno)
     return {name: sorted(lines) for name, lines in out.items()}
@@ -3152,7 +3185,7 @@ def _binding_map(tree, binding_lines=None):
     if binding_lines is None:
         binding_lines = _binding_lines(tree)
     out = {}
-    for node in nodes(tree):
+    for node in nodes(tree, ast.ImportFrom, ast.Import):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top = node.module.split(".")[0]
             for a in node.names:
@@ -3268,9 +3301,7 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     binding_lines = _binding_lines(tree)
     binding = _binding_map(tree, binding_lines)
     out = []
-    for node in nodes(tree):
-        if not isinstance(node, ast.ClassDef):
-            continue
+    for node in nodes(tree, ast.ClassDef):
         if not _class_is_marked(node, marker_cols, lines):
             continue
         kw = _class_kw_line(node, lines)
@@ -3389,9 +3420,7 @@ def _naked_tensor_params(tree, text, base_types):
     shape_lines = _shape_comment_lines(text)
     pragma = _practice_ok_lines(text)
     out = []
-    for fn in nodes(tree):
-        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
+    for fn in nodes(tree, ast.FunctionDef, ast.AsyncFunctionDef):
         lo, hi = _func_header_span(fn)
         # An inline body shares the closing colon's line, including on 3.6.
         hi = max(hi, _header_end_line(fn.lineno, text.split("\n")))
@@ -4628,6 +4657,16 @@ def _ruff_range(comment):
     return action.strip(), tuple(c.strip() for c in codes.split(",") if c.strip())
 
 
+def _may_open_ruff_range(text):
+    """True when a line of *text* is a comment _open_ruff_ranges may report, or
+    looks like one inside a string; where none is, *text* need not be tokenized."""
+    return ("disable" in text or "file-ignore" in text) and any(
+        (_ruff_range(line) or ("",))[0] in ("disable", "file-ignore")
+        for line in text.split("\n")
+        if line.startswith("#")
+    )
+
+
 def _open_ruff_ranges(tokens):
     """[(line, codes)] of each suppression that runs to the end of the file.
     Measured with the pinned Ruff: a `disable` at column 0 does unless a later
@@ -4685,7 +4724,7 @@ def _ruff_source_findings(practices):
             if fnmatch.fnmatchcase(path, pattern) and _is_name_list(codes)
             for code in codes
         }
-        ranged = "disable" in text or "file-ignore" in text
+        ranged = _may_open_ruff_range(text)
         if not (ranged or _RUFF_FILE_DIRECTIVE.search(text)) and _parses(text):
             continue
         try:
@@ -5561,11 +5600,26 @@ def _link_findings(relpath, text, files, tree, anchors_of=None):
     return errs
 
 
+def _section_cites(text):
+    """_SECTION_CITE's matches in *text*. The pattern tries every word as a path,
+    so each search starts at the line the next section sign's path is on."""
+    end = 0
+    while True:
+        sign = text.find("§", end)
+        if sign < 0:
+            return
+        start = end + text[end:sign].rstrip().rfind("\n") + 1
+        m = _SECTION_CITE.search(text, start)
+        if m is None:
+            return
+        yield m
+        end = m.end()
+
+
 def _citation_findings(relpath, text, files, tree, sections_of):
     errs = []
     base = posixpath.dirname(relpath)
-    # A citation holds a section sign; without one the pattern still tries every path.
-    for m in _SECTION_CITE.finditer(text if "§" in text else ""):
+    for m in _section_cites(text):
         lineno = text.count("\n", 0, m.start(2)) + 1
         if not _ASCII_NUMBER.fullmatch(m.group(2)):
             errs.append(
@@ -6964,9 +7018,7 @@ def _write_sites(tree):
     atomic_calls = _atomic_writer_calls(tree)
     module = _once(_Module, tree, ())
     sites = []
-    for node in nodes(tree):
-        if not isinstance(node, ast.Call):
-            continue
+    for node in nodes(tree, ast.Call):
         func = node.func
         callee = ""
         if isinstance(func, ast.Name):
@@ -7029,7 +7081,7 @@ def _atomic_writer_calls(tree):
     """
     calls = {}
     writers = atomic_write.__all__
-    for node in nodes(tree):
+    for node in nodes(tree, ast.Import, ast.ImportFrom):
         if isinstance(node, ast.Import):
             imports = [
                 (a, a.name, True)
@@ -8495,7 +8547,8 @@ def _command_calls(words, moved, feeds_make):
 def _line_calls(line, source):
     """(goals, unresolved) of one line of shell text. *source* is the text it was
     read from, for what reaches a shell through a pipe."""
-    commands, complete = _recipe_commands(line)
+    # Four checks read the same recipes, and no reader changes the answer.
+    commands, complete = _once(_recipe_commands, line)
     if not complete and _RECURSE.search(line.replace("$$", "$")):
         return [], [line.strip()]
     feeds_make = bool(_RECURSE.search(source.replace("$$", "$")))
@@ -10342,7 +10395,7 @@ def _scope_nodes(scope):
     elif isinstance(scope, ast.ClassDef):
         todo = list(scope.body)
     else:
-        todo = list(ast.iter_child_nodes(scope))
+        todo = _child_nodes(scope)
     while todo:
         node = todo.pop()
         out.append(node)
@@ -10373,7 +10426,7 @@ def _scope_nodes(scope):
         if isinstance(scope, _COMPREHENSIONS) and node is scope.generators[0]:
             todo.extend([node.target] + node.ifs)
             continue
-        todo.extend(ast.iter_child_nodes(node))
+        todo.extend(_child_nodes(node))
     return out
 
 
@@ -10410,7 +10463,7 @@ class _Module(object):
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
         for node in nodes(tree):
-            for child in ast.iter_child_nodes(node):
+            for child in _child_nodes(node):
                 self.parents[id(child)] = node
         self.top = self._visit(tree, None)
         for scope in self.scopes:
@@ -10421,6 +10474,14 @@ class _Module(object):
                     scope.declared_nonlocal.update(node.names)
         for scope in self.scopes:
             self._collect(scope)
+        # Every name an import binds in some scope. lookup() answers nothing for
+        # any other name, and most names a chain opens with are such.
+        self.imported = {
+            name
+            for s in self.scopes
+            for name, origins in s.origins.items()
+            if any(origins)
+        }
         self._tainted: Optional[Set[Tuple[int, str]]] = None
 
     def _visit(self, node, parent):
@@ -10522,6 +10583,8 @@ class _Module(object):
             for gen in scope.node.generators:
                 loop_vars.update(id(n) for n in ast.walk(gen.target))
         for node in scope.nodes:
+            if node.__class__ not in _BINDERS:
+                continue
             if isinstance(node, ast.Import):
                 for a in node.names:
                     head = a.name.split(".")[0]
@@ -10660,7 +10723,7 @@ class _Module(object):
         while isinstance(node, ast.Attribute):
             parts.append(node.attr)
             node = node.value
-        if not isinstance(node, ast.Name):
+        if not isinstance(node, ast.Name) or node.id not in self.imported:
             return None, None, ""
         scope = self.scope_of(node)
         kind, value = self.lookup(node.id, scope)
@@ -10853,12 +10916,9 @@ class _Module(object):
 
     def references(self):
         """[(lineno, origin)] for every spawn API named without being called."""
-        typed = self._type_positions()
-        out = []
-        for node in nodes(self.tree):
-            if not isinstance(node, (ast.Name, ast.Attribute)):
-                continue
-            if not isinstance(node.ctx, ast.Load) or id(node) in typed:
+        found = []
+        for node in nodes(self.tree, ast.Name, ast.Attribute):
+            if not isinstance(node.ctx, ast.Load):
                 continue
             up = self.parents.get(id(node))
             if isinstance(up, ast.Call) and up.func is node:
@@ -10867,8 +10927,9 @@ class _Module(object):
                 continue  # the middle of a longer chain (`subprocess.run.__doc__`)
             origin = self.dotted(node)
             if _spawn_kind(origin):
-                out.append((node.lineno, origin))
-        return out
+                found.append((node, origin))
+        typed = self._type_positions() if found else ()
+        return [(n.lineno, origin) for n, origin in found if id(n) not in typed]
 
 
 def _written_names(target):
@@ -10924,11 +10985,10 @@ def spawn_sites(source, helper_modules=()):
     if mod is None:
         return []
     sites = []
-    for node in nodes(mod.tree):
-        if isinstance(node, ast.Call):
-            api = mod.spawn_api(node)
-            if api:
-                sites.append((node.lineno, api[1]))
+    for node in nodes(mod.tree, ast.Call):
+        api = mod.spawn_api(node)
+        if api:
+            sites.append((node.lineno, api[1]))
     return sorted(sites)
 
 
@@ -10967,9 +11027,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                 % (relpath, lineno, origin, _ADR_0012),
             )
         )
-    for node in nodes(mod.tree) if calls is None else calls:
-        if not isinstance(node, ast.Call):
-            continue
+    for node in nodes(mod.tree, ast.Call) if calls is None else calls:
         where = "%s:%d: " % (relpath, node.lineno)
         if mod.is_copy_call(node) and _can_pass_root(node):
             found.append(
@@ -11193,7 +11251,7 @@ class _SpawnAliases(object):
 
 def _spawn_flow_module(mod, relpath):
     """Add receiver findings and parent-to-extra parameter reachability only."""
-    calls = [node for node in nodes(mod.tree) if isinstance(node, ast.Call)]
+    calls = nodes(mod.tree, ast.Call)
     aliases = _SpawnAliases(mod)
     resolved = [
         c for c in calls if not mod.spawn_api(c) and _spawn_kind(aliases.origin(c.func))
@@ -11419,7 +11477,7 @@ def _helper_import_findings(source, path, manifest, copy_names):
     mod = _parse_module(source, copy_names)
     if mod is None:
         return []
-    calls = [node for node in nodes(mod.tree) if mod.is_helper_call(node)]
+    calls = [n for n in nodes(mod.tree, ast.Call) if mod.is_helper_call(n)]
     if not calls:
         return []
     block = manifest.get("import_layers")
@@ -11560,9 +11618,7 @@ def check_X():
             spawns = (
                 spawns
                 or bool(extra)
-                or any(
-                    mod.spawn_api(n) for n in nodes(mod.tree) if isinstance(n, ast.Call)
-                )
+                or any(mod.spawn_api(n) for n in nodes(mod.tree, ast.Call))
             )
             findings.extend(_spawn_module_findings(mod, path))
         if isinstance(manifest, dict):

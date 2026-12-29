@@ -1,0 +1,3 @@
+- An MCP request that holds `NaN`, `Infinity` or a number past the largest float
+  is answered with a parse error, -32700. An id of that kind used to be echoed,
+  which made the answer a line other JSON parsers refuse.

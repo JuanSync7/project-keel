@@ -168,6 +168,7 @@ class Showcase:
             ],
         ] = {}
         self._tls = threading.local()
+        self._reading_lock = threading.Lock()
         self._walk_refusal: Exception | None = None
         self._walk_refusal_lock = threading.Lock()
 
@@ -177,15 +178,19 @@ class Showcase:
         reads each file once and shares what it found, so a caller that asks
         for many nodes in turn (the static export, llms-full.txt) does not
         read the tree again for each. An accessor called outside one opens
-        its own, so nothing a request reads outlives it. Per thread."""
+        its own, so nothing a request reads outlives it. Per thread, and one
+        thread at a time: a reading is thousands of short system calls, and
+        four at once took six times as long as the same four in turn (measured
+        over this repo's own corpus)."""
         if getattr(self._tls, "reading", None) is not None:
             yield
             return
-        self._tls.reading = _Reading(self._root, self._leave_out, self._rules)
-        try:
-            yield
-        finally:
-            self._tls.reading = None
+        with self._reading_lock:
+            self._tls.reading = _Reading(self._root, self._leave_out, self._rules)
+            try:
+                yield
+            finally:
+                self._tls.reading = None
 
     def _served_now(self, n: dict[str, Any]) -> bool:
         # Asked on every read, not once at load: the router reloads only when

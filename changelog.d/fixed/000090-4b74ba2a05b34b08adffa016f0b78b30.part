@@ -1,0 +1,3 @@
+- The index enforcer stores a model's summary on one line. A reply of several
+  lines was stored as it came, so a heading in it became a heading of
+  `wiki/llms.txt`.

@@ -1,0 +1,7 @@
+- **A commit's two slowest Python checks do less work, with the same findings.**
+  `scripts/check_structure.py` lists a module's nodes without contexts and
+  operators, asks for a node by its class, resolves a name only when an import
+  binds it, reads a section citation from its own line, and reads each recipe
+  once. `scripts/config_loader.py` names the paths of a config file only when the
+  file holds a non-finite number, and `scripts/jobs/review_docs.py` builds two
+  child environments for one git read, not three.

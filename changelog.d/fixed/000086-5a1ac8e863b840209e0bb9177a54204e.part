@@ -1,0 +1,3 @@
+- What an MCP tool handler prints goes to stderr, never into the JSON-RPC answers
+  on stdout, and an MCP server refuses to start with two tools of one name: both
+  were listed and only the last could be called.

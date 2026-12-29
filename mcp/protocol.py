@@ -6,14 +6,17 @@ summary: The MCP protocol with no dependency: a Tool and ToolServer model, and t
 
 Arguments are checked against the tool's schema before its handler runs, and a
 schema with an unknown keyword is refused at registration. A line that is too long,
-not UTF-8 or not JSON is answered with -32700 and the loop goes on. A result JSON
-cannot hold is a tool error, never the end of the server. A stop signal during a
-request takes effect after its response.
+not UTF-8 or not JSON (NaN and Infinity are not) is answered with -32700 and the
+loop goes on. A result JSON cannot hold is a tool error, never the end of the
+server. A stop signal during a request takes effect after its response.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import math
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,7 +62,8 @@ _DROP_BYTES = 65536
 
 
 class InvalidSchema(ValueError):
-    """A tool schema the validator cannot judge at registration."""
+    """A tool refused at registration: a schema the validator cannot judge, or
+    a name another tool of the server has."""
 
 
 # Left out, as opposed to None: MCP declares ``arguments`` of tools/call optional,
@@ -95,6 +99,8 @@ class ToolServer:
             fault = _schema_fault(tool.name, tool.input_schema)
             if fault is not None:
                 raise InvalidSchema(fault)
+            if sum(t.name == tool.name for t in tools) > 1:
+                raise InvalidSchema("two tools are named %s" % tool.name)
         self.name = name
         self.tools = tools
         self._by_name = {t.name: t for t in tools}
@@ -389,6 +395,15 @@ def _read_line(rx: BinaryIO, max_bytes: int) -> Optional[bytes]:
     return None
 
 
+def _finite(text: str) -> float:
+    """The number *text* writes; ValueError for NaN, an infinity or a number
+    past the largest float, which no JSON answer could hold."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("%s is no number JSON can hold" % text)
+    return value
+
+
 def _answer(server: ToolServer, line: Optional[bytes]) -> Optional[dict]:
     """The response to one line of the wire; None, a line past the limit, is a
     parse error like any other line that yields no request."""
@@ -400,7 +415,9 @@ def _answer(server: ToolServer, line: Optional[bytes]) -> Optional[dict]:
             % ".".join(_MAX_REQUEST),
         )
     try:
-        msg = json.loads(line.decode("utf-8"))
+        msg = json.loads(
+            line.decode("utf-8"), parse_float=_finite, parse_constant=_finite
+        )
         config_loader.check_json_depth(msg)
     except (ValueError, RecursionError) as exc:
         # JSON-RPC 2.0 answers a line it cannot parse with a null id, since
@@ -417,8 +434,8 @@ def serve_stdio(
     max_bytes: Optional[int] = None,
 ) -> None:
     """Run the server over newline-delimited JSON-RPC on stdin/stdout until
-    stdin ends, or, with *owner*, until a stop signal: at once while waiting
-    for a line, after the response while handling one. *stdin* is a binary
+    stdin ends or the client stops reading, or, with *owner*, until a stop
+    signal: at once while waiting for a line, after the response while handling one. *stdin* is a binary
     stream, so a byte that is not UTF-8 is a line to refuse rather than an
     error of the read; *max_bytes* bounds one line, this checkout's
     transports.mcp.max_request_bytes when None.
@@ -443,10 +460,17 @@ def serve_stdio(
             return
         if line is not None and not line.strip():
             continue
-        response = _answer(server, line)
+        # stdout is the wire, so what a tool handler prints goes to stderr.
+        with contextlib.redirect_stdout(sys.stderr):
+            response = _answer(server, line)
         if response is not None:
-            tx.write(json.dumps(response) + "\n")
-            tx.flush()
+            try:
+                tx.write(json.dumps(response) + "\n")
+                tx.flush()
+            except BrokenPipeError:  # noqa: DROP001 -- the client is gone, which ends the session as a closed stdin does
+                # The unsent bytes stay buffered and would fail again at exit.
+                os.dup2(os.open(os.devnull, os.O_WRONLY), tx.fileno())
+                return
 
 
 def run_stdio_server(server: ToolServer, root: Optional[str] = None) -> None:
