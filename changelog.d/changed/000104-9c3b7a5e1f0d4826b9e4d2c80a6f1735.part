@@ -1,0 +1,1 @@
+- `make gate-baseline` is for a project `copier update` has reached: in one that was never updated it exits 2, and a finding's line says to fix it. A project that adopts keel over older code has no grace before its first update.

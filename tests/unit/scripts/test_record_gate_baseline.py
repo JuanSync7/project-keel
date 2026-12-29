@@ -314,22 +314,9 @@ def test_a_deleted_committed_baseline_is_refused_by_the_real_git_check(
     tmp_path, monkeypatch
 ):
     """The default check asks git: a committed baseline removed with `rm`, or
-    with `git rm`, is refused; a project that never had one may write it."""
-    work = tmp_path / "work"
-    work.mkdir()
-    env = hermetic_git.git_env(work)
-    for key, value in hermetic_git.git_env_vars(work).items():
-        monkeypatch.setenv(key, value)
-    root = _project(tmp_path)
-
-    def git(*argv):
-        subprocess.run(
-            ["git", *argv], cwd=str(root), env=env, check=True, capture_output=True
-        )
-
-    git("init", "-q")
-    git("add", "-A")
-    git("commit", "-q", "-m", "generated")
+    with `git rm`, is refused; an updated project that never had one may write it."""
+    root, git = _generated(tmp_path, monkeypatch)
+    _move_commit(root)
     runner = _runner(_record([_A]))
     assert rgb.main([], root=str(root), runner=runner) == ExitCode.OK
     git("add", "-A")
@@ -339,6 +326,77 @@ def test_a_deleted_committed_baseline_is_refused_by_the_real_git_check(
     git("rm", "-q", "--cached", _BASELINE)
     assert rgb.main([], root=str(root), runner=runner) == ExitCode.FAILED
     assert not (root / _BASELINE).exists()
+
+
+def _generated(tmp_path, monkeypatch):
+    """(a project committed once, a git that runs in it)."""
+    work = tmp_path / "work"
+    work.mkdir()
+    env = hermetic_git.git_env(work)
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    root = _project(tmp_path)
+
+    def git(*argv, cwd=root):
+        subprocess.run(
+            ["git", *argv], cwd=str(cwd), env=env, check=True, capture_output=True
+        )
+
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "generated")
+    return root, git
+
+
+def _move_commit(root):
+    answers = root / ".copier-answers.yml"
+    text = answers.read_text(encoding="utf-8")
+    answers.write_text(text.replace("v0.2.0", "v0.3.0"), encoding="utf-8")
+
+
+def _offered(root):
+    """Whether the tier offers the baseline for a finding, held to the writer
+    giving the same answer."""
+    (line,) = expiring_tier.judge(_CHECK, [_A], str(root), _DAY_BEFORE_CEILING).red
+    status = rgb.main([], root=str(root), runner=_runner(_record([_A])))
+    written = (root / _BASELINE).exists()
+    assert status == (ExitCode.OK if written else ExitCode.USAGE)
+    assert written == ("run `make gate-baseline` once" in line), line
+    (root / _BASELINE).unlink(missing_ok=True)
+    return written
+
+
+def test_only_an_updated_project_is_offered_the_baseline(tmp_path, monkeypatch, capsys):
+    """In a project no update has reached, every finding is in code written under
+    today's rules, so it is fixed and never recorded."""
+    root, git = _generated(tmp_path, monkeypatch)
+    assert not _offered(root)
+    assert "no `copier update`" in capsys.readouterr().err
+    answers = root / ".copier-answers.yml"
+    answers.write_text(answers.read_text() + "shell: true\n", encoding="utf-8")
+    git("commit", "-q", "-am", "another answer, the same template")
+    assert not _offered(root)
+    _move_commit(root)
+    assert _offered(root), "an update not yet committed"
+    git("commit", "-q", "-am", "updated")
+    assert _offered(root), "an update in the history"
+
+
+def test_a_project_whose_history_is_cut_off_keeps_its_grace(tmp_path, monkeypatch):
+    """A shallow clone holds one version of the answers file whatever happened
+    before, so it cannot show that no update came."""
+    root, git = _generated(tmp_path, monkeypatch)
+    _move_commit(root)
+    git("commit", "-q", "-am", "updated")
+    shallow = tmp_path / "shallow"
+    git("clone", "-q", "--depth", "1", root.as_uri(), str(shallow), cwd=tmp_path)
+    assert _offered(shallow)
+
+
+def test_a_project_before_its_first_commit_was_never_updated(tmp_path, monkeypatch):
+    root, git = _generated(tmp_path, monkeypatch)
+    git("update-ref", "-d", "HEAD")
+    assert not _offered(root)
 
 
 def test_external_output_preserved(tmp_path):

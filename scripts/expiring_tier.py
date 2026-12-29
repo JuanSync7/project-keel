@@ -7,9 +7,10 @@ effect: read-only
 
 A finding is its line without the line number, counted, so a second copy of a
 recorded one is red. The record only shrinks: an entry no finding matches is red
-too. With no baseline file every finding is red and names `make gate-baseline`. The
-date is config/project.json `expiring_tier.expires`; a project may set it sooner
-than `CEILING` and never later.
+too. With no baseline file every finding is red, and names `make gate-baseline` unless
+`never_updated` says no update has reached the project: its findings are then in code
+written under today's rules. The date is config/project.json `expiring_tier.expires`; a
+project may set it sooner than `CEILING` and never later.
 
 A `WARN_ONLY` check is the exception: its findings warn everywhere, before and after
 the date, and it records no baseline. A line outside the finding grammar is always
@@ -27,9 +28,11 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 
 import config_loader
 import expiring_tier_data
+import git_tree
 import run_date
 
 __all__ = [
+    "ANSWERS",
     "RECORD_TARGET",
     "TEMPLATE_MARK",
     "ExpiringTierWarning",
@@ -41,6 +44,7 @@ __all__ = [
     "identity",
     "judge",
     "load_policy",
+    "never_updated",
     "read_baseline",
     "recorded",
     "run_today",
@@ -50,6 +54,7 @@ __all__ = [
 
 TEMPLATE_MARK = "copier.yml"
 RECORD_TARGET = "gate-baseline"
+ANSWERS = ".copier-answers.yml"
 
 _MANIFEST = config_loader.CONFIG_FILE
 _DATA_FILE = "scripts/expiring_tier_data.py"
@@ -123,6 +128,25 @@ def identity(line: str) -> Optional[str]:
 
 def _is_template(root: str) -> bool:
     return os.path.isfile(os.path.join(root, TEMPLATE_MARK))
+
+
+def never_updated(root: str) -> bool:
+    """True when git shows that no `copier update` has reached the project at
+    *root*: one commit or none wrote the `_commit` line of its answers file, and
+    the work tree holds that line unchanged. False when an update shows, and when
+    git cannot say (no answers file, no repository, a shallow clone, a git that
+    fails), so an updated project never loses its grace to a missing record."""
+    moved = ("-G^_commit:", "--", ANSWERS)
+    try:
+        if not os.path.isfile(os.path.join(root, ANSWERS)) or git_tree.is_shallow(root):
+            return False
+        if not git_tree.in_head(root, ANSWERS):
+            return True
+        return len(git_tree.log_commits(root, moved)) < 2 and not (
+            git_tree.read_only_git(root, "diff", "--name-only", "HEAD", *moved)
+        )
+    except (git_tree.NoGitError, git_tree.GitFailedError):  # noqa: DROP001 -- unknown keeps the grace, as documented
+        return False
 
 
 def load_policy(root: str) -> Policy:
@@ -248,6 +272,8 @@ def judge(
     baseline = read_baseline(root, policy.baseline)
     if today is None:
         today = run_today(root)
+    # Asked only when the answer is printed: the question costs four git calls.
+    new = baseline is None and bool(lines) and never_updated(root)
     left = collections.Counter(baseline["checks"].get(check, []) if baseline else [])
     red: List[str] = []
     matched: List[str] = []
@@ -257,6 +283,11 @@ def judge(
             red.append(
                 "%s — outside the `<file>:<line>: ` grammar, so no baseline entry "
                 "can hold it; fix it" % line
+            )
+        elif new:
+            red.append(
+                "%s — fix it; no `copier update` has reached this project, so `make "
+                "%s` does not apply" % (line, RECORD_TARGET)
             )
         elif baseline is None:
             red.append(

@@ -15,7 +15,8 @@ The record may only shrink until an update brings new keel code. More findings u
 the same `_commit` are refused (exit 1), and so is a missing file git still holds:
 restore it with `git checkout -- <file>`.
 
-Exit 2 in the template, with no single `_commit`, or when git cannot say whether a
+Exit 2 in the template, with no single `_commit`, in a project git shows no update has
+reached (scripts/expiring_tier.py `never_updated`), or when git cannot say whether a
 missing baseline was deleted. Exit 13 when a gate test stopped before it judged, so
 an empty baseline is never recorded. Exit 14 for a refused `expiring_tier` block.
 
@@ -58,7 +59,7 @@ __all__ = [
     "run_checks",
 ]
 
-ANSWERS = ".copier-answers.yml"
+ANSWERS = expiring_tier.ANSWERS
 _COMMIT_KEY = "_commit:"
 _TIMEOUT = ("tests", "child_timeout_seconds")
 _TOOL = "record_gate_baseline"
@@ -278,6 +279,14 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
                 os.path.join(root, policy.baseline),
                 "restore it with `git checkout -- %s`, then rerun `make %s`"
                 % (policy.baseline, expiring_tier.RECORD_TARGET),
+            )
+        if expiring_tier.never_updated(root):
+            return report(
+                ExitCode.USAGE,
+                "%s: no `copier update` has reached this project, so its findings are "
+                "in code written under today's rules" % _TOOL,
+                os.path.join(root, ANSWERS),
+                "fix each finding; the baseline is for the rules an update brings",
             )
     with tempfile.TemporaryDirectory(prefix="keel-gate-baseline-") as scratch:
         record_path = os.path.join(scratch, "record.json")
