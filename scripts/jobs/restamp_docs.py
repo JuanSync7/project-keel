@@ -3,7 +3,7 @@
 title: restamp_docs — the writer that keeps `updated:` true
 kind: script
 layer: n/a
-summary: `make restamp-docs`: sets the `updated:` date of every Markdown document you changed, or that was committed with an old date, and changes no other byte. Run it when `make check-docs` reports a stale date. `--check` only lists.
+summary: `make restamp-docs`: sets the `updated:` date of every Markdown document you changed, or that was committed with an old date, and changes no other byte. A gate and a commit run it for you. `--check` only lists.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_idempotence_keel.py
@@ -316,13 +316,12 @@ def worklist(root, today, skipped=None):
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
     )
     try:
-        unborn = git_tree.head_commit(root) is None
-        if unborn:
+        if git_tree.head_commit(root) is None:
             paths.update(_split(_git(root, "ls-files", "-z", "--", "*.md")))
         else:
-            # The judge's reader, root-relative below the repository top and
-            # read-only: `git diff HEAD` would rewrite .git/index (measured).
-            changed = review_docs.modified_paths(root)
+            # Asked of git, not taken from the records below: they leave out a changed
+            # document nobody can read, which has to be reported.
+            changed = review_docs.modified_paths(root, brought=set())
             if changed is None:
                 raise RestampError("git gave no list of changed files")
             paths.update(p for p in changed if p.endswith(".md"))
@@ -443,9 +442,8 @@ def _restamp_file(full, today, check, root=None):
         return False, None
     if not check:
         try:
-            atomic_write.write_atomic(
-                full, new.encode("utf-8"), mode=stat.S_IMODE(os.stat(full).st_mode)
-            )
+            mode = stat.S_IMODE(os.stat(full).st_mode)
+            atomic_write.write_atomic(full, new, mode=mode, expected=text)
         except OSError as exc:  # noqa: DROP001 -- returned as the file's error, which main names and fails on
             return False, "cannot be written: %s" % exc
     return True, None

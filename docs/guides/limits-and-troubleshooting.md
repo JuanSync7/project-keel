@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -255,7 +255,7 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   `tests/optional_deps.py` fails the import instead when the surface is named
   in `KEEL_REQUIRED_EXTRAS` or is the `transports.extras` entry of an enabled
   transport, so a project that serves REST fails on any machine.
-- `tests/integration/test_excluded_trees_walkers.py` holds one inventory of
+- the template's `tests/integration/test_excluded_trees_walkers.py` holds one inventory of
   directory-listing calls under `scripts/` and `tests/`, excluding `tests/unit/`
   and declared left-out trees. Each row pins
   the enclosing scope and call syntax, retaining duplicates and ignoring line
@@ -328,67 +328,60 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   back to, `DEFAULT_MODEL` in `models/registry.py` and `DEFAULT_RUNTIME` in
   `runtimes/registry.py`, are not compared with them.
 - **What an e2e scenario asserts.** `tests/integration/test_e2e_coverage.py`
-  proves that a scenario names each endpoint with the `endpoint` marker. It
+  proves that a scenario that always runs names each endpoint with the `endpoint` marker. It
   does not prove the scenario asserts anything about the endpoint's result.
 - **What a test that names a requirement asserts.** `make trace`
-  (`scripts/trace_requirements.py`) proves that a collected test carries the
-  `req` marker with a unit's id. It reads the marker from source and imports
-  no test, so it does not prove the test asserts what the requirement says,
-  and an always-passing test still covers its unit. `nonrunning_tests` in
-  `scripts/pytest_markers.py` resolves skip names through the module's direct
-  `import x`, `import x as y`, `from x import y` and `from x import y as z`
-  bindings for pytest, its `mark` and `param`, and unittest.
-  It excludes these source forms:
+  (`scripts/trace_requirements.py`) proves that a collected test which always
+  runs carries the `req` marker with a unit's id. It imports no test, so it does
+  not prove the test asserts what the requirement says, and an always-passing
+  test still covers its unit.
 
-  - `pytest.mark.skip`, with or without a call, and `skipif` without a condition
-    or with a true non-string literal condition.
-  - The first applicable `xfail` with no condition or a true non-string literal
-    condition (positional or `condition=`), and a false literal `run`.
-    Literal false conditions fall through to later marks, including class and
-    module marks; an earlier applicable `xfail` with `run=True` still runs.
-    A conditional false-run mark also falls through: if every possible path
-    disables execution, the test receives no credit.
-  - Literal list or tuple parameter sets whose every case is disabled, including
-    `pytest.param(..., marks=...)`, stacked parametrization and empty sets.
-  - Plain or annotated `pytestmark` assignments with values, `pytestmark +=`,
-    and `pytestmark.append`, `.extend` and `.insert` calls. A test is read as
-    not running when a call takes a keyword or unpacked argument, when
-    `.extend` or `+=` adds anything but a written list or tuple, when the
-    `insert` index is not a plain integer, or when another method or a subscript
-    assignment changes the list.
-  - Direct module-level `pytest.skip(..., allow_module_level=True)` calls.
-  - Bare or called `unittest.skip`, `unittest.skipIf` with a true literal
-    condition, and `unittest.skipUnless` with a false literal condition on a
-    function or method. A class-level
-    unittest skip applies only to a subclass of `unittest.TestCase` or
-    `unittest.IsolatedAsyncioTestCase`, including
-    inheritance through earlier, unrebound, direct same-file class definitions.
-    A plain pytest class under a unittest class skip still runs.
-  - Pytest class marks inherited through those same direct class definitions.
+  A skipped test is no proof, and whether a condition holds differs between
+  machines, so a test anything visible in the source may skip does not count
+  anywhere. `skippable_tests` in `scripts/pytest_markers.py` reads these forms,
+  through import aliases and names assigned to a mark or a skip function:
 
-  These forms still receive credit although pytest can skip them:
+  - `skip`, `skipif`, `xfail` and the `unittest` skip and `expectedFailure`
+    decorators, on the test, its class, a same-file base class or a
+    `pytestmark`. A `pytestmark` grown by `+=`, `.append`, `.extend` or `.insert` is read as
+    that list; a change whose order cannot be read counts as a skip. A literal
+    condition that switches the mark off is read. An
+    `xfail` never counts: its test may fail and the suite stays green.
+  - `pytest.skip`, `pytest.importorskip`, `pytest.xfail`, their `.Exception`,
+    `unittest.SkipTest`, `self.skipTest` and `tests/optional_deps.py`'s two guards,
+    in a statement that runs at import, in the test, or in what it uses: a function,
+    decorator, set-up hook or fixture of the file, of a same-file base class or of a
+    `conftest.py` under `traceability.tests_root`. A fixture is found by its `name=`
+    in the class, then the file, then the nearest `conftest.py`. A guard
+    for the extra of an enabled transport (`transports.extras`) fails instead of
+    skipping on every machine, so a test behind it counts.
+  - An empty literal parameter set. A parametrized test counts when one of its
+    literal cases is certain to run.
 
-  - `skipif`, `unittest.skipIf` and `unittest.skipUnless` with nonliteral
-    conditions, string expressions in `skipif`, and `xfail(run=False)` alone
-    with a nonliteral condition or a string expression. Literal false `xfail`
-    conditions also receive credit unless a later mark disables execution.
-  - Tuple assignment to `pytestmark`, list addition in a `pytestmark` value,
-    and marks assigned inside an `if` block.
+  A form the reader cannot judge counts. These do, although pytest can skip them:
+
+  - Tuple assignment to `pytestmark`, list addition in its
+    value, `pytestmark` set inside an `if` block or from outside the class, and a
+    mark or a skip that a hook or a plugin adds at run time.
   - `pytestmark.append`, `.extend` or `.insert` in a class body that binds no
-    `pytestmark` of its own: it changes the module's list, and the reader
-    applies it to the class alone.
-  - A module-level `raise unittest.SkipTest(...)`.
-  - Class marks assigned externally, such as `B.pytestmark = [pytest.mark.skip]`.
-  - An unresolved base that skips the class or sets `__test__ = False`; the
-    reader credits the child's own methods without seeing those inherited switches.
-  - Skip names reached through assignments or imports inside a block rather
-    than direct imports, or marks otherwise added at runtime.
+    `pytestmark` of its own: it changes the module's list, and the reader applies
+    it to the class alone.
+  - A skip inside a helper imported from another module or by `import *`, reached
+    through an object, `functools.partial` or an argument, or inherited by a class
+    with a base the reader cannot resolve; `_pytest.outcomes.Skipped`; a skip
+    function read with `getattr`, or a property that skips.
+  - A fixture made without a decorator, whose `name=` is not a literal, whose
+    `params` are empty or all skipped, or asked for by a computed name,
+    such as `usefixtures(*names)`; a decorator taken from a list.
+  - A parameter list that is not a literal and turns out empty.
 
-  `test_source_visible_nonrunning_forms_agree_with_pytest` in
-  `tests/integration/test_requirement_traceability.py` executes samples of the
-  resolved forms and these limits with real pytest and compares executed tests
-  with the reader's credits. The review table test executes all its snippets in
-  one pytest process and records the supported forms and remaining mismatches.
+  A test that runs is refused for a skip it catches, for one in a nested function it
+  never calls or in a teardown, and for a skipping fixture its parameters replace.
+
+  The endpoint gate and `tests/integration/test_idempotence.py` hold their tests to
+  the same rule. The rule does not reach another file a `rerun_proof:` names:
+  check_V proves only that the file exists. The template's tests run samples of
+  these forms with real pytest and compare.
 - **A marker `make trace` cannot see.** `scripts/pytest_markers.py` reads a
   marker call written as `<name>.mark.req(...)` or, after
   `from pytest import mark`, as `mark.req(...)`, on a collected test, a
@@ -398,34 +391,18 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   see that sits on no collected test, a `pytest.param(..., marks=...)`
   included, is the finding `marker-unattached`.
 - **What only pytest can decide about collection.** `make trace` reads source,
-  so it does not see a `collect_ignore` in a `conftest.py`, an `--ignore` option
-  or a collection hook.
-  Marker placement and skip detection share an inventory of proven tests.
-  Scope markers include tests inherited through earlier unrebound direct
-  same-file bases in MRO order, through several levels; a cycle ends the search.
-  `unittest.TestCase` and `IsolatedAsyncioTestCase` are
-  known bases, including their test naming rule and `runTest` fallback.
-  Inherited `__test__ = False`, inherited constructors on plain pytest classes,
-  and earlier MRO bindings that shadow methods prevent collection credit.
-  Module-level `Base.__test__ = False` also applies through the base lineage.
-  Fixtures, including `pytest_asyncio.fixture`, and properties supply no tests.
-  An unresolved base, including an imported, aliased, conditional or rebound
-  base, supplies no inherited tests. A class retains credit for its own methods,
-  including classes based on an imported class or `Generic[T]`.
-  Imported or assigned test-like names and star imports supply no tests either.
-  Callers report a marker with no proven attachment as `marker-unattached` or
-  the endpoint gate's attachment finding; citations contain no placeholders.
-  A definition inside `try` or another block is not read as a test.
-  Rebinding a base after creating a subclass can hide inherited methods.
-  Nested class inheritance whose base name is shadowed can remain unresolved;
-  inherited methods then receive no credit.
-  External method replacement, such as `TestC.test_a = None`, remains unseen.
-  Walrus binding edge cases, absolute `python_files` patterns and
-  `except ... as` name-cleanup edge cases remain known limits.
-  `tests/integration/test_requirement_trace_gate.py` does: it asks a child
+  so it sees no `collect_ignore`, `--ignore` or collection hook. Tests inherited through earlier, unrebound, same-file bases count, in MRO
+  order, and `unittest.TestCase` and `IsolatedAsyncioTestCase` are known bases.
+  Any other base supplies no inherited test, while a class keeps its own methods.
+  An inherited `__test__ = False` or constructor, a shadowing binding, a fixture,
+  a property, an imported or assigned test-like name and a definition inside a
+  block give no credit; a marker there is `marker-unattached`.
+  Unseen: a base rebound after its subclass, a method replaced from outside
+  (`TestC.test_a = None`), an absolute `python_files` pattern, and walrus and
+  `except ... as` edge cases.
+  `tests/integration/test_requirement_trace_gate.py`, in `make test`, asks a child
   `pytest --collect-only` which collected tests carry which id and fails when
-  that differs from the reader's collection mapping, including skipped tests
-  and an unseen requirement-marker alias. That comparison runs in `make test`, not in `make trace`.
+  that differs from the reader's mapping, an unseen marker alias included.
 - **A refused `traceability` block leaves the last matrix standing.** The
   block names the matrix path, so when config/project.json `traceability` is
   refused (exit 2) `scripts/trace_requirements.py` writes and removes nothing
@@ -546,7 +523,7 @@ the `child_env` keys above. An edit to `scripts/check_structure.py` itself confl
 leaves the conflict markers in it, and `make verify` cannot run the gate
 until you resolve them
 ([ADR-K-0014](../adr/keel/K-0014-project-owned-structure-checks.md);
-`tests/integration/test_copier_project_checks.py`). So a
+the template's `tests/integration/test_copier_project_checks.py`). So a
 project adds its own checks under `structure.project_checks`, and proposes a
 change to a template check upstream as an issue or a pull request.
 
@@ -584,7 +561,7 @@ change to a template check upstream as an issue or a pull request.
 - **A gate longer than the bound refuses, it does not guess.** A `make verify`
   that runs past `evidence.run_date.max_age_days` (`1`) days after it began has
   every later date check exit 2 naming the key. Raise the bound to fit the
-  run; `tests/unit/scripts/test_run_date.py` holds the rule.
+  run; the template's `tests/unit/scripts/test_run_date.py` holds the rule.
 - **The eval config chooses where the model key goes.** `openai-compatible`
   accepts only an `api_key_env` that config/project.json
   `models.credential_env.openai-compatible` lists, so
@@ -605,7 +582,7 @@ change to a template check upstream as an issue or a pull request.
   failed are each refused with exit 2.
   `tests/unit/models/test_openai_compatible.py`,
   `tests/integration/test_evals_gate.py` and
-  `tests/integration/test_evals_live_stub.py` hold the refusals.
+  the template's `tests/integration/test_evals_live_stub.py` hold the refusals.
 - **The live cap counts calls, not money.** config/project.json
   `evals.live.max_calls` bounds how many cases one live run may send; the price
   of one call depends on the model, the endpoint and the prompt, and nothing
@@ -708,15 +685,15 @@ usage exit, its `--help` and an uncaught exception end on the line too.
   the interpreter ends with 120; the line says 120 and the interpreter adds its
   own two lines below it.
 
-`tests/integration/test_exit_codes_cli.py`, `tests/unit/scripts/test_exit_codes.py`
+The template's `tests/integration/test_exit_codes_cli.py`, `tests/unit/scripts/test_exit_codes.py`
 and `tests/unit/scripts/test_exit_code_table.py` run each kind of ending, in
 Python and in shell, and fail when one does not print it.
 
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can
-return. `make exit-codes` regenerates both, and `make check-exit-codes`, a
-prerequisite of `make check-all`, fails when either is stale. Do not edit
+return. A gate or a commit rebuilds both, and `make check-exit-codes`, a
+prerequisite of `make check-all`, fails in CI when either is stale. Do not edit
 between the markers.
 
 When `scripts/config_loader.py` refuses config/project.json, its CLI readers
@@ -727,7 +704,7 @@ stderr line naming config/project.json and the repair, without a traceback
 or a successful skip. The two Stop hooks, `scripts/hooks/on_stop_doc_review.py`
 and `scripts/hooks/on_stop_triage.py`, end a hunk at 14 unless run with
 `--execute`, because a trigger may read exit 2 as a request to block its
-event; `tests/unit/scripts/test_manifest_refusals.py` holds them to it.
+event; the template's `tests/unit/scripts/test_manifest_refusals.py` holds them to it.
 `scripts/check_structure.py` instead reports loader
 findings and exits 1. `scripts/gate_evidence.py` also returns CONFIG when its
 schema file is not UTF-8 or is otherwise unreadable JSON; a missing schema
@@ -763,6 +740,7 @@ and holds their conflict and duplicate-key paths to this contract.
 | `scripts/gate_evidence.py` | 0, 1, 2, 10, 14, 130, passes through |
 | `scripts/jobs/check_corpus.py` | 0, 1, 2, 14 |
 | `scripts/preflight.py` | 0, 2, 14 |
+| `scripts/refresh.py` | 0, 1, 2, 14, 130 |
 | `scripts/run_evals.py` | 0, 1, 2, 11, 14 |
 | `scripts/scan_secrets.py` | 0, 1, 2, 11, 13, 14 |
 | `scripts/shell_gate.py` | 0, 2, 11, 13, 14, passes through |
@@ -776,9 +754,8 @@ part. `passes through` means the script exits with the status of the tool it
 wraps, which need not be a row of the first table.
 
 A shell script reads the same codes from `scripts/exit_codes.sh`, which
-`make exit-codes` generates from the enum with the table (`make exit-codes-sh`
-writes the helper alone) and `make check-exit-codes` fails when the enum has
-moved past it. It sets one `EXIT_<NAME>` variable per row of
+`scripts/refresh.py` rebuilds from the enum before a gate and `make check-exit-codes`
+fails in CI when the enum has moved past it. It sets one `EXIT_<NAME>` variable per row of
 the first table, so a script that sources it ends with `exit "$EXIT_USAGE"`.
 `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` gives the last line the same three
 parts and exits that code; it exits 2 instead for `OK`, a value no member has, a
@@ -788,7 +765,7 @@ anything else. Inside `$(...)` both end only that subshell, not the script.
 The helper ships whatever the copier answer `shell`, and
 `make exit-codes-sh` and the check act whatever config/project.json
 `shell.enabled` says, because that switches the shell tools only.
-`tests/unit/scripts/test_exit_code_table.py` runs the helper under
+The template's `tests/unit/scripts/test_exit_code_table.py` runs the helper under
 `/bin/sh`, `bash` and `bash --posix`, each run bounded at 30 seconds, past
 which the test stops the shell's whole process group, so no child outlives it,
 and reads what is left of the shell's output with a bound too.
@@ -992,6 +969,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/query_corpus.py` | 0: the query completes, including an empty result or --list-tags. 2: the checkout, corpus or query is refused, or visibility settings hold a merge-conflict hunk. 14: other visibility-setting refusals prevent the query |
 | `scripts/record_gate_baseline.py` | 0: the baseline is recorded. 1: findings grew without an update, a committed baseline is missing, or gate tests time out. 2: this is the template checkout, project answers or git are refused, or consumed configuration holds a merge-conflict hunk. 13: a required check judged nothing. 14: baseline configuration or its confined path is refused. Otherwise a nonzero gate-test status passes through |
 | `scripts/refactor_practice.py` | 0: the refactor finishes or its model is unavailable. 1: with `--execute`, the baseline is red or the gated apply reports a journal conflict, a busy lock, a gate without a verdict or a tree that may be unrestored; a tool report is unreadable, a run exceeds `runtimes.max_steps`, the model-call cap is reached, or a child exceeds its time or output limit. 2: the checkout, approval, resume, walk or spend request is refused, or consumed settings hold a merge-conflict hunk. 13: with `--execute`, nothing was judged. 14: consumed model, runtime or call-cap settings are refused |
+| `scripts/refresh.py` | 0: nothing is stale, or it rebuilt what was; always 0 before a gate, which judges next. 1: a file is still stale, or `--before commit` rebuilt one and stops the commit once. 2: git, the run date or a file cannot be read, or config/project.json holds a merge-conflict hunk. 14: config/project.json is refused for any other cause |
 | `scripts/run_app.py` | 0: the composition root returns normally or raises SystemExit with None. An integer SystemExit passes through with Python's low-eight-bit conversion. 1 (FAILED): a noninteger SystemExit. 2: the composition root is absent or invalid, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents launch |
 | `scripts/run_evals.py` | 0: every suite passed. 1: a suite failed: below `evals.threshold`, an errored case or a stale recording. 2: refused: a schema the `evals` block names that cannot be read, a malformed or empty dataset, a live run over `evals.live.max_calls`, a null or unknown `evals.live.model`, an `evals.report_dir` git does not ignore, or a git command that ran and failed. 11: the live backend is absent; the first case is `absent` and the rest `not-run`. 14: an `evals` value is missing, unknown or wrong, each key at fault named on its own stderr line first |
 | `scripts/run_make_target.py` | 0: the admitted target succeeds and the tree is unchanged. 1: the gate fails, times out, changes the tree, leaks processes, leaves output held outside its session, or loses its child's status. 2: the target, timeout or gate admission is refused, or the manifest holds a merge-conflict hunk. 14: the interpreter probe, time-limit settings or manifest is refused as configuration. 130: interrupted after ending the supervised processes |
@@ -1038,7 +1016,7 @@ Three more codes come from the tools around these scripts:
   through make every failing code reaches the caller as 2. Through
   `make verify` the outer make's line says `Error 2` for a failing goal, and the
   script's own code is on the goal's own make line, printed before it
-  (`tests/integration/test_exit_codes_through_make.py`).
+  (the template's `tests/integration/test_exit_codes_through_make.py`).
 
 ## Configured regular expressions
 
@@ -1139,7 +1117,8 @@ The same `config_loader.check_json_depth` walk checks decoded JSON in these read
 | Reader | Input | Existing malformed-JSON refusal used past `JSON_MAX_DEPTH` |
 |---|---|---|
 | `models/openai_compatible.py` | HTTP response | Sanitized response error naming the endpoint and `RecursionError` |
-| `mcp/protocol.py` | Protocol input | JSON-RPC -32700, null id; the loop keeps serving |
+| `mcp/protocol.py` | Protocol input; a tool's result | JSON-RPC -32700, null id; the loop keeps serving. A result is a tool error (`isError`) |
+| `scripts/check_structure.py` | A config file's `_comment` keys | Each comment is named by its line, not its key path |
 | `scripts/trace_requirements.py` | Matrix schema | `TraceError`, reported at exit 2 (`USAGE`) |
 | `scripts/scan_secrets.py` | Scanner record and findings report | Unreadable record or report, exit 11 (`BACKEND_ABSENT`) |
 | `scripts/long_scripts.py` | Durations | Unreadable durations, exit 2 (`USAGE`) |
@@ -1451,7 +1430,7 @@ for the evidence about the browser runner's settings.
 | `test_swallowed_error_gate` says ``# noqa: BLE001` gives no reason`` | a suppression of a code the gate owns (`BLE001`, `E722`, `DROP001`, `DROP002`, `DROP003`) has no text after its codes | write after the codes why the error may be dropped, or handle it |
 | `test_change_comment_gate` says `the comment opens with <phrase>, which reports a change` | the comment tells what changed, not why the code is as it is | rewrite it as the reason, and leave the change to the commit message |
 | `make long-scripts` ends with exit 13 (make says `Error 13`) and `no recorded runs, so nothing was judged` | the durations file is absent or holds no run with a duration, which is the state of a fresh clone | run a long script through `scripts/launch.py`, then run it again |
-| `make check-docs` names a stale `updated:` | a document changed without its stamp | `make restamp-docs` |
+| `make check-docs` names a stale `updated:` | CI ran on a commit made without the hooks | run `make check-docs` on your machine, which stamps it, and commit |
 | `make new` refuses | no `DEST`, the template is not a git checkout, or its tree is dirty | see `generate-and-upgrade.md`; `ALLOW_DIRTY=1` overrides the dirty tree only |
 | a test target exits 5 | it selected zero tests | add tests, or name its marker in `make_targets.empty_test_selections` |
 | a test fails with `IsolationError` and `<nodeid> [<phase>] reached outside its tier '<tier>': <event> <target> (<axis>=<value>). Use tmp_path or the store_copy fixture; or exempt it with a reason in config/project.json tests.isolation.exempt.<axis>."<nodeid>"` | in that phase the test connected, wrote, or opened a sqlite database or a listed store past the rule config/project.json `tests.isolation.tiers` gives its tier; the test fails even when its code caught the error | write scratch to `tmp_path`, ask `store_copy` for a copy of a listed store, or move the test to the tier that allows the reach; exempt it in `tests.isolation.exempt` under that axis with the reason only when the reach is the point of the test |
@@ -1470,10 +1449,11 @@ for the evidence about the browser runner's settings.
 | `scripts/apply_refactor.py` stops with exit 2 and `edit N: P is not a file git tracks; an agent edits only tracked source, never git's own state, an ignored file or the toolchain the gate runs` | the edit names a file git does not track: something under `.git`, an ignored file such as one in `.venv` or `node_modules`, or a new file not yet added | edit a tracked file; a person who means the agent to edit a new file runs `git add` on it first |
 | `scripts/apply_refactor.py` stops with exit 2 and `edit N: P: git cannot say whether it is tracked (...); an agent edits only a file git tracks` | the root is not a git work tree, or git is not installed or failed; the doer refuses rather than guess | run it in a git work tree with git on the PATH; the parenthesis names git's own failure |
 | `scripts/apply_refactor.py` stops with exit 14 and ``apply_refactor: the edit policy in config/project.json `agents` could not be used`` | a key of the `agents` block is absent, holds a blank reason, is an empty `agents.protected_paths` or `agents.protected_names` (an empty `agents.editable_names` is valid), or `agents.protected_paths` does not cover config/project.json | fix the key the message names; nothing was changed |
-| a job stops on `Expecting property name enclosed in double quotes` after `copier update` | the update went to a template release whose migrations read `config/project.json` without checking it for conflict markers, and the manifest was conflicted; copier ran no later migration, and that release has no `scripts/jobs/finish_update.py` | resolve the file and `git add` it; copy `scripts/jobs/finish_update.py` from a newer keel checkout into the project, run `python scripts/jobs/finish_update.py --template <that keel checkout>`, delete the copied script (that release's `scripts/jobs/README.md` roster does not name it, so `check_structure.py` fails on it), then review and commit. On a release that has the check, the same conflict stops with the refusal row above instead, and `tests/integration/test_copier_job_conflict_refusal.py` keeps it so |
+| a job stops on `Expecting property name enclosed in double quotes` after `copier update` | the update went to a template release whose migrations read `config/project.json` without checking it for conflict markers, and the manifest was conflicted; copier ran no later migration, and that release has no `scripts/jobs/finish_update.py` | resolve the file and `git add` it; copy `scripts/jobs/finish_update.py` from a newer keel checkout into the project, run `python scripts/jobs/finish_update.py --template <that keel checkout>`, delete the copied script (that release's `scripts/jobs/README.md` roster does not name it, so `check_structure.py` fails on it), then review and commit. On a release that has the check, the same conflict stops with the refusal row above instead, and the template's `tests/integration/test_copier_job_conflict_refusal.py` keeps it so |
 | the subject history gate refuses an adoption boundary, reports 0 commits judged, or finds an older unstructured subject | `commit_subject.adoption_boundary` does not resolve to an ancestor of HEAD, opens an empty range, or includes history before subject adoption | set `commit_subject.adoption_boundary` in config/project.json to the last commit before subject adoption, with at least one later non-merge commit; use `null` to judge every commit |
 | `copier update` refuses the ref you named | it is older than the project's recorded `_commit` | update to a newer tag ([ADR-K-0009](../adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md)) |
-| `make check-corpus` fails after you added documents | the local corpus is stale | `make site-data` |
+| `refresh: the corpus` says a rebuild would lose generated text | `wiki/corpus.json` is damaged and holds model-written summaries | repair the file, or delete it to give them up |
+| `refresh: a rebuild of <file> would drop` lines | you edited a generated file by hand, or built it with your own builder and did not commit it | move the lines to its source or delete them; if you built the file, commit it or run its builder again |
 | `make verify` fails with `Error 10` though every goal passed | the evidence record is red for a reason no goal's exit reports: zero tests ran, pytest's report counts a failed or errored test that the test recipe ignored, pytest wrote no report, the tree changed during the run, or the checks or the writer crashed | read `reasons` in `.evidence/verify.json` (config/project.json `evidence.dir`) and fix what it names |
 | `make verify` stops before any goal, naming `.gitignore` | git would list the evidence record, so writing it would change the tree | add config/project.json `evidence.dir` (`.evidence`) to `.gitignore` |
 | `make verify` stops before any goal, naming `evidence.dir` and `through a symlink` | the record or a goal's junit report resolves through a symlink, so a write or the delete of a stale report could land outside the project | replace the symlink under config/project.json `evidence.dir` (`.evidence`) with a real directory inside the project |

@@ -221,11 +221,11 @@ def test_no_records_no_findings():
 
 def test_a_stale_reason_names_the_remedy():
     """A finding that does not say how to clear it is a chore with no handle.
-    The dates stay in the reason; the command that fixes it is added."""
+    The dates stay in the reason; what sets the stamp is added."""
     committed = _find(("a.md", "2026-06-24", "2026-08-18", False))[0]["reason"]
     modified = _find(("a.md", "2026-08-18", "2026-08-18", True))[0]["reason"]
     for reason in (committed, modified):
-        assert "make restamp-docs" in reason, reason
+        assert "`make verify`" in reason and "`git commit`" in reason, reason
     assert "2026-06-24" in committed and "2026-08-18" in committed
     assert "`updated: %s`" % TODAY in modified
 

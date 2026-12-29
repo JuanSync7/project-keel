@@ -10,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-12-26
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -160,7 +160,7 @@ container loss ends every HTML block. Type-6 tag names are fixed grammar data
 in `scripts/markdown_html_data.py`, not project policy (CONVENTIONS §18).
 Complete inline comments are blanked within one paragraph, while comments inside
 fences stay code. These rules are pinned by
-`tests/unit/scripts/test_check_structure_fences.py` and the check-name cases in
+the template's `tests/unit/scripts/test_check_structure_fences.py` and the check-name cases in
 `tests/integration/test_doc_drift_proof.py`
 (`test_check_citations_follow_shared_fence_boundaries`).
 A `<!--` inside a code span still opens a comment for this grammar, although
@@ -220,8 +220,8 @@ gestures at.
 file's last commit, and today's date when the file is modified (CONVENTIONS §1).
 It is a cache of the git author date kept in the file so the corpus can rank by
 recency without git. Set it in the same change that touches the file; the
-gate lists every file that was not, and `make restamp-docs` (`scripts/jobs/restamp_docs.py`) sets each one it
-lists. Copier runs the same writer when it generates or updates a project, so a
+gate lists every file that was not, and a gate you run, or the commit hook, sets each one through
+`scripts/jobs/restamp_docs.py`. Copier runs the same writer when it generates or updates a project, so a
 document is stamped on the day it arrives. A separate `reviewed:` key can carry the human meaning — "someone read
 this and it is still true" — when someone wants to track that.
 
@@ -230,17 +230,13 @@ The judge reads the author date because cherry-pick and rebase keep it.
 that is a known limit of this rule.
 
 For a generated document, keep date ownership with the freshness writer.
-Read `updated:` from the existing output in the working tree, including a
-restamp that has not been committed, and retain that line verbatim when
-rendering and when checking the output byte for byte.
+Read `updated:` from the existing output in the working tree, an uncommitted restamp
+included, and retain that line verbatim when rendering and when checking byte for byte.
 Seed a stamp from the generator's source only when the output does not exist.
-After generation changes the output, run `scripts/jobs/restamp_docs.py` before
-the freshness gate: no gate runs it for you. Generation followed by restamping and a
-byte comparison must converge without another edit.
-`scripts/assemble_fragments.py` `_render` follows this rule even when the body
-changes; `tests/integration/test_reference_fragments.py`
-`test_two_independent_entries_survive_assembly` covers a changed body followed
-by restamping and a read-only assembly check.
+`scripts/refresh.py` generates and then restamps before a gate; both and a byte
+comparison must converge without another edit. `scripts/assemble_fragments.py` `_render`
+follows this rule, and the template's `tests/integration/test_reference_fragments.py`
+`test_two_independent_entries_survive_assembly` covers it for a changed body.
 
 An unchanged generated body still needs the freshness check: its stamp can be
 older than its last commit's author date, or the document can be modified in
@@ -275,7 +271,7 @@ edit that leaves the decision untouched, and that edit restamps `updated:`.
 | Frontmatter present, `schema` stamp of a known family and version, vocabularies valid, `superseded_by` when replaced | `check_A` | gate |
 | Every `##`-annotated make target is in `make help` | `check_P` | gate |
 | Every link and `§N` resolves | `check_Q` | gate |
-| Every shipped Markdown document is reachable from the root README through Markdown links in READMEs and `form: index` documents; twins count once, conditional absence is allowed, and zero documents, indexes or edges fail | `tests/integration/test_doc_index.py` | gate |
+| Every shipped Markdown document is reachable from the root README through Markdown links in READMEs and `form: index` documents; twins count once, conditional absence is allowed, and zero documents, indexes or edges fail | the template's `tests/integration/test_doc_index.py` | gate |
 | The check catalogue and the triggers agree | `check_R` | gate |
 | A roster names every member, nothing else, with a `Not for` cell | `check_S` | gate |
 | A tool spec's seven sections, effect word, `- NOT` line | `check_F` | gate |
@@ -288,7 +284,7 @@ edit that leaves the decision untouched, and that edit restamps `updated:`.
 | The README and `docs/README.md` link directly to each document `doc_drift.one_hop` names; the README layout tree lists every top-level directory that ships | `tests/integration/test_doc_drift.py` (`doc_drift.one_hop`, `layout_heading`) | gate |
 | Every guide roster row names its audiences from `doc_drift.audiences`, in that order | `tests/integration/test_doc_drift.py` (`doc_drift.roster`, `audiences`) | gate |
 | The limits guide names every waiver the checkers, the child-process allowlist and the drift test grant, and every exit code of a script `make verify` runs | `tests/integration/test_doc_drift.py` (`doc_drift.limits_guide`, `gate_target`) | gate |
-| The upgrade guide gives every copier task and migration its own row in copier's order, names every exclusion, states the copier version floor, and gives each script's exit codes (template only) | `tests/integration/test_doc_drift_proof.py` (`doc_drift.upgrade_guide`) | gate |
+| The upgrade guide gives every copier task and migration its own row in copier's order, names every exclusion, states the copier version floor, and gives each script's exit codes (template only) | the template's `tests/integration/test_doc_drift_proof.py` (`doc_drift.upgrade_guide`) | gate |
 | The settings reference has one row for each JSON key path, copier question, make variable, environment variable and command-line flag the code reads, and states each literal default as the code holds it | `tests/integration/test_reference_drift.py` (`doc_drift.settings_reference`) | gate |
 | The feature catalogue has one row for each feature of a shape the tree declares, each make target's row carries its effect label, and every row states its limits | `tests/integration/test_reference_drift.py` (`doc_drift.features_reference`) | gate |
 | A tool card's `## Args` table has one row for each flag its script declares, and states each literal default as the script holds it | `tests/integration/test_tool_card_drift.py` | gate |

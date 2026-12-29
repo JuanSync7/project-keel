@@ -31,6 +31,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 import pytest_markers  # noqa: E402
+import traceability  # noqa: E402
 
 # This file, as a `rerun_proof:` names it.
 _THIS_PROOF = "test:tests/integration/test_idempotence.py"
@@ -75,31 +76,20 @@ def _modules_proved_here(proof: str = _THIS_PROOF) -> set[str]:
     return claimed
 
 
-def _covered_here(path: str | None = None) -> set[str]:
+def _covered_here(path: str = __file__) -> set[str]:
     """Every module a case of *path*, this file by default, actually re-runs,
     read from its own `@covers` marks so the two lists cannot drift apart
-    silently."""
-    tree = ast.parse(Path(path or __file__).read_text(encoding="utf-8"))
+    silently. A case that may be skipped is no proof, so it covers nothing."""
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
     rule = pytest_markers.collection_rule_from_ini(str(_ROOT), "tests")
-    # A true literal condition disables every run just as skip does. Keep
-    # dynamic conditions undecided, as the shared marker reader does.
-    for call in ast.walk(tree):
-        if (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and pytest_markers.is_marker(call.func, "skipif")
-        ):
-            conditions = call.args + [
-                keyword.value for keyword in call.keywords if keyword.arg == "condition"
-            ]
-            if any(
-                isinstance(value, ast.Constant)
-                and not isinstance(value.value, str)
-                and value.value
-                for value in conditions
-            ):
-                call.func.attr = "skip"
-    nonrunning = pytest_markers.nonrunning_tests(tree, rule)
+    owed = traceability.load_policy(config_loader.read(str(_ROOT))).owed
+
+    def conftest(rel: str) -> ast.Module | None:
+        above = _ROOT / rel
+        return ast.parse(above.read_text("utf-8")) if above.is_file() else None
+
+    rel = "tests/integration/" + Path(path).name
+    skippable = pytest_markers.skippable_tests(tree, rule, rel, owed, conftest)
     proofs: dict[int, ast.FunctionDef | ast.AsyncFunctionDef] = {}
     # A virtual marker lets the shared collection reader retain each source
     # definition's identity, including definitions shadowed by later statements.
@@ -110,30 +100,9 @@ def _covered_here(path: str | None = None) -> set[str]:
             node.decorator_list.append(marker)
             proofs[id(marker)] = node
     collected = pytest_markers.marked_tests(tree, "covers", rule)
-    skip_names = {"pytest.skip"}
-    for imported in ast.walk(tree):
-        if isinstance(imported, ast.Import):
-            skip_names.update(
-                (alias.asname or alias.name) + ".skip"
-                for alias in imported.names
-                if alias.name == "pytest"
-            )
-        elif isinstance(imported, ast.ImportFrom) and imported.module == "pytest":
-            skip_names.update(
-                alias.asname or alias.name
-                for alias in imported.names
-                if alias.name == "skip"
-            )
     covered = set()
     for identity, node in proofs.items():
-        if not set(collected.get(identity, [])) - nonrunning:
-            continue
-        if any(
-            isinstance(stmt, ast.Expr)
-            and isinstance(stmt.value, ast.Call)
-            and ast.unparse(stmt.value.func) in skip_names
-            for stmt in node.body
-        ):
+        if not set(collected.get(identity, [])) - set(skippable):
             continue
         doc = ast.get_docstring(node) or ""
         for line in doc.splitlines():
@@ -151,16 +120,16 @@ def test_every_writer_that_names_this_file_as_its_proof_is_actually_run():
     )
     assert claimed <= covered, (
         "these modules claim `rerun: fixed-point` with this file as the proof, and "
-        "nothing here re-runs them: %s" % sorted(claimed - covered)
+        "no case here that always runs re-runs them (a case that may be skipped is "
+        "no proof): %s" % sorted(claimed - covered)
     )
 
 
 def test_no_case_here_covers_a_module_that_stopped_claiming_it():
     """The reverse drift: a case kept running a module whose header moved on.
 
-    Judged only over modules that are still PRESENT: a project may remove a
-    writer, and the case says so by skipping. An absent module is not drift; a
-    present one that stopped claiming this proof is.
+    Judged only over modules that are still PRESENT: the case of a removed one
+    fails by itself.
     """
     claimed, covered = _modules_proved_here(), _covered_here()
     present = {path for path in covered if (_ROOT / path).is_file()}
@@ -168,14 +137,6 @@ def test_no_case_here_covers_a_module_that_stopped_claiming_it():
         "these cases re-run a module that no longer names this file as its proof: %s"
         % sorted(present - claimed)
     )
-
-
-def _require(script: str) -> None:
-    """Skip, out loud, when *script* is not in this project: a suite that quietly
-    reported success over nothing would be the silent-green class this whole file
-    exists to close."""
-    if not (_ROOT / script).is_file():
-        pytest.skip("%s is not in this project" % script)
 
 
 def _run(script: str, *args: str, env: dict[str, str] | None = None) -> str:
@@ -222,7 +183,6 @@ def _assert_second_run_changes_nothing(out: Path, run) -> None:
 
 def test_rebuild_index_is_a_fixed_point(tmp_path):
     """@covers scripts/jobs/rebuild_index.py"""
-    _require("scripts/jobs/rebuild_index.py")
     out = tmp_path / "out"
     out.mkdir()
     _assert_second_run_changes_nothing(

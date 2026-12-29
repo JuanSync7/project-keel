@@ -423,6 +423,17 @@ CHECKS: tuple[Check, ...] = (
         "before a newer-syntax check fails with a traceback.",
     ),
     Check(
+        slug="derived-files",
+        name="Derived files",
+        script="scripts/refresh.py",
+        gate="report",
+        interpreter=">=3.10",
+        command="make refresh",
+        when="Before every gate that judges a derived file, and in the commit hook",
+        purpose="Rebuilds each derived file whose source changed and names it, so "
+        "nobody runs a build command by hand; in CI it only checks a committed one.",
+    ),
+    Check(
         slug="venv",
         name="Venv holds the declared packages",
         script="scripts/check_venv.py",

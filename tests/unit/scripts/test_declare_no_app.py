@@ -307,6 +307,29 @@ def test_escaped_dollar_runner_targets_are_literal(tmp_path, monkeypatch, target
     )
 
 
+def test_a_manifest_saved_while_the_job_runs_is_left_as_it_is(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config/project.json"
+    text = _TEXT.replace("\n", "\r\n").encode("utf-8")
+    manifest.write_bytes(text)
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    settle = dna.settle
+
+    def meanwhile(*args):
+        manifest.write_bytes(text + b" ")
+        return settle(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dna, "settle", meanwhile)
+        assert dna.main(["--root", str(tmp_path)]) == ExitCode.FAILED
+    assert "changed after it was read" in capsys.readouterr().err
+    assert manifest.read_bytes() == text + b" "
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
+    assert b"\r\n" in manifest.read_bytes()
+
+
 def test_module_markers_reads_bare_pytestmark():
     assert dna.module_markers("import pytest\npytestmark = pytest.mark.smoke\n") == [
         "smoke"

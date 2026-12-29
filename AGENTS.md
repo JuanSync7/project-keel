@@ -8,7 +8,7 @@ owner: TBD
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-12-23
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -54,6 +54,13 @@ of truth for labeling and the directory taxonomy. Each directory's own
   tracks or ignores. `docs/guides/idempotency.md` is
   canonical; the proof is a rung on its ladder — a `--check` target, a double
   build, or a case in `tests/integration/test_idempotence.py`.
+- **Rebuild what a change makes stale; never ask a person to.** A file made from
+  other files is an entry of `scripts/refresh.py` (keel's) or `config/project.json`
+  `derived_files` (yours), with its builder and check. A gate a person runs, and
+  `git commit`, rebuild a stale one and name it; with `CI` or `RALPH` set they only
+  check a committed one. A message about a stale file names no build command. Only a
+  rebuild that would drop authored or model-written text stops and asks.
+  `docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md` is the proposed decision.
 - **Label every make target with its effect.** A `## `-annotated target
   opens its help with `[local]`, `[tree]`, `[read]`, `[cost]` or `[write]`
   (comma-joined in that order; `local` alone), covering what its prerequisites
@@ -69,8 +76,7 @@ of truth for labeling and the directory taxonomy. Each directory's own
   `scripts/child_exec.py`, which re-runs the script under the same
   allowlist (check_X). Code under `src/` reaches the helper through the
   packaged copy `config/project.json` `packaged_child_env.path` declares:
-  `make child-env-copy` writes it, `make check-child-env-copy` verifies it,
-  and check_X accepts its derived import name only while it verifies.
+  `make check-child-env-copy` verifies it, and check_X accepts its derived import name only while it verifies.
   `docs/adr/keel/K-0012-child-process-environment-allowlist.md` is the decision; it
   is defence-in-depth, not a sandbox.
 - **End every process through the exit helper.** A script's entry line is
@@ -85,9 +91,8 @@ of truth for labeling and the directory taxonomy. Each directory's own
   message part. The one exit it accepts is `os._exit` called inside the
   child branch of a fork; `docs/guides/limits-and-troubleshooting.md` states
   the shape in full (the names `pid` and `os` are resolved by scope), and every
-  form it does not state fails. `make exit-codes` regenerates the exit-code table in
-  `docs/guides/limits-and-troubleshooting.md`, and `make check-exit-codes`
-  fails a stale one. A shell script sources `scripts/exit_codes.sh` and ends
+  form it does not state fails. `make check-exit-codes` holds the exit-code
+  table in `docs/guides/limits-and-troubleshooting.md`. A shell script sources `scripts/exit_codes.sh` and ends
   through it: `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT`
   for a failure, `exit_passthrough "$status"` for a wrapped tool's status;
   the same test fails a bare `exit 3` or `exit $?` with its file and line.

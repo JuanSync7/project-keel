@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside scripts/.
 id: scripts-agent
 created: 2026-06-17
-updated: 2026-12-26
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -154,9 +154,8 @@ These rules are **local and authoritative** for this directory. They inherit fro
   fork (`docs/guides/limits-and-troubleshooting.md` states the shape). A name
   `main` returns is bound by plain assignment only (`rc = report(...)`), never
   by a parameter, an unpacking, a loop or `+=`: the same test fails a return
-  it cannot follow to a member. After
-  adding a member, or a script to `make verify`, run `make exit-codes`;
-  `make check-exit-codes` fails a stale table.
+  it cannot follow to a member. A new
+  member, or a script added to `make verify`, gains its table row by itself.
 - Each script is self-describing (`--help`) and safe to run twice — which
   here means declared: `effect: writes` plus a `rerun:` its header can be held
   to (check_V), built and proven as `docs/guides/idempotency.md` sets out.

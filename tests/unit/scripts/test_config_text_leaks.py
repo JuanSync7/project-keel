@@ -433,7 +433,7 @@ def test_exit_code_table_hides_the_guide_in_every_line_that_names_it(
     exit_code_table.main(["--check"], root=_ROOT)
     _hides(capsys.readouterr().err, "the exit-code table is stale")
 
-    def unwritable(_root, guide, _text):
+    def unwritable(_root, guide, _text, _read):
         raise OSError(13, "Permission denied", guide)
 
     monkeypatch.setattr(exit_code_table, "_write", unwritable)

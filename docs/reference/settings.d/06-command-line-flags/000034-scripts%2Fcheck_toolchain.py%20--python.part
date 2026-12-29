@@ -1,0 +1,1 @@
+| `scripts/check_toolchain.py --python` | string | `'configured'` | `configured`, `floor`, `newest` | `scripts/check_toolchain.py` | which Python `versions` prints: toolchain.python, the requires-python floor or canary.python_newest. | the interpreter that runs the checks: `PY` | always |

@@ -393,6 +393,24 @@ def test_a_saved_run_on_another_model_is_refused(tmp_path, counted):
     assert len(prompts) == 1 and _snapshot(tmp_path).is_file()
 
 
+def test_a_saved_run_is_refused_once_its_adapter_calls_another_model(
+    tmp_path, counted, monkeypatch
+):
+    """The name is the same and the config's model is not: a resume spent on a
+    model the run never started on."""
+    prompts, crash_on = counted
+    crash_on["call"] = 1
+    with pytest.raises(RuntimeError):
+        _fill(tmp_path, max_model_calls=3)
+    kept = _snapshot(tmp_path).read_bytes()
+    monkeypatch.setattr(
+        "models.registry.configured_options", lambda *a: {"model": "dearer"}
+    )
+    with pytest.raises(RunNotApproved, match="dearer"):
+        _fill(tmp_path, max_model_calls=3)
+    assert len(prompts) == 1 and _snapshot(tmp_path).read_bytes() == kept
+
+
 _CODEWORD = "CODEWORD-ZEBRA"
 
 

@@ -101,3 +101,20 @@ def test_none_refuses_dependency(surface):
 def test_unknown_auth_kind_is_refused(surface, auth_kind):
     with pytest.raises(ValueError, match="auth_kind"):
         build_aad_router(surface, auth_kind=auth_kind, auth_dependency=lambda: None)
+
+
+@pytest.mark.parametrize("value", ['"\\ud800"', "NaN", "1e999", "-Infinity"])
+def test_a_question_no_json_answer_can_hold_is_refused_as_422(surface, value):
+    """On an app with no handler of its own, as the router is documented: the
+    422 repeated the value and could not be written, so the client got a 500."""
+    app = FastAPI()
+    app.include_router(build_aad_router(surface))
+    client = TestClient(app, raise_server_exceptions=False)
+    headers = {"content-type": "application/json"}
+    answer = client.post("/ask", content='{"question": %s}' % value, headers=headers)
+    assert answer.status_code == 422
+    assert answer.json()["detail"][0]["loc"] == ["body", "question"]
+    # The everyday refusal stays FastAPI's own, the refused value included.
+    answer = client.post("/ask", json={"question": 3})
+    assert (answer.status_code, answer.json()["detail"][0]["input"]) == (422, 3)
+    surface.ask.assert_not_called()

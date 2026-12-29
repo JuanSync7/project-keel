@@ -218,6 +218,35 @@ def test_the_canary_is_launched_by_schedule_dispatch_and_release_and_never_by_ve
     assert keel_only - excluded == set(), sorted(keel_only - excluded)
 
 
+def test_the_unit_tests_run_weekly_on_the_oldest_and_the_newest_python():
+    """The two ends come from configuration, so raising either moves the job."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    data = yaml.safe_load((_WORKFLOWS / "canary.yml").read_text(encoding="utf-8"))
+    assert sorted(data.get(True, data.get("on"))) == ["schedule", "workflow_dispatch"]
+    job = data["jobs"]["python-ends"]
+    assert job["strategy"]["matrix"] == {"end": ["floor", "newest"]}
+    assert "permissions" not in job and data["permissions"] == {"contents": "read"}
+    runs = [step.get("run", "") for step in job["steps"]]
+    assert "make unit" in runs
+    chosen = [run for run in runs if "check_toolchain.py versions" in run]
+    assert len(chosen) == 1 and "--python ${{ matrix.end }}" in chosen[0], runs
+    ends = []
+    for end in job["strategy"]["matrix"]["end"]:
+        ran = subprocess.run(
+            [sys.executable, "scripts/check_toolchain.py", "versions", "--python", end],
+            cwd=str(_ROOT),
+            capture_output=True,
+            text=True,
+            env=child_env.build_child_env(),
+            check=True,
+        )
+        printed = dict(line.split("=") for line in ran.stdout.splitlines())
+        ends.append(tuple(int(part) for part in printed["python"].split(".")))
+    configured = config_loader.read(str(_ROOT))["toolchain"]["python"]
+    middle = tuple(int(part) for part in configured.split("."))
+    assert ends[0] <= middle <= ends[1] and ends[0] < ends[1], (ends, middle)
+
+
 _UPLOAD = "actions/upload-artifact"
 _SILENT = "ignore"
 

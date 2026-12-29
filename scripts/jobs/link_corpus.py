@@ -3,7 +3,7 @@
 title: Link corpus job
 kind: script
 layer: n/a
-summary: Second step of `make site-data`: adds links between corpus nodes that share keywords or entities to wiki/corpus.json. Deterministic and no model.
+summary: Adds links between corpus nodes that share keywords or entities to wiki/corpus.json. Deterministic and no model.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -132,8 +132,9 @@ def main(argv=None) -> int:
             "keep relative --corpus inside the project or choose an explicit absolute corpus",
         )
     try:
-        with open(path, encoding="utf-8-sig") as fh:
-            corpus = json.load(fh)
+        with open(path, "rb") as fh:
+            old = fh.read()
+        corpus = json.loads(old.decode("utf-8-sig"))
         link_corpus(corpus, max_links=args.max_links)
     except FileNotFoundError:
         print("no corpus at %s; run build_corpus.py first (skipping)." % args.corpus)
@@ -146,9 +147,8 @@ def main(argv=None) -> int:
             "repair the corpus or rebuild it with scripts/jobs/build_corpus.py",
         )
     try:
-        write_if_changed(
-            path, (json.dumps(corpus, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        )
+        new = json.dumps(corpus, indent=2, sort_keys=True) + "\n"
+        write_if_changed(path, new, expected=old)
     except OSError as exc:
         return report(
             ExitCode.FAILED,

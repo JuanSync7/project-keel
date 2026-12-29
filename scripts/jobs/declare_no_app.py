@@ -394,7 +394,7 @@ def _read(root, rel):
     path = os.path.join(root, rel)
     if not os.path.isfile(path):
         return ""
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", newline="") as fh:
         return fh.read()
 
 
@@ -563,9 +563,8 @@ def main(argv=None):
                 % conflict_guard.next_run(args.finish_with, "run the job again"),
             )
         try:
-            atomic_write.write_atomic(
-                destination, out, mode=stat.S_IMODE(os.stat(destination).st_mode)
-            )
+            mode = stat.S_IMODE(os.stat(destination).st_mode)
+            atomic_write.write_atomic(destination, out, mode=mode, expected=text)
         except OSError as exc:  # noqa: DROP001 -- reported below as the failure it is
             return report(
                 ExitCode.FAILED,

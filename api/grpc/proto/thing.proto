@@ -2,7 +2,8 @@ syntax = "proto3";
 
 package thing.v1;
 
-// Mirrors the src/shared `Thing` contract — one source of truth.
+// The domain's `Thing` (src/backend/example_feature). int32 is the bound the REST
+// schema holds `value` to, so every transport carries what another accepted.
 message Thing {
   string name = 1;
   int32 value = 2;

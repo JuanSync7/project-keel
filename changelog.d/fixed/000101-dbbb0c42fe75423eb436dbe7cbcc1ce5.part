@@ -1,0 +1,2 @@
+- An MCP server's refusal no longer repeats what the caller sent: an unknown tool or method
+  name, a number JSON cannot hold, or the action server's `out`.

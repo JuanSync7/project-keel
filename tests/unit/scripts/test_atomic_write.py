@@ -432,3 +432,24 @@ def test_a_closed_descriptor_is_not_read_as_a_missing_lock(tmp_path):
     with pytest.raises(OSError) as caught:
         atomic_write.lock_folder(folder, wait=True)
     assert caught.value.errno == errno.EBADF
+
+
+@pytest.mark.parametrize("write", ["write_atomic", "write_if_changed"])
+@pytest.mark.parametrize("kind", [str, bytes])
+def test_a_file_changed_since_it_was_read_is_left_as_it_is(tmp_path, write, kind):
+    target = tmp_path / "guide.md"
+    target.write_text("saved by a person\r\n", encoding="utf-8", newline="")
+    read, built = "read\r\n", "built\r\n"
+    if kind is bytes:
+        read, built = read.encode(), built.encode()
+    with pytest.raises(OSError, match="changed after it was read"):
+        getattr(atomic_write, write)(str(target), built, expected=read)
+    assert target.read_bytes() == b"saved by a person\r\n"
+    assert list(tmp_path.iterdir()) == [target]
+    target.write_bytes(b"read\r\n")
+    getattr(atomic_write, write)(str(target), built, expected=read)
+    assert target.read_bytes() == b"built\r\n"
+    target.unlink()
+    with pytest.raises(FileNotFoundError):
+        getattr(atomic_write, write)(str(target), built, expected=read)
+    assert not list(tmp_path.iterdir())

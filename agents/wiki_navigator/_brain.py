@@ -14,15 +14,14 @@ the approved number.
 from __future__ import annotations
 
 import os
-import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 
+from agents.gated_edits import run_doer
 from agents.tree_runtime import runtime_for
 from models import IncompleteReply, ModelBackend, ModelMeter, get_model
 from runtimes import END, MODEL_CALL, READ_ONLY, Edge, Plan, Step, get_runtime
 from scripts import config_loader, corpus_level, tool_reports
-from scripts.resource_limits import run_tool
 
 __all__ = ["answer", "synthesize", "Answer", "Citation", "ContextRefused"]
 
@@ -70,15 +69,7 @@ class Answer:
     dry_run: bool
 
 
-def _run(args, *, root):
-    """Invoke a repo script via its CLI with the SAME interpreter running us.
-    Bounded by scripts/resource_limits.py run_tool: past config/project.json
-    agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
-    session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
-    Both keys are read from *root*'s config (this checkout when None).
-    """
-    proc = run_tool([sys.executable] + args, cwd=_REPO, root=root)
-    return proc.returncode, proc.stdout, proc.stderr
+_run = run_doer
 
 
 def _system_prompt():
@@ -136,9 +127,9 @@ def _retrieve(state):
             str(state["max_nodes"]),
             "--root",
             state["root"],
-            "--",
-            state["question"],
+            "-",  # the question, on stdin: an argument has a size limit
         ],
+        stdin=state["question"],
         root=state["limits_root"],
     )
     if rc != 0:

@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agents.tree_runtime import runtime_for
-from models import approve_resume, using_root
+from models import approve_resume, model_identity, using_root
 from runtimes import (
     END,
     MODEL_CALL,
@@ -348,6 +348,8 @@ def run_loop(
     runtime refuses one whose request *identity* differs. Every refusal comes
     before any step and keeps the snapshot."""
     execute = init["execute"]
+    if execute:
+        init = {**init, "model_identity": model_identity(init["model"])}
     if checkpointer is None and execute:
         checkpointer = FileCheckpointer(os.path.join(init["root"], _CKPT_DIR))
     kwargs: dict[str, Any] = {"execute": execute, "identity": identity}
@@ -370,6 +372,7 @@ def run_loop(
                 approve_resume(
                     where=where,
                     saved_model=left.get("model"),
+                    saved_identity=left.get("model_identity"),
                     model=init["model"],
                     left=len(left.get("chunks", ())) - left.get("cursor", 0),
                     cap=max_model_calls or 0,

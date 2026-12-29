@@ -1,0 +1,3 @@
+- Two more readers use keel's own limit of 100 nested JSON containers, so every
+  Python gives one answer: an MCP tool result nested deeper is a tool error, and
+  a `_comment` in a config file nested deeper is named by its line.

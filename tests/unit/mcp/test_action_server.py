@@ -211,7 +211,9 @@ def test_any_path_but_the_index_is_refused_before_any_doer_call(action, out, exe
 
     doer.assert_not_called()
     assert result["isError"] is True
-    assert "out must be wiki/INDEX.md" in result["content"][0]["text"]
+    text = result["content"][0]["text"]
+    assert "out must be wiki/INDEX.md" in text
+    assert repr(out) not in text, "the refusal repeats the caller's value"
 
 
 @pytest.mark.parametrize("execute", [True, False])

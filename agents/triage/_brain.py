@@ -45,7 +45,7 @@ def triage(
     ``models.CountedModel``, so a count of 0 raises ``models.CallCapReached``
     with no call made. An execute run on a ``model`` needs it (ValueError
     without); a caller handing in ``backend`` holds that backend to its own
-    count, as the eval harness does.
+    count, as the eval harness does. A blank reply raises ``IncompleteReply``.
     """
     if model is not None and backend is not None:
         raise ValueError("pass model or backend, not both")

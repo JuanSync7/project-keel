@@ -10,7 +10,7 @@ tags: [tool, accountability, owner, governance]
 summary: Read-only list of corpus nodes with no resolved owner (accountability gaps).
 id: tool-accountability-report
 created: 2026-06-17
-updated: 2026-12-26
+updated: 2026-12-29
 visibility: internal
 canonical: true
 tool_command: python3 scripts/accountability_report.py --corpus wiki/corpus.json
@@ -35,7 +35,7 @@ every node under it. A node that names no owner source at all (missing,
 null, or outside CONVENTIONS §12's set) is unknown, neither owned nor `none`,
 and the report counts it on its own line. build_corpus writes that where a
 `README.md` above the node cannot be read, so the repair is to repair that
-`README.md`, or to state an owner on the node, then rebuild the corpus.
+`README.md`, or to state an owner on the node.
 
 ## When to use
 - When the `index_enforcer` reports owner gaps, to enumerate exactly which

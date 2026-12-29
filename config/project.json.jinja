@@ -104,7 +104,8 @@
       "K-0031-a-packaged-copy-of-the-child-environment-helper.md",
       "K-0032-playbooks-come-from-agent-kit-not-the-vault.md",
       "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md",
-      "K-0034-a-project-proves-only-the-targets-it-changed.md"
+      "K-0034-a-project-proves-only-the-targets-it-changed.md",
+      "K-0035-a-changed-source-rebuilds-its-derived-files.md"
     ]
   },
   "refactor": {
@@ -285,6 +286,7 @@
     "empty_test_selections": {},
     "gate_vars": ["PY"],
     "gate_timeout_seconds": 14400,
+    "refresh_timeout_seconds": 600,
     "gate_stop_grace_seconds": 15
   },
   "evidence": {
@@ -304,6 +306,7 @@
       "default": {},
       "skeleton": {"frontend_stack": "none", "shell": false, "showcase": false, "transports": ["grpc"]}
     },
+    "python_newest": "3.14",
     "scratch_root": ".canary",
     "step_timeout_minutes": 90,
     "workers": 1
@@ -530,7 +533,7 @@
     },
     "mcp": {"max_request_bytes": 8388608},
     "grpc": {"host": "127.0.0.1", "port": 50051, "workers": 8, "maximum_concurrent_rpcs": 32},
-    "rest": {"port": 8000, "cors_origins": {% if frontend_stack == "astro" %}["http://localhost:4321", "http://127.0.0.1:4321"]{% else %}[]{% endif %}},
+    "rest": {"port": 8000, "max_request_bytes": 1048576, "cors_origins": {% if frontend_stack == "astro" %}["http://localhost:4321", "http://127.0.0.1:4321"]{% else %}[]{% endif %}},
     "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 10}
   },
   "e2e": {
@@ -741,7 +744,7 @@
           "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
           "sites": 1
         },
-        "scripts/pytest_markers.py:nonrunning_tests": {
+        "scripts/pytest_markers.py:skip_helpers": {
           "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
           "sites": 1
         },
@@ -813,6 +816,7 @@
       "openai-compatible": ["OPENAI_API_KEY"]
     }
   },
+  "derived_files": {},
   "packaged_child_env": {
     "_comment": "Where src/ code keeps its packaged copy of the child-environment helper. See `packaged_child_env.*` in docs/reference/settings.md.",
 
@@ -879,7 +883,9 @@
       "scripts/jobs/finish_update.py": {"reason": "matches repository shorthand prefixes in source strings, a token grammar rather than a document", "sites": 4},
       "scripts/optional_import.py": {"reason": "matches requires-python clauses in source text to bootstrap before TOML dependencies are available", "sites": 2},
       "tests/integration/test_e2e_coverage.py": {"reason": "matches endpoint identities, protobuf declarations and diagnostic locations with source scanners that retain line numbers", "sites": 9},
+{%- if false %}
       "tests/integration/test_evals_live_stub.py": {"reason": "matches URL-origin spans embedded in unstructured HTTP-error diagnostics", "sites": 1},
+{%- endif %}
 {%- if not ((not showcase)) %}
       "src/backend/showcase/_query.py": {"reason": "matches acronym and search-word tokens in prose, which has no structured parser", "sites": 2},
 {%- endif %}

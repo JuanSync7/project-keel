@@ -2,13 +2,14 @@
 title: Integration — the pip cache gate catches each planted fault
 kind: tests
 layer: n/a
-summary: Proves that the gate test_pip_cache_gate.py can fail: a workflow whose cache key misses an install input is reported. The gate itself, test_pip_cache_gate.py, ships to projects; its proof stays in the template (ADR K-0033).
+summary: Proves that the gate on pip download caching catches each planted fault: a missing or wrong cache, a key that names the wrong files, and an install that is missing or runs only sometimes.
+
+The gate itself, test_pip_cache_gate.py, ships to projects; its proof stays in
+the template (ADR K-0033).
 """
 
 import pytest
-from test_pip_cache_gate import (
-    cache_faults,
-)
+from test_pip_cache_gate import cache_faults
 from test_toolchain_gate import _workflows
 
 pytestmark = pytest.mark.integration

@@ -1,0 +1,3 @@
+- The static showcase site's search gives the live API's hits and order. It matched parts
+  of words, so `plan` found "Planning" on GitHub Pages and nothing on a served site.
+  `tests/fixtures/showcase-search.json` holds both to the same cases.

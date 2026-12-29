@@ -1,0 +1,2 @@
+- The index enforcer holds its tools to the reviewed `--root`'s `agents.tool_timeout_seconds`
+  and `agents.tool_max_output_bytes`, as the other agents do, not to this checkout's.

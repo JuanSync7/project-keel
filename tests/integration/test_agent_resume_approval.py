@@ -28,7 +28,13 @@ import refactor_practice  # noqa: E402
 from agents.doc_reviewer import review  # noqa: E402
 from agents.practice_refactor import refactor  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
-from models import CallCapReached, registry  # noqa: E402
+from models import (  # noqa: E402
+    CallCapReached,
+    RunNotApproved,
+    approve_resume,
+    model_identity,
+    registry,
+)
 from models.fake import FakeModel  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 
@@ -347,3 +353,38 @@ def test_an_execute_run_with_no_approved_count_is_refused_before_any_call(
     with pytest.raises(ValueError, match="max_model_calls"):
         refactor(_PRACTICE, execute=True, model="fake", root=str(tmp_path))
     assert _calls(models) == 0
+
+
+def test_an_address_is_compared_whole_and_shown_without_its_path(monkeypatch):
+    def at(url):
+        monkeypatch.setattr(
+            registry, "configured_options", lambda *a: {"base_url": url}
+        )
+        return model_identity("openai-compatible")
+
+    saved = at("https://gw.example/k/canary-1/v1")
+    for same in (
+        "https://gw.example/k/canary-1/v1/",
+        "https://GW.example:443/k/canary-1/v1",
+    ):
+        assert at(same) == saved
+    now = at("https://gw.example/k/canary-2/v1")
+    old = {"adapter": "openai-compatible", "base_url": "https://gw.example/k/canary-3"}
+    for left in (saved, old, [], "canary-4", {**now, "model": 5}):
+        with pytest.raises(RunNotApproved) as caught:
+            approve_resume(
+                where="s.json",
+                saved_model="openai-compatible",
+                saved_identity=left,
+                model="openai-compatible",
+                left=1,
+                cap=1,
+            )
+        assert "canary" not in "%r %s" % (saved, caught.value)
+    for bad in (
+        "https://gw\\canary/v1",
+        "https://[canary/v1",
+        "gw/canary",
+        "https://canary@gw/",
+    ):
+        assert "canary" not in repr(at(bad)), bad

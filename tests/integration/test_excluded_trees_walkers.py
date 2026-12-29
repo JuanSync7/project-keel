@@ -772,6 +772,11 @@ _INVENTORY = {
         "not-source",
         "checks pytest's configured testpaths and norecursedirs against its import-name uniqueness rule; follows directory links with an ancestor real-path loop guard, because leaving out a collected test could hide a collision",
     ),
+    "scripts/refresh.py": (
+        (("_paths", "os.walk(os.path.join(ROOT, rel))"),),
+        "not-source",
+        "the outputs one derived-file entry declares, whole, a directory among them",
+    ),
     "scripts/resource_limits.py": (
         (
             ("pipe_holders", "os.listdir('/proc')"),
@@ -943,6 +948,10 @@ _INVENTORY = {
             ),
             (
                 "test_declining_the_showcase_leaves_nothing_importing_it",
+                "dest.rglob('*.py')",
+            ),
+            (
+                "test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works",
                 "dest.rglob('*.py')",
             ),
             (
@@ -1277,15 +1286,19 @@ _INVENTORY = {
         "_documents uses cs.walk; markdown_docs lists the docs and tests Markdown through source_tree.glob_outside_left_out (planted row _h_makefile_docs), and its raw site globs the *.md files of the root and opens them as files",
     ),
     "tests/integration/test_make_target_effects.py": (
+        (("_home_snapshot", "os.walk(home, onerror=_raise)"),),
+        "not-source",
+        "snapshots a temporary home",
+    ),
+    "tests/integration/test_make_target_effects_proof.py": (
         (
-            ("_home_snapshot", "os.walk(home, onerror=_raise)"),
             (
                 "test_a_fifo_or_socket_left_in_home_fails_the_target_and_never_hangs",
                 "base.glob('home-*/pipe')",
             ),
         ),
         "not-source",
-        "snapshots a temporary home",
+        "looks for the FIFO a planted target left in a temporary home",
     ),
     "tests/integration/test_makefile_copy.py": (
         (
@@ -1347,6 +1360,11 @@ _INVENTORY = {
         ),
         "not-source",
         "snapshots a temporary tree and its fragment files",
+    ),
+    "tests/integration/test_refresh.py": (
+        (("_kept", "folder.glob('*')"),),
+        "not-source",
+        "lists the texts a run kept in a scratch project's git directory",
     ),
     "tests/integration/test_requirement_traceability.py": (
         (

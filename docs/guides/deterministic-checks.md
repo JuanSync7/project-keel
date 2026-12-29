@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -54,8 +54,8 @@ host), so the checks split in two:
   f-strings/`from __future__ import annotations`, so it parses under 3.6.
 - **Project-interpreter (≥3.10 / app deps)** — the corpus jobs (need ≥3.7) and
   the contract checks (need FastAPI/pydantic). They run in **CI** (Python 3.11)
-  and locally under your venv. The `openapi` and `aad-schema` commit hooks
-  use `scripts/project_python.py` to select the project venv before importing
+  and locally under your venv. The `derived-files` commit hook
+  uses `scripts/project_python.py` to select the project venv before importing
   those dependencies. A contract check that cannot run (FastAPI or
   pydantic absent, or an interpreter older than the readable `pyproject.toml` `project.requires-python` floor) is
   never exit 0: with the REST transport in `transports.enabled` it fails and
@@ -83,15 +83,16 @@ everything and therefore expect the project interpreter.
 | Reference and changelog fragments | `scripts/assemble_fragments.py --check` | error | project | Unreleased equals its configured category entries. Dated history stays byte-identical. Every configured reference equals its head, sorted per-table entry files and fixed tail. Assembly retains the output's `updated:` stamp. Malformed, misnamed or duplicate entries and unregistered folders fail. Every mode refuses complete entry line runs already in the newest dated section, naming the files and version. Delete those already released entries before assembling again. Keel configures both sets. Generated projects list none and edit references by hand. |
 | Structure & frontmatter | `scripts/check_structure.py` | error | 3.6-safe | Labels, taxonomy, package boundaries, tool/agent governance, project facts, agent-rules imports, owned-exception & frozen-config boundaries, naked-tensor domain warn, lint/type ruleset parity, template twin parity, Makefile help parity, cross-reference resolution, changelog heading grammar, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environment, ADR number spaces, work naming (checks A–Z), then the project's own checks (`structure.project_checks`) |
 | Interpreter floor | `scripts/check_python_version.py` | error | any | `$(PY)` satisfies `pyproject.toml`'s `requires-python`, said plainly before a newer-syntax check fails with a traceback — runs first in every target whose recipe needs the project interpreter, as a prerequisite or, in `audit-project`, as the recipe line after its usage checks; `tests/integration/test_gate_scope.py` derives which targets need it from the recipes and fails one that does not reach it. `PY` defaults to `.venv/bin/python` when it exists, else `python3`. The test exempts an optional import only when its `ImportError` or `ModuleNotFoundError` handler contains inert fallbacks: `pass`, assignments of names or constants to names, constant or bare returns, or recursively guarded imports with the same fallback grammar and no `else` or `finally`. A handler that raises, exits or calls a function does not excuse the floor |
-| Venv holds the declared packages | `scripts/check_venv.py` | error | >=3.8 | every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows, judged from installed metadata with no network — the first prerequisite of `make check-all`, which is `make verify`'s first goal, so a venv older than `pyproject.toml` fails with the pip command before a gate fails late or a test skips; `tests/unit/scripts/test_check_venv.py` |
-| Corpus integrity | `scripts/jobs/check_corpus.py` | error | ≥3.7 | the fresh build is a valid, acyclic, reproducible graph whose edge kinds are from the closed set (`keyword`, `link`, `citation`, `mention`, `semantic`) **and** the local `wiki/corpus.json` (what agents query) is current when present — absent is a loud pass, stale is an error naming `make site-data` (ADR-K-0008) |
-| OpenAPI drift | `api/rest_fastapi/export_openapi.py --check` | error | FastAPI | Committed `openapi.json` matches the live routes; `make openapi` regenerates it (`[tree]`) |
+| Venv holds the declared packages | `scripts/check_venv.py` | error | >=3.8 | every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows, judged from installed metadata with no network — the first prerequisite of `make check-all`, which is `make verify`'s first goal, so a venv older than `pyproject.toml` fails with the pip command before a gate fails late or a test skips; the template's `tests/unit/scripts/test_check_venv.py` |
+| Corpus integrity | `scripts/jobs/check_corpus.py` | error | ≥3.7 | the fresh build is a valid, acyclic, reproducible graph whose edge kinds are from the closed set (`keyword`, `link`, `citation`, `mention`, `semantic`) **and** the local `wiki/corpus.json` (what agents query) is current when present — absent is a loud pass, stale is an error (ADR-K-0008) |
+| OpenAPI drift | `api/rest_fastapi/export_openapi.py --check` | error | FastAPI | Committed `openapi.json` matches the live routes |
 | AAD schema drift | `scripts/agent_surface/generate_aad_schema.py --check` | error | pydantic | Committed AAD JSON Schema matches the model |
 | Code-doc drift | `scripts/cdmon_sync.py --check` | error | any | cdmon code↔doc drift — the CONVENTIONS §9 worked example of a thin adapter over an external tool (an absent `config/cdmon/cdmon.yaml` opts out with exit 0 and one stderr line naming the unrun check, why and how to enable it; an unreadable or dangling config refuses with exit 2; with config present, a missing binary refuses with exit 11 and a failing tool reports failure and keeps its non-zero status, never a skip; cdmon is not on PyPI). Reached from `check-all` via `make check-cdmon`. It has no regenerate target: the adapter run without `--check` still lints, so `tests/integration/test_check_regenerates.py` excuses it by name |
-| Exit-code table | `scripts/exit_code_table.py --check` | error | ≥3.10 | The exit-code table in `docs/guides/limits-and-troubleshooting.md` is what `scripts/exit_codes.py` `ExitCode` and the scripts `make verify` runs say: a member with no row, a row with no member and a script row naming other codes each fail it. Reached from `check-all` via `make check-exit-codes`; `make exit-codes` regenerates |
-| Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy`; `make child-env-copy` writes it |
+| Exit-code table | `scripts/exit_code_table.py --check` | error | ≥3.10 | The exit-code table in `docs/guides/limits-and-troubleshooting.md` is what `scripts/exit_codes.py` `ExitCode` and the scripts `make verify` runs say: a member with no row, a row with no member and a script row naming other codes each fail it. Reached from `check-all` via `make check-exit-codes` |
+| Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy` |
+| Derived files | `scripts/refresh.py` | report | ≥3.10 | Runs before a gate and in the commit hook, and judges nothing a gate judges: it rebuilds each derived file whose source changed and names it. "Derived files rebuild themselves" below says when it only checks and when it stops |
 | Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
-| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. A failed git stops the gate with its status; a repository discovery mismatch stops it naming both directories. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
+| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. A failed git stops the gate with its status; a repository discovery mismatch stops it naming both directories. A gate a person runs, or a commit, writes the date first (`scripts/jobs/restamp_docs.py`) |
 | Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — a finding never fails it; exit 13 when nothing parses, 14 on a config fault |
 | Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — a finding never fails it; exit 13 when an active detector has no parsed file, 14 on a config fault (see [coding-practices](coding-practices.md)) |
 
@@ -359,7 +360,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   non-templated line the plain file has lost (the drift that shipped a weaker
   gate to every descendant), and no divergence twin has quietly stopped
   diverging. The byte-exact rendered comparison stays in
-  `tests/integration/test_copier_generation.py`, where jinja2 exists. Silent in a
+  the template's `tests/integration/test_copier_generation.py`, where jinja2 exists. Silent in a
   generated project, which has no twins.
 
 - **O. Module header contract** — every code-root module docstring carries
@@ -867,7 +868,7 @@ coherence, sorted tags, **acyclic** parent chains — and proves the build is
 **deterministic** (builds twice, asserts byte-identical output). It also gates
 the **local** corpus — the file the agents actually query: absent is a loud
 pass (a fresh clone, CI, and a day-one generated project have none), while
-present-but-stale is an **error** naming `make site-data`. Staleness is judged
+present-but-stale is an **error**. Staleness is judged
 on the *deterministic projection* — `index_enforcer`'s `"generated"` summary
 fills and semantic links are enrichment, not rot (ADR-K-0008).
 
@@ -891,8 +892,8 @@ content that feeds the corpus.
 contract; keep it generated from the live FastAPI app so it cannot drift from
 the routes (the `api/` rules). `--check` exits 1 if the committed file is stale.
 
-**When to run.** Whenever routes/schemas change; in CI. Regenerate with the same
-script (no `--check`).
+**When to run.** Whenever routes/schemas change; in CI. A gate or a commit
+regenerates it.
 
 Write mode publishes through `scripts/atomic_write.py` with an exclusive sibling
 temporary file and atomic replacement.
@@ -939,7 +940,7 @@ the real owner there repairs every node under it. Another line counts, and
 lists, the nodes that name no owner source (missing, null, or outside the
 CONVENTIONS §12 set): their owner is unknown, which is not `none`. build_corpus
 writes that where a `README.md` above the node cannot be read, so the line
-says to repair that `README.md`, or state an owner on the node, then rebuild. A last line counts the nodes with a real owner. `--json` lists the unowned and the unknown-owner nodes, the shape
+says to repair that `README.md`, or state an owner on the node. A last line counts the nodes with a real owner. `--json` lists the unowned and the unknown-owner nodes, the shape
 `agents/index_enforcer` reads as its owner gaps. Ownership gaps do not fail
 the build; `--json` with no corpus exits 13 (`NOTHING_JUDGED`).
 
@@ -954,8 +955,8 @@ about the docs but `check_structure.py` cannot reach without git. Today that is
 commit, and a document modified in the working tree is stamped today or later.
 `updated:` means *touched*: it is a cache of the git author date, kept in the
 file so the corpus can rank by recency without git (CONVENTIONS §1). The remedy is always one
-line, the report says which, and every stale finding names `make restamp-docs`.
-That target runs `scripts/jobs/restamp_docs.py`, the writer half of this rule.
+line, the report says which, and a gate you run applies it first through
+`scripts/jobs/restamp_docs.py`, the writer half of this rule.
 It reads the stamp through the same grammar (`review_docs.updated_span`) and
 never moves a stamp backwards within one run; two runs at the same time are not
 kept apart. Copier runs it as a task in every render, at
@@ -1121,43 +1122,27 @@ the cases are the right ones (`evals/README.md`).
 
 **Purpose.** A gate run by `make trace`, a `make verify` goal of its own, not
 by `make check-all`, so it has no row in the table above. It fails when a
-requirement a spec states is named by no test and excused by no gap. It reads
-every `kind: spec` document under config/project.json `traceability.specs_root`
-(`docs/specs`): a heading whose first word is an id defines a requirement, and
-a `- AC-<n>: <text>` line below it defines a numbered criterion. It refuses a
-requirement with no `- EARS:`, `- Status:` or `- Rationale:` line, a status
-outside `traceability.statuses` and a sentence that matches no
-`traceability.ears_patterns` row. It reads
-every `@pytest.mark.req("<id>")` call, the marker `traceability.marker` names,
-from the test files pytest collects under `traceability.tests_root` (`tests`),
-and counts a marker only on a definition pytest collects: not one a later
-definition of the same name replaces, not one in a class pytest refuses, and
-not one below a directory `norecursedirs` skips. The gate test compares that
-reading with a child `pytest --collect-only` and fails when they differ.
-Each unit, a criterion or a requirement that has none, gets one verdict:
-`covered`, `gap` (a `traceability.gaps` row with a reason) or `uncovered`. A
-bare requirement id never covers a requirement that has numbered criteria.
+requirement a spec states is named by no test that always runs and excused by
+no gap. [`docs/specs/README.md`](../specs/README.md) gives the grammar, the
+verdicts and what a test must do; a spec outside that grammar is refused. The
+gate test compares the markers read from source with a child
+`pytest --collect-only` and fails when they differ.
 `scripts/traceability.py` holds the one parser of an id and the verdict rule;
 `traceability.id_prefixes` is the closed list of prefixes it accepts, and an
 unlisted prefix is refused rather than guessed at.
 
 **What it writes.** One file, `traceability.matrix_path`
-(`.evidence/traceability/matrix.json`), replaced whole by each run:
-every requirement, its units, verdicts and naming tests, the findings, and a
-`result` from `pass`, `fail`, `incomplete` and `refused`.
-`config/traceability/matrix.schema.json` (`traceability.matrix_schema`) fixes
-its shape, its version and the length caps on a cited id and a gap reason.
+(`.evidence/traceability/matrix.json`), in the shape `traceability.matrix_schema`
+fixes.
 The command writes an `incomplete` matrix before it reads a spec, so a run
 that stops leaves no earlier `pass` standing. It refuses, before any read or
 write, a `matrix_path`, `specs_root`, `tests_root` or `matrix_schema` reached
 through a symlink, and a `matrix_path` git does not ignore.
 
-**What it does not prove.** That a test asserts what its requirement says: the
-gate reads marker calls from source and imports no test, and review judges the
-assertions. That a spec states the right requirements. `make trace` alone does
-not see a marker reached through a name other than `pytest.mark` or an
-imported `mark`, or one built at run time; the gate test's comparison with
-pytest's collection does.
+**What it does not prove.** That a test asserts what its requirement says, or
+that a spec states the right requirements; review holds both.
+[`limits-and-troubleshooting.md`](limits-and-troubleshooting.md) lists the
+markers and skips it cannot see.
 
 **Run.** `make trace` · `pytest tests/integration/test_requirement_trace_gate.py`
 
@@ -1247,16 +1232,16 @@ some other ending. It does not see a held name spelled in pieces (`r""c`,
 it first, as one in a function body can, or that a compound command piped
 on (`{ rc=$?; } | cat`) runs outside the main shell. The hand-written
 table below the generated region is compared with nothing.
-`tests/root_config_cli.py` finds the scripts whose parsed `--root` reaches the config loader, so `tests/integration/test_exit_codes_cli.py` holds each one to a refusal of a root that is not a directory.
-Discovery refuses reader calls it cannot follow from a lambda, class or nested def, even when another path reads the root.
-Its callable grammar also refuses calls on call results, calls through lambda bindings, and calls to functions returning a lambda or nested def, without requiring a known reader behind them.
-`config/project.json` `tests.root_config.excused` maps an excused scope (`<file>:<function>`, or `<file>:<module>`) to exactly `{reason, sites}`.
-The non-blank reason explains why the call cannot be followed and how the parsed root is honoured.
-The positive integer `sites` is the exact number of distinct unfollowed source calls in that scope; reaching one call through several script entries counts it once.
-`derive` fails a count that is too low or too high, including a stale entry with no refused call.
-The config loader refuses malformed entries, including string-only excuses and boolean counts.
+`tests/root_config_cli.py` finds the scripts whose parsed `--root` reaches the config loader,
+so the template's `tests/integration/test_exit_codes_cli.py` holds each one to a refusal of a
+root that is not a directory. Discovery refuses reader calls it cannot follow from a lambda,
+class or nested def, even when another path reads the root. Its callable grammar also refuses
+calls on call results, calls through lambda bindings, and calls to functions returning a lambda
+or nested def, without requiring a known reader behind them. `config/project.json`
+`tests.root_config.excused` maps an excused scope (`<file>:<function>`, or `<file>:<module>`)
+to exactly `{reason, sites}`. The non-blank reason explains why the call cannot be followed and how the parsed root is honoured. The positive integer `sites` is the exact number of distinct unfollowed source calls in that scope; reaching one call through several script entries counts it once. `derive` fails a count that is too low or too high, including a stale entry with no refused call. The config loader refuses malformed entries, including string-only excuses and boolean counts.
 
-**Run.** `make check-exit-codes` · `make exit-codes` · `pytest tests/integration/test_exit_gate.py`
+**Run.** `make check-exit-codes` · `pytest tests/integration/test_exit_gate.py`
 
 ---
 
@@ -1662,7 +1647,7 @@ vendor's checksums file for `secrets.scanner.rev`. The archive stays beside the
 program, so a second run proves the program from bytes whose sha256 is the
 pin: it fetches nothing and rewrites nothing only when the kept archive's
 sha256 is the pinned one and the program is that archive's member, byte for
-byte, and otherwise installs again (`tests/unit/scripts/test_install_scanner.py`).
+byte, and otherwise installs again (the template's `tests/unit/scripts/test_install_scanner.py`).
 A `secrets.scanner.rev` or `secrets.scanner.name` that is not one path part,
 and a program path a link leads into the checkout, are exit 14 before any
 fetch; a local file the installer cannot read or write is exit 2 naming it.
@@ -1694,7 +1679,7 @@ codes and each message's fix.
 **What each layer does not catch.** Each row but the one marked "not tried"
 and the two marked "unit-tested" was tried in a generated project against the
 real scanner (gitleaks v8.30.1), and is caught, refused, or not caught and
-accepted; the two are tried by `tests/unit/scripts/test_install_scanner.py`
+accepted; the two are tried by the template's `tests/unit/scripts/test_install_scanner.py`
 against a fixture archive:
 
 | Way past | Outcome |
@@ -1726,7 +1711,7 @@ pins fetch nothing. The history scan of a project's own history takes seconds. T
 is not in the catalogue table above, and `make check-all` does not run it,
 because it needs the recorded build, which a fresh clone does not have.
 
-**Run.** `make secrets-install` · `make secret-scan` · `pytest tests/integration/test_committed_secrets_gate.py tests/integration/test_secret_scan.py`
+**Run.** `make secrets-install` · `make secret-scan` · `pytest tests/integration/test_committed_secrets_gate.py` · in the template, `pytest tests/integration/test_secret_scan.py`
 
 ---
 
@@ -1828,7 +1813,7 @@ last rule below, and the line ends `<cut to N characters>`. The next step is
 chosen from the whole diagnostic, not the cut one. A registry or proxy writes
 this text, so every redaction pattern bounds a character run unless a literal
 fixes where it starts or it is the whole pattern;
-`tests/unit/scripts/test_audit_dependencies.py` fails when redacting a
+the template's `tests/unit/scripts/test_audit_dependencies.py` fails when redacting a
 16 000-character line takes a second, which the unbounded key rule took nine
 times over, and so does a 50 000-character one such as `token` repeated,
 which took four seconds while each glued key opened a clause that read to
@@ -2044,12 +2029,39 @@ nothing in the tree; npm writes its own per-user log and cache.
 
 **Cost.** One registry request per app, seconds each. The script is not in the
 catalogue table above, and `make check-all` does not run it, because it reads
-the network. `tests/unit/scripts/test_audit_dependencies.py` judges saved
+the network. The template's `tests/unit/scripts/test_audit_dependencies.py` judges saved
 reports through `--report NAME=FILE` and never runs npm.
 
 **Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · in the template, `pytest tests/unit/scripts/test_audit_dependencies.py`
 
 ---
+
+## Derived files rebuild themselves
+
+`scripts/refresh.py` runs before every gate that judges a derived file, and in the
+`derived-files` commit hook. Its `_built_in` lists keel's files: the assembled reference
+tables and changelog, the exit-code table, `scripts/exit_codes.sh`, the packaged helper,
+the AAD schema, `openapi.json`, every `updated:` stamp, `wiki/corpus.json` and
+`wiki/llms.txt`. Add yours to `config/project.json` `derived_files`, as
+`{"<name>": {"build": ["scripts/x.py"], "check": ["scripts/x.py", "--check"], "outputs": ["docs/x.md"]}}`;
+the check exits 1 when the file is stale, and leaving it out declares a git-ignored file.
+
+| Where | A git-ignored file | A committed file |
+|-------|--------------------|------------------|
+| a gate you run | rebuilt, one line | rebuilt, one line each; it goes in your commit |
+| `git commit` | left alone | rebuilt from what is staged; the commit stops once, and passes when you add it and commit again |
+| `CI` or `RALPH` set (`make_targets.unattended_vars`) | rebuilt | never written; a stale one fails its check |
+
+It builds no git-ignored file that is absent, and nothing when no source changed. Every
+output of an entry is put back and named when a rebuild would drop a line that no commit or
+earlier build holds, fails, runs past `make_targets.refresh_timeout_seconds` or is stopped.
+**After a killed run your hand edit may no longer be in the file, and the gate still passes:
+copy it back from the path the next run prints**, in `keel-refresh-found/` in the git
+directory, where a hand edit to a git-ignored file goes too. You may delete that folder;
+nothing else does. A builder of yours that writes
+back a file it read loses a save made meanwhile, unless it passes what it read as `expected=`
+to `scripts/atomic_write.py`. `make refresh` runs it alone. The proposed decision is
+[ADR-K-0035](../adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md).
 
 ## How the hooks are wired
 
@@ -2064,8 +2076,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 |---------|-------|
 | `commit-subject` | `python3 scripts/commit_subject.py --message-file`, with the message path appended by pre-commit at `commit-msg` |
 | `structure` | `python3 scripts/check_structure.py` |
-| `openapi` | `python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent, and how to build `.venv` where there is none) |
-| `aad-schema` | `python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent, and how to build `.venv` where there is none) |
+| `derived-files` | `python3 scripts/project_python.py scripts/refresh.py --before commit` (stops the commit once when it rebuilt a file, or while one is stale; fails naming how to build `.venv` where there is none) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (absent config opts out with exit 0 and one stderr line naming the unrun check, why and how to enable it; unreadable or dangling config refuses with exit 2; missing opted-in cdmon refuses with exit 11; tool failure reports failure and keeps its status; `verbose: true` exposes passing opt-out output) |
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions are counted, and `make advise` lists them; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
@@ -2075,7 +2086,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 Enable once: `pip install -e ".[dev]" && pre-commit install` installs both hook types, then `make secrets-install` records the scanner.
 A checkout with hooks installed before the subject hook re-runs `pre-commit install` once.
 `default_stages: [pre-commit]` keeps the other hooks off the message stage.
-`openapi` and `aad-schema` import the project's own packages, so `scripts/project_python.py` starts them with the checkout's `.venv`, activated or not; every other `python3` hook runs on the host's interpreter with the standard library alone (`tests/integration/test_gate_scope.py`).
+`derived-files` runs builders that import the project's own packages, so `scripts/project_python.py` starts it with the checkout's `.venv`, activated or not; every other `python3` hook runs on the host's interpreter with the standard library alone (`tests/integration/test_gate_scope.py`).
 The subject hook exempts a merge when `MERGE_HEAD` is beside the message file.
 It also exempts subjects starting `fixup! `, `squash! ` or `amend! ` so autosquash commits can reach rebase.
 The history gate still judges any autosquash commit that lands unsquashed.
@@ -2218,12 +2229,12 @@ SIGQUIT (Ctrl-\) ends the writer at once, and the watcher of each goal kills it;
 the placeholder stays red. Ctrl-Z pauses the goals with the writer, and `fg`
 continues both.
 
-**What runs at the same time.** `preflight` runs alone. Once it has passed, `test`
-starts and runs beside the other goals, which still run one after another. Their
-output comes first, as they produce it; what `test` had printed when it exited
+**What runs at the same time.** `before-gate` runs first and may rebuild files; the record
+describes the tree it left, and is red when it fails. `preflight` then runs alone. Once it
+has passed, `test` starts and runs beside the other goals, which still run one after another.
+Their output comes first, as they produce it; what `test` had printed when it exited
 follows, whole. It goes through a file, so pytest does not colour it. A goal
-cannot open `/dev/tty`: a prompt in one fails and does not wait. `PAGER` and
-`GIT_PAGER` are `cat` for its goals.
+cannot open `/dev/tty`: a prompt in one fails and does not wait. `PAGER` and `GIT_PAGER` are `cat` for its goals.
 
 - **A failing goal stops the run.** The session of `test` is ended, SIGTERM first
   and SIGKILL after the grace named above, and the record says `not-run` for it.
@@ -2263,7 +2274,7 @@ declared `layers.frontend.journey` key not starting with `_`.
 
 **What it holds.** `config/evidence/gate-record.schema.json` (config/project.json
 `evidence.schema`) defines every field and describes each one, and
-`tests/integration/test_gate_evidence_record.py` validates a real record against
+the template's `tests/integration/test_gate_evidence_record.py` validates a real record against
 it.
 
 | Field | What it says |
@@ -2306,7 +2317,7 @@ every read: it must be a calendar date written `YYYY-MM-DD`, no later than the
 clock and at most `evidence.run_date.max_age_days` (`1`) days before it. A
 value that fails is refused with exit 2 and is never replaced by the clock.
 The date is not written to the record, which still holds no clock.
-`tests/integration/test_doc_freshness.py` runs the judge on the day after the
+The template's `tests/integration/test_doc_freshness_proof.py` runs the judge on the day after the
 run began, with and without the variable
 ([ADR-K-0019](../adr/keel/K-0019-one-date-per-gate-run.md)).
 
@@ -2320,7 +2331,7 @@ run began, with and without the variable
 The record holds no clock, duration, host, user or absolute path. It is
 written whole, as sorted-key JSON with a two-space indent and one trailing
 newline, through a rename. So two runs on the same tree with the same outcome
-write identical bytes. `tests/integration/test_gate_evidence_record.py` runs a
+write identical bytes. The template's `tests/integration/test_gate_evidence_record.py` runs a
 real gate twice and compares them.
 
 **How it gets red.** The writer never makes the gate greener.
@@ -2339,13 +2350,11 @@ real gate twice and compares them.
   - the tree changed during the run
   - the checks could not run
   - the writer itself crashed
-- **An interrupted run.** A red placeholder (`incomplete`) is written before
-  the first goal, so an interrupted run never leaves an earlier green record
-  standing. If initial publication fails, the writer removes the previous
-  record before retrying publication, including when there are no goals.
-  It reports a red record only after publishing one; an unwritable record is
-  reported as a publication failure with exit 1 (`FAILED`). If the directory
-  also refuses removal, the earlier record can remain and the run fails.
+- **An interrupted run.** A red placeholder (`incomplete`) is written before `before-gate`,
+  so no interrupted run leaves an earlier green record standing. If that write fails, the
+  writer removes the previous record and tries again, also when there are no goals. A record
+  it cannot write is exit 1 (`FAILED`); if the directory also refuses the removal, the
+  earlier record can remain.
 
 An unknown value is `null`, never `0`. Outside git, `commit`, `dirty` and
 `tree_digest` are null, and the goals alone decide the result. Under
@@ -2375,7 +2384,7 @@ this way.
 ## Which targets a project proves again
 
 keel runs every `[local]` target on every version, in its own tree and in a minimal
-generated project (`tests/integration/test_copier_minimal_project.py`). In a
+generated project (the template's `tests/integration/test_copier_minimal_project.py`). In a
 generated project, `tests/integration/test_make_target_effects.py` runs only the
 targets that differ from what keel shipped, and prints why it ran each one (pytest
 `-s`). `config/shipped-targets.json` is the record it compares with:

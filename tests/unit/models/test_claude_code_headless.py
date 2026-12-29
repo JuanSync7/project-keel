@@ -63,16 +63,14 @@ def test_a_missing_binary_is_unavailable_not_a_traceback(monkeypatch, tmp_path):
     assert "not on PATH" in str(caught.value) and "fake" in str(caught.value)
 
 
-def test_a_failing_run_is_a_runtime_error_and_not_unavailable(monkeypatch, tmp_path):
+def test_a_failing_run_is_a_failed_call_and_not_unavailable(monkeypatch, tmp_path):
     """Present but broken must stay loud: a caller that skips on ModelUnavailable
     must NOT skip this."""
     _limits(monkeypatch)
     cli = _cli(tmp_path, "sys.stderr.write('boom'); sys.exit(2)")
     with pytest.raises(ModelError) as caught:
         get_model("claude-code-headless", binary=cli).run("hi")
-    assert not isinstance(caught.value, ModelUnavailable) and "boom" in str(
-        caught.value
-    )
+    assert type(caught.value) is ModelError and "boom" in str(caught.value)
 
 
 def test_a_clean_run_returns_the_stripped_answer_and_the_command_is_headless(

@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -81,7 +81,7 @@ that marker, so `make preflight` and `make test-fe` exit 2 naming the app
 and `make fe-install`. The browser journey fails until
 `make fe-browsers` has downloaded its browser. With `frontend_stack` `none`,
 `make test-fe` exits 0 and says nothing.
-`tests/integration/test_copier_generation.py` generates each stack and checks
+The template's `tests/integration/test_copier_generation.py` generates each stack and checks
 both behaviours.
 
 The first commit and then `make secrets-install` come before the first
@@ -89,7 +89,7 @@ The first commit and then `make secrets-install` come before the first
 `scripts/scan_secrets.py --history` exits 13 (`NOTHING_JUDGED`); with no
 recorded scanner it exits 11 (`BACKEND_ABSENT`) naming `make secrets-install`,
 never a skip. The README Quickstart commits and then runs `make setup`, and
-`tests/integration/test_copier_generation.py` checks the order under every
+the template's `tests/integration/test_copier_generation.py` checks the order under every
 frontend answer.
 
 ## Set up a machine by hand
@@ -143,7 +143,7 @@ The paired exclusion and retirement migration keep unedited template files
 absent. The retirement keeps edited files and files the project authored,
 naming them for manual review. Restore the README layout line and docs index
 row if you retain the directory. Repeating an update with the recorded answer
-reaches the same tree (`tests/integration/test_copier_generation.py`
+reaches the same tree (the template's `tests/integration/test_copier_generation.py`
 `test_real_copy_update_preserves_the_recorded_selection`).
 
 Wiki and evals remain present. The corpus jobs and `scripts/corpus_level.py`
@@ -159,7 +159,7 @@ be offered as a choice.
 
 Every template file arrives except the ones below. An entry with a condition is
 left out only when the answer matches it.
-`tests/integration/test_copier_shipping.py` holds this table to what copier
+The template's `tests/integration/test_copier_shipping.py` holds this table to what copier
 does. It judges every file git tracks, and every untracked file git does not
 ignore, with copier's own path matcher under each answer set
 `tests/integration/test_reference_drift_proof.py` enumerates: both values of a yes/no
@@ -204,9 +204,10 @@ exactly the files this judgment says arrive.
 | `tests/fixtures/changelog-migration` | never | keel's changelog before and after its conversion to entry files, read only by a test of the template itself |
 | `tests/integration/test_changelog_fragments.py` | never | renders the template and requires its unreleased entry sources |
 | `tests/integration/test_reference_fragments.py` | never | renders the template and reads its fragment folders; `make check-fragments` still runs the assembler in a project |
-| `tests/unit/scripts` `tests/unit/test_*.py` | never | the tests of keel's own scripts and of its test helpers, which keel's suite ran at the `_commit` you record; both places are yours for tests of your own, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/unit/scripts` `tests/unit/agents` `tests/unit/test_*.py` | never | the tests of keel's own scripts, agents and test helpers, which keel's suite ran at the `_commit` you record; each place is yours for tests of your own, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_check_twins_gate.py` `tests/integration/test_advisories.py` `tests/integration/test_check_structure_manifest_refusal.py` `tests/integration/test_excluded_trees_walkers.py` `tests/integration/test_gate_scan_work.py` `tests/integration/test_config_loader_read.py` `tests/integration/test_root_config_discovery.py` | never | the tests of keel's structure checks and advisors; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
-| `tests/integration/test_doc_restamp.py` `tests/integration/test_edited_retired_files.py` `tests/integration/test_exit_codes_cli.py` `tests/integration/test_exit_codes_through_make.py` `tests/integration/test_finish_update.py` `tests/integration/test_launcher.py` `tests/integration/test_refactor_doers.py` `tests/integration/test_refactor_refusals.py` `tests/integration/test_secret_scan.py` `tests/integration/test_setup_and_doctor.py` `tests/integration/test_stamp_conflicts.py` `tests/integration/test_update_without_app.py` `tests/integration/test_requirement_traceability.py` | never | the tests of keel's jobs and command-line scripts; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_doc_restamp.py` `tests/integration/test_edited_retired_files.py` `tests/integration/test_exit_codes_cli.py` `tests/integration/test_exit_codes_through_make.py` `tests/integration/test_finish_update.py` `tests/integration/test_launcher.py` `tests/integration/test_refactor_doers.py` `tests/integration/test_refactor_refusals.py` `tests/integration/test_refresh.py` `tests/integration/test_secret_scan.py` `tests/integration/test_setup_and_doctor.py` `tests/integration/test_stamp_conflicts.py` `tests/integration/test_update_without_app.py` `tests/integration/test_requirement_traceability.py` | never | the tests of keel's jobs and command-line scripts; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_agent_resume_approval.py` `tests/integration/test_doc_reviewer.py` `tests/integration/test_evals_live_stub.py` `tests/integration/test_index_enforcer_durability.py` `tests/integration/test_practice_refactor.py` | never | the tests of the agents keel ships and of its live eval run; `tests/integration/test_agent_spend_cap_gate.py` and `tests/integration/test_evals_gate.py` arrive and judge yours, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_changed_tests_loop.py` `tests/integration/test_fast_selection.py` `tests/integration/test_gate_evidence_alongside.py` `tests/integration/test_gate_evidence_record.py` `tests/integration/test_local_recipe_guards.py` `tests/integration/test_preflight.py` `tests/integration/test_write_guard.py` | never | the tests of the recipes keel's Makefile ships; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_child_process_environment.py` `tests/integration/test_hermetic_git_clone.py` `tests/integration/test_isolation_gate.py` `tests/integration/test_live_server.py` `tests/integration/test_live_server_launcher.py` `tests/integration/test_makefile_copy.py` `tests/integration/test_scratch_root_gate.py` `tests/integration/test_script_copy.py` | never | the tests of keel's test helpers and of its pytest guards; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_atomic_write_gate.py` `tests/integration/test_doc_index.py` `tests/integration/test_edit_policy_docs.py` `tests/integration/test_isolation_docs.py` `tests/integration/test_shell_style_sample.py` | never | hold keel's own documents and writers to keel's own code; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
@@ -214,7 +215,7 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_transport_edges.py` | never | rare failures of the servers keel ships (a port in use, a client that leaves early), which keel's suite proves; the tests of your own endpoints and tools are yours |
 | `tests/integration/test_idempotence_keel.py` | never | the second runs of keel's own writers; `tests/integration/test_idempotence.py` arrives, for yours |
 | `tests/integration/test_*_proof.py` | never | the planted faults that prove a gate which arrives: `test_<name>.py` judges your files, and `test_<name>_proof.py` proves that gate in keel's suite, with the tests that read what only the template has |
-| `tests/copier_collection.py` `tests/doc_stamps.py` `tests/fixtures/isolation` `tests/requirement_fixture.py` `tests/root_config_cli.py` | never | read only by tests that stay in the template |
+| `tests/copier_collection.py` `tests/doc_stamps.py` `tests/fixtures/isolation` `tests/requirement_fixture.py` `tests/stub_model_server.py` `tests/root_config_cli.py` | never | read only by tests that stay in the template |
 | `scripts/audit_project.py` | never | runs from a template checkout only |
 | `scripts/canary.py` | never | renders the template checkout, so it runs from one only |
 | `scripts/template_snapshot.py` | never | serves only the audit and the canary |
@@ -245,11 +246,13 @@ exactly the files this judgment says arrive.
 | `scripts/jobs/export_showcase_static.py` | only with `showcase` | the showcase demo |
 | `scripts/jobs/build_llms_txt.py` | only with `showcase` | the showcase demo |
 | `tests/unit/backend/test_showcase.py` | only with `showcase` | the showcase demo |
+| `tests/fixtures/showcase-search.json` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_content_scan.py` | only with `showcase` | the showcase scanner agreement test |
 | `tests/integration/test_showcase_repo.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_api.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_live_levels.py` | only with `showcase` | the showcase demo |
 | `tests/e2e/test_showcase_journey.py` | only with `showcase` | the showcase demo |
+| `tests/reclassify.py` | only with `showcase` | a helper of the showcase demo's tests |
 | `docs/guides/showcase-site.md` | only with `showcase` | the showcase demo |
 
 Some files arrive tailored to your answers. Each is rendered from a `.jinja`
@@ -341,7 +344,7 @@ either key. Ruff already skips a git-ignored path by default.
 Code under `src/` that starts a child process cannot import `scripts/child_env.py` once the project is installed, because `scripts/` is not a package of the wheel. A project declares a packaged copy instead:
 
 1. Set `packaged_child_env.path` in `config/project.json` to a directory inside an `import_layers.search_roots` entry, such as `src/<package>/<name>`.
-2. Run `make child-env-copy`, which writes six files there: the three helpers byte for byte, a frozen subset of the manifest, and two generated package files.
+2. Run `make verify`, which writes six files there: the three helpers byte for byte, a frozen subset of the manifest, and two generated package files.
 3. Import the helper by the name derived from the path, the path below its search root with slashes turned into dots, and pass `env=build_child_env(...)` as before.
 
 check_X accepts that name only while `make check-child-env-copy` is clean, which is in `check-all`. A relative import of the copy stays a finding. Without `root` the copy reads the frozen file beside it, which verification holds equal to the live policy; a call that passes `root` makes it read the `config/project.json` at that root instead, an allowlist nothing verified, so check_X refuses a call through the copy that can pass `root`: the keyword, a third positional argument, `*args` or `**kwargs`. `scripts/child_env_copy.py` deletes nothing and refuses to read or write through a symbolic link anywhere under the declared directory, and refuses a declaration under `tests/` or `scripts/`, a search root that is absolute or has a `..` part, a search root at or inside the declared directory (each root read as written and by its real location), a second home for the same import name, a name an earlier search root shadows and a directory that a search root holding it would import under a name keel's own code imports: `scripts`, or `child_env`, `config_loader` or `module_identity`, bare or under `scripts.`. The wheel carries the frozen file through the `[tool.setuptools.package-data]` line in `pyproject.toml`, and a build that leaves it out makes every child start refuse. A working-folder run, or an editable install, reads the copy where it stands, so only a non-editable install proves the shipped file is present.
@@ -355,7 +358,7 @@ three of them usually fail together:
 - it must carry the heading `doc_drift.layout_heading` names, `## Top-level
   layout`, over a fenced tree that names every shipping top-level directory;
 - the guide `doc_drift.limits_guide` names must hold the two marker lines
-  `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->`. `make exit-codes`
+  `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->`. A gate or a commit
   (`scripts/exit_code_table.py`) writes the exit-code tables between them,
   with a row for each of your own gate scripts that `make verify` reaches
   (`doc_drift.gate_target`); never write a row there by hand.
@@ -407,8 +410,8 @@ Either rule leaves a conflict without stage 1 for a person.
 Comments on date lines, invalid dates, other template hunk edits and additional
 hunks leave the entire file and its index stages untouched. The resolver names
 each refusal as `left <path>: <reason>` on stderr. Resolve each named file,
-`git add` it, then run `make restamp-docs`. A second resolver run changes no
-file or index byte (`tests/integration/test_stamp_conflicts.py`).
+`git add` it; the commit stamps it. A second resolver run changes no
+file or index byte (the template's `tests/integration/test_stamp_conflicts.py`).
 
 `.copier-answers.yml` is tracked. Never edit it by hand; change an answer by
 re-answering it in `copier update`.
@@ -421,8 +424,8 @@ would delete. Inside a project, `make audit-project` prints that command.
 ### Tests of keel's own tools
 
 Tests that prove a tool keel ships stay in the template: `tests/unit/scripts/`,
-the tests of the test helpers directly under `tests/unit/`, and the modules the
-table above names under `tests/integration/`
+`tests/unit/agents/`, the tests of the test helpers directly under `tests/unit/`,
+and the modules the table above names under `tests/integration/`
 ([ADR-K-0033](../adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)).
 keel's suite runs them on every version, so a project that left the tools alone
 learns nothing from a second run. A test that judges a file you write still
@@ -527,8 +530,8 @@ script is moved:
    your modules imports raises instead, and its importer's `main` reports.
 6. Give a module that has no status to report, such as an app's `__main__`,
    a `main` that returns nothing, and leave its entry line as `main()`.
-7. Run `make exit-codes` when `make verify` runs the script, so the generated
-   table gains its row.
+7. Do nothing for the generated table: the next gate or commit adds the row of a
+   script `make verify` runs.
 
 The last stderr line of every keel script is now `<prog>: exit <code> <NAME>:
 <meaning>`, on a success too. On a failure the meaning is `<what failed>: <on
@@ -539,7 +542,7 @@ shell script of yours that sources `scripts/exit_codes.sh` and sets its own
 `EXIT` trap is a finding of `tests/integration/test_exit_gate.py` until the
 trap's action starts with `exit_line "$?"`, because the helper prints the line
 from that trap. To exit with a code the list does not hold, add a
-member to `ExitCode` in `scripts/exit_codes.py` and run `make exit-codes`. A
+member to `ExitCode` in `scripts/exit_codes.py`. A
 later update that changes the same lines conflicts in that file, and
 `limits-and-troubleshooting.md` has the row for what you then see.
 
@@ -550,7 +553,7 @@ only on make's error line for that recipe, `Error <N>`, and more output can
 follow it. Through `make verify` a failing goal leaves the outer make's line at
 `Error 2`, and the script's own code is on the goal's own make line, printed
 before it
-(`tests/integration/test_exit_codes_through_make.py`).
+(the template's `tests/integration/test_exit_codes_through_make.py`).
 `scripts/gate_evidence.py` exits `RED_RECORD` (10) when every goal
 passed and the record is red, and `scripts/run_evals.py` exits
 `BACKEND_ABSENT` (11) when the live backend did not answer. No keel script
@@ -561,7 +564,7 @@ with one value when the module is imported (`enum.unique`), so every script
 that imports the helper stops with a `ValueError` naming both members if a
 member you added holds a value keel's members hold: 10, 11 or 12 today, and
 the generated table in `docs/guides/limits-and-troubleshooting.md` lists every
-one. Give yours another value, then run `make exit-codes`.
+one. Give yours another value.
 
 ### The frontend suites refuse an app they cannot run
 
@@ -757,7 +760,9 @@ a shared module that ends the process. Each judges by these rules.
    and the date. A finding is matched by its file and its message, not its
    line number, so an edit above it does not turn it red. The same rule
    means a recorded finding fixed and a new one of the same rule added in the
-   same file still warns; review holds that.
+   same file still warns; review holds that. A requirement that only a test a
+   skip may stop names (`requirement-proof`) warns in `make trace` too, whose
+   matrix calls it a `gap` until the date.
 3. **A new finding is red at once.** At the `_commit` the file records,
    `make gate-baseline` refuses to add an entry and writes nothing; the file
    grows only after the next `copier update` moves `_commit`. So fix a finding
@@ -808,14 +813,14 @@ exit gate below still judges every shell script, and a project with no shell
 script then needs no `shell.no_scripts` reason. Turning shell on later is
 that one key, `shell.enabled` `true`: with no shell file and the arriving
 reason, `make lint-sh` and `make test-sh` print it and exit 0
-(`tests/integration/test_copier_generation.py` runs exactly that). A project with no shell file keeps the
-arriving reason and stays green.
+(the template's `tests/integration/test_copier_generation.py` runs exactly that). A project
+with no shell file keeps the arriving reason and stays green.
 
 Whatever the answer, the update also brings `scripts/exit_codes.sh`, the shell form
 of the exit codes, which a shell script sources to end through
 `exit "$EXIT_<NAME>"`, `exit_fail` or `exit_passthrough`. It is generated
-from `scripts/exit_codes.py`: never edit it, and run `make exit-codes-sh`
-after a change to the enum, or `make check-exit-codes` fails. No shell tool
+from `scripts/exit_codes.py`: never edit it; a gate or a commit rebuilds it
+after a change to the enum. No shell tool
 judges it and it needs no `shell.excluded_paths` entry (`scripts/shell_gate.py`
 `HELPER_SH`), so it does not make the arriving `shell.no_scripts` reason stale.
 
@@ -974,7 +979,7 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune tests/unit/api/test_edge_nginx.py` | `transports` lacks `edge_nginx` | removes the transport's test when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- tests/unit/api/test_edge_nginx.py` |
 | `scripts/jobs/keep_edited_retired.py --prune containers` | `optional_surfaces` lacks `containers` | removes template-owned files matching the old render in bytes and HEAD git mode, discounting `updated:`, and keeps and names edited or project-authored files plus direct labels when any file stays, restoring missing HEAD labels without overwriting existing paths; labels are removed last, after all other removals succeed; read or restoration errors fail with exit 2 | 0, 2, 14 | `git checkout -- containers` for removed files; review files it keeps |
 | `scripts/jobs/keep_edited_retired.py --prune src/backend/showcase` | `showcase` is off | removes the read model's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/backend/showcase` |
-| `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
+| `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/fixtures/showcase-search.json` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/e2e/test_showcase_journey.py` `tests/reclassify.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
 | `scripts/jobs/keep_edited_retired.py --prune wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | keeps and names each file: the template never held them, a project builds them | 0, 2, 14 | `git rm <path>` for each file it names |
 | `scripts/jobs/keep_edited_retired.py --prune tests/integration/test_copier_generation.py` `tests/integration/test_copier_generator_contract.py` `tests/integration/test_copier_update.py` | every update | removes each of the template's tests that a project generated before they were excluded still has, unless the project changed it, and names a file it keeps | 0, 2, 14 | `git rm <path>` for a file it names |
 | `scripts/jobs/keep_edited_retired.py --prune docs/design/keel-hardening-plan.md` | every update | removes the template's plan from a project that still has it at its original path, unless the project changed it, and names it if it keeps it | 0, 2, 14 | `git rm <path>` for a file it names |
@@ -984,7 +989,7 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --carry AGENT.md:AGENTS.md --carry CHANGELOG.md:docs/internals/CHANGELOG.md --list-carried` | every update | writes nothing; names on stderr each file the first row carried to its new name, and whether that file holds a conflict, so the names stand beside the conflicts the next rows list | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (a `schema:` value check_A does not know, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a sole frontmatter date hunk to the later date, or inserts the template's leading schema line above the project's edited first key; rebuilt sides must match Git’s merge outputs from stages 2/1/3, retaining clean changes, and refusals are named on stderr | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
-| `scripts/jobs/restamp_docs.py` | every update | restamps the documents the update changed | 0, 1, 2, 14 | on 1, fix each stamp it names, then `make restamp-docs`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
+| `scripts/jobs/restamp_docs.py` | every update | restamps the documents the update changed | 0, 1, 2, 14 | on 1, fix each stamp it names; the commit stamps the rest; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 
 Every after-migration that is a script first checks the files it imports, and
 the fixed project files those modules declare reading (`PROJECT_READS`, read by
@@ -1137,7 +1142,7 @@ runs it by hand. The astro frontend stack is in no answer set, so no canary
 renders it; `tests/integration/test_frontend_lockfile_gate.py` checks its
 lockfile without installing it.
 
-`tests/integration/test_canary_wiring.py` holds this section to the canary: the
+The template's `tests/integration/test_canary_wiring.py` holds this section to the canary: the
 step table names each step a line can report as failed and no other, the
 example lines have the fields the canary prints, and the section names the
 answer-set key and the scratch variable.

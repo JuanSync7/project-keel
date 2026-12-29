@@ -377,10 +377,11 @@ def test_the_rendered_gitlab_twin_has_no_fault_and_yaml_reads_the_same_lines(tmp
     # ships must read as exactly that document, no key more or less.
     want = ci_adapters.gitlab_document(root)
     if not (_ROOT / "copier.yml").is_file():
-        # A project may set or drop its job's timeout, so only the twin the
-        # template ships is held to that value.
+        # A project may set or drop these, so only the twin the template ships
+        # is held to their values.
         for document in (doc, want):
-            document["test"].pop("timeout", None)
+            for key in ci_adapters.GITLAB_PLACEMENT_KEYS:
+                document["test"].pop(key, None)
     assert doc == want
 
 
@@ -788,8 +789,8 @@ _GITLAB_PLACED = [
     ("stages", _TOP, _TOP + "stages: [build, test, deploy]\n"),
     (
         "interruptible and retry",
-        _JOB,
-        _JOB + "  interruptible: true\n  retry: 2\n",
+        "  interruptible: true\n",
+        "  interruptible: false\n  retry: 2\n",
     ),
     (
         "another job",

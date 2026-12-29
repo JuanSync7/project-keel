@@ -152,11 +152,12 @@ def main(argv=None):
                 exc.on,
                 exc.next_step,
             )
-        chosen = model_budget.announce("doc_review", args.model)
-        if chosen is not None:
-            sys.stderr.write(chosen + "\n")
     try:
         with using_root(root):
+            if args.execute:
+                chosen = model_budget.announce("doc_review", args.model)
+                if chosen is not None:
+                    sys.stderr.write(chosen + "\n")
             report = review(
                 execute=args.execute,
                 model=args.model,

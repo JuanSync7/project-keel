@@ -144,7 +144,7 @@ class ToolServer:
         """
         tool = None if name is None else self._by_name.get(name)
         if tool is None:
-            return _error_result("unknown tool: %s" % name)
+            return _error_result("unknown tool; tools/list names the ones served")
         if arguments is _ABSENT:
             arguments = {}
         refusal = self.check_arguments(name, arguments)
@@ -159,6 +159,7 @@ class ToolServer:
         try:
             text = json.dumps(result, sort_keys=True, default=str, allow_nan=False)
             structured = json.loads(text)
+            config_loader.check_json_depth(structured)
         except Exception as exc:  # noqa: BLE001 — `default` runs the value's own __str__
             return _error_result(
                 "%s ran, but its result cannot be written as JSON: %s: %s"
@@ -370,7 +371,7 @@ def handle_message(server: ToolServer, msg: Any) -> Optional[dict[str, Any]]:
         if refusal is not None:
             return _error(msg_id, _INVALID_PARAMS, refusal)
         return _ok(msg_id, server.call_tool(name, arguments))
-    return _error(msg_id, _METHOD_NOT_FOUND, "method not found: %s" % method)
+    return _error(msg_id, _METHOD_NOT_FOUND, "method not found")
 
 
 def _ok(msg_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -405,7 +406,7 @@ def _finite(text: str) -> float:
     past the largest float, which no JSON answer could hold."""
     value = float(text)
     if not math.isfinite(value):
-        raise ValueError("%s is no number JSON can hold" % text)
+        raise ValueError("a number JSON cannot hold")
     return value
 
 

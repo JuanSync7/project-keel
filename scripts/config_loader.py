@@ -1034,6 +1034,17 @@ def _counted_env_sites(value: Any) -> bool:
     )
 
 
+def _derived_files(value: Any) -> bool:
+    """Named entries of `build`, `outputs` and an optional `check`, all lists of text."""
+    return all(
+        isinstance(entry, dict)
+        and {"build", "outputs"} <= set(entry) <= {"build", "outputs", "check"}
+        and all(_is_list_of_str(part) and part for part in entry.values())
+        and all(map(_is_repo_path, entry["outputs"]))
+        for entry in value.values()
+    )
+
+
 def _ship_set_paths(value: Any) -> bool:
     # The make recipe splits these paths into argv words; no option, glob,
     # whitespace or node id may turn a module selection into another command.
@@ -1585,6 +1596,14 @@ KEYS = tuple(
                 "to its answers over copier.yml's defaults",
             ),
             _row(
+                ("canary", "python_newest"),
+                "nonempty_str",
+                "3.14",
+                "the newest Python the template's weekly run tests, beside the "
+                "requires-python floor",
+                accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
+            ),
+            _row(
                 ("canary", "scratch_root"),
                 "nonempty_str",
                 ".canary",
@@ -2076,6 +2095,13 @@ KEYS = tuple(
                 "--timeout overrides it",
                 accepts=(_gate_timeout, "a value from 1 to %d" % _GATE_TIMEOUT_MAX),
             ),
+            _row(
+                ("make_targets", "refresh_timeout_seconds"),
+                "int",
+                600,
+                "the seconds scripts/refresh.py lets one build or check command run",
+                accepts=(_gate_timeout, "a value from 1 to %d" % _GATE_TIMEOUT_MAX),
+            ),
             # 15 s: on SIGTERM the e2e harness stops the uvicorn server it
             # started, outside make's session, with SIGTERM and then SIGKILL
             # after e2e.server.stop_timeout_s (10 s); this grace must outlast
@@ -2323,6 +2349,23 @@ KEYS = tuple(
                 "the Python version specifier the backend supports, whose first "
                 "clause's lower bound is the oldest interpreter that must parse "
                 "the project's own files",
+            ),
+            _row(
+                ("make_targets", "unattended_vars"),
+                "list_of_str",
+                NONE,
+                "the variables that say nobody is watching this run, such as CI",
+            ),
+            _row(
+                ("derived_files",),
+                "object",
+                {},
+                "the project's own derived files that scripts/refresh.py rebuilds when "
+                "their source changed, beside keel's",
+                accepts=(
+                    _derived_files,
+                    "names mapped to lists: `build`, `outputs` and, if committed, `check`",
+                ),
             ),
             _row(
                 ("structure", "excluded_trees"),
@@ -2797,6 +2840,16 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("transports", "rest", "max_request_bytes"),
+                "int",
+                1048576,
+                "the bytes a REST request body may hold; a larger one is answered 413",
+                accepts=(
+                    _one_to_most_bytes,
+                    "a value >= 1 and <= %s" % _MOST_BYTES_TEXT,
+                ),
+            ),
+            _row(
                 ("transports", "rest", "port"),
                 "int",
                 8000,
@@ -2835,6 +2888,14 @@ KEYS = tuple(
                     _zero_to_most_seconds,
                     "a value >= 0 and <= %s" % _MOST_SECONDS_TEXT,
                 ),
+            ),
+            _row(
+                ("transports", "grpc", "max_concurrent_calls"),
+                "int",
+                64,
+                "how many gRPC calls the server holds at once, those waiting for a "
+                "worker included; one past them is answered RESOURCE_EXHAUSTED",
+                accepts=(_at_least_one, "a value >= 1"),
             ),
             _row(
                 ("transports", "grpc", "workers"),
@@ -3631,6 +3692,12 @@ def cors_origins(root: str) -> Tuple[str, ...]:
     which refuses a bad list before the app is imported. Raises ConfigError."""
     path = ("transports", "rest", "cors_origins")
     return tuple(resolve(read(root), rows(path), CONFIG_FILE)[path])
+
+
+def max_request_bytes(root: str) -> int:
+    """*root*'s `transports.rest.max_request_bytes`; read as cors_origins is."""
+    path = ("transports", "rest", "max_request_bytes")
+    return int(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

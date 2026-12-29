@@ -9,7 +9,7 @@ owner: TBD
 summary: Requirements, each with an EARS sentence, a status, a rationale and numbered acceptance criteria, written in the grammar `make trace` reads so each one is named by a test or excused as a documented gap in config/project.json `traceability.gaps`.
 id: docs-specs-readme
 created: 2026-06-17
-updated: 2026-12-26
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -157,9 +157,14 @@ that has no criteria.
 
 | Verdict | When |
 | --- | --- |
-| `covered` | a marker on a test pytest collects names the unit's id exactly, and source-visible unconditional or true non-string literal conditional skips or a first applicable `xfail` with no condition or a true non-string literal condition (positional or `condition=`) and a false literal `run` do not disable every case; nonliteral conditions and string expressions alone still count; literal false `xfail` conditions fall through to later marks, and an earlier applicable running `xfail` blocks later false-run marks; a test in a directory pytest's `norecursedirs` skips, a definition a later one of the same name replaces, and a class pytest refuses (it defines `__init__` or `__new__`, or sets `__test__` false) are not collected |
-| `gap` | no test names it, and `traceability.gaps` maps its id to a reason |
+| `covered` | a marker names the unit's id exactly, on a test pytest collects that nothing visible in the source may skip and that is not marked `xfail` |
+| `gap` | no such test names it, and `traceability.gaps` maps its id to a reason |
 | `uncovered` | neither; `make trace` exits 1 and names it |
+
+**A test that may be skipped is no proof**, on any machine. A unit only such a
+test names is `uncovered`, and `make trace` prints the line of the skip. Name it
+on a test that always runs, against a fake of a missing tool if need be, or give
+it a gap row that says why none can.
 
 Where a requirement is implemented is not a field: the tests that name it are
 listed in the matrix, and each imports the code it checks.

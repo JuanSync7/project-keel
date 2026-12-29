@@ -311,9 +311,10 @@ def test_input_reaches_the_child_and_cwd_is_honoured(tmp_path):
         timeout=30,
         max_output_bytes=1 << 20,
         cwd=str(tmp_path),
-        stdin_text="spec",
+        stdin_text="spec \ud800",
     )
-    assert done.stdout.split("\n")[:2] == [str(tmp_path), "spec"]
+    # Half a surrogate pair has no UTF-8 form, so the child reads its escape.
+    assert done.stdout.split("\n")[:2] == [str(tmp_path), "spec \\ud800"]
 
 
 def test_the_child_gets_the_allowlisted_environment(monkeypatch):

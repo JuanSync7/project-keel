@@ -1,0 +1,15 @@
+- **A test that may be skipped is no longer proof of a requirement.** `make trace`
+  counts a `@pytest.mark.req` test only when nothing visible in its source may
+  skip it: not a condition, an `importorskip`, a `pytest.skip()` in its body, a
+  helper or a fixture, and not an `xfail`, whose test may fail while the suite
+  stays green. The `tests/optional_deps.py` guard of an enabled transport's
+  extra never skips, so tests behind it count. A fixture is found as pytest finds
+  it, by its `name=` in the class, the file and the nearest `conftest.py`, and a
+  seeded sample of generated tests holds the reader to a real pytest run. It reads
+  no run's record, so every machine gives one answer. `attached_markers` and
+  `collection_rule`, which only keel's tests called, left `scripts/pytest_markers.py`:
+  use `marked_tests` and `full_rule`. A
+  requirement that only such a test names is `uncovered`, and the message gives
+  the test, the line of the skip and what to do. In an existing project
+  `make gate-baseline` records each one after the update; it warns until
+  `expiring_tier.expires` and then fails.

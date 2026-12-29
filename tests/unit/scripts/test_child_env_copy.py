@@ -1062,6 +1062,7 @@ def test_t9_the_copy_passes_ruff_and_mypy_as_a_file_under_src(tmp_path):
             "-m",
             "ruff",
             "format",
+            "--target-version=py310",
             "--no-cache",
             "--check",
             "src",

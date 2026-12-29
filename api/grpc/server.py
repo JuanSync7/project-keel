@@ -2,7 +2,7 @@
 title: gRPC API
 layer: backend
 public_api: no
-summary: Starts the gRPC server, a thin layer over the backend. The host, port and worker count come from config/project.json `transports.grpc`. It listens without TLS and, as shipped, on this machine only.
+summary: Starts the gRPC server, a thin layer over the backend. The host, port, worker count and most calls held at once come from config/project.json `transports.grpc`. It listens without TLS and, as shipped, on this machine only.
 
 Memory is capped before it listens. The first SIGTERM or SIGINT gives the calls in
 flight `transports.serve.shutdown_grace_seconds`, and the process then exits 0. A

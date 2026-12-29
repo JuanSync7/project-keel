@@ -50,6 +50,26 @@ def test_the_writers_that_name_this_file_are_the_ones_its_cases_re_run():
     assert claimed == _covered_here(__file__)
 
 
+@pytest.mark.parametrize(
+    "body, covered",
+    [
+        ("pass", {"scripts/x.py"}),
+        ("pytest.skip('off')", set()),
+        ("if not ready: pytest.skip('off')", set()),
+        ("require()", set()),
+    ],
+    ids=["runs", "skip", "skip-if-absent", "skip-in-helper"],
+)
+def test_a_case_that_may_be_skipped_re_runs_nothing(tmp_path, body, covered):
+    case = tmp_path / "test_planted.py"
+    case.write_text(
+        "import pytest\ndef require(): pytest.skip('absent')\n"
+        'def test_x():\n    """@covers scripts/x.py"""\n    %s\n' % body,
+        encoding="utf-8",
+    )
+    assert _covered_here(str(case)) == covered
+
+
 # --- a corpus to render from, built once ----------------------------------------
 
 

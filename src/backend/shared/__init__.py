@@ -45,13 +45,12 @@ def project_identity(root: str) -> tuple[str, str]:
     the project is created and silently wrong the first time it is renamed; the
     manifest is the one place a rename is obliged to touch.
 
-    Falls back to the root directory's own name, which is real information about
-    an unnamed project, rather than to any hardcoded literal.
-    More than 100 nested JSON containers, a non-object manifest or a non-string name raises
-    IdentityUnreadable naming the file and repair.
+    A project with no manifest, no name in it or an empty one is unnamed: it gets
+    the root directory's own name, which is real information, and never a hardcoded
+    literal. Any other fault, an unreadable or malformed manifest or a name that is
+    no string, raises IdentityUnreadable naming the file and repair.
     """
     root = os.path.abspath(root)
-    name = ""
     try:
         with open(os.path.join(root, *_MANIFEST), encoding="utf-8") as fh:
             data = json.load(fh)
@@ -60,13 +59,18 @@ def project_identity(root: str) -> tuple[str, str]:
         raise IdentityUnreadable(
             "config/project.json is nested too deeply; repair the manifest"
         ) from exc
-    except _UNREADABLE:  # noqa: DROP001 -- an unnamed manifest falls back to the directory name, as documented
+    except FileNotFoundError:  # noqa: DROP001 -- a project with no manifest is unnamed, as documented
         data = {}
+    except _UNREADABLE as exc:
+        raise IdentityUnreadable(
+            "config/project.json cannot be read as JSON (%s); repair the manifest"
+            % type(exc).__name__
+        ) from exc
     if not isinstance(data, dict):
         raise IdentityUnreadable(
             "config/project.json must be an object; repair the manifest"
         )
-    name = data.get("name") or ""
+    name = data.get("name", "")
     if not isinstance(name, str):
         raise IdentityUnreadable(
             "config/project.json name must be a string; repair the manifest"

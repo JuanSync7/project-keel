@@ -619,8 +619,7 @@ def _recorded_leave_out(
             "wiki/corpus.json",
             [
                 "wiki/corpus.json: its `leave_out` record is missing or unusable "
-                "(%s); rebuild the corpus with scripts/jobs/build_corpus.py "
-                "(make site-data)" % exc
+                "(%s); `make verify` rebuilds the corpus" % exc
             ],
         ) from exc
 

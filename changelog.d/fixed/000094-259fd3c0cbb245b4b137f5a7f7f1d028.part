@@ -1,0 +1,5 @@
+- A model call that fails ends an agent's command line in one line, never a traceback: a model
+  process that exits with an error, runs out of time or writes too much, and an endpoint that
+  answers with an error. `models.ModelError` is the shared class; an adapter you added should
+  raise it, or a subclass, instead of `RuntimeError`. An unknown `--model`, or one the settings
+  do not allow, is refused with exit 2 before the run starts.

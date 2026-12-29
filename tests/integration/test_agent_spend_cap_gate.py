@@ -391,10 +391,12 @@ def test_a_root_whose_gate_outlasts_the_tool_limit_stops_a_dry_run_as_config(
 
 
 # Each entry point that builds a model or a runtime, and the test that holds
-# it to a CONFIG refusal when the loader refuses a setting it reads.
+# it to a CONFIG refusal when the loader refuses a setting it reads. A
+# `template-test:` stayed in the template, whose suite ran it at the version a
+# project records (ADR K-0033).
 _HELD_ELSEWHERE = {
     "mcp/qa_server.py": "tests/integration/test_mcp_servers.py",
-    "scripts/run_evals.py": "tests/integration/test_evals_live_stub.py",
+    "scripts/run_evals.py": "template-test:tests/integration/test_evals_live_stub.py",
 }
 _AGENT_PACKAGES = ("agents", "evals", "models", "runtimes")
 _ENTRY_TOPS = ("scripts", "mcp", "api")
@@ -814,7 +816,12 @@ def test_every_entry_point_that_builds_a_model_or_runtime_is_held():
 def test_each_entry_held_elsewhere_is_named_by_the_test_said_to_hold_it(entry):
     """A _HELD_ELSEWHERE row is a claim; the test file it names must exist and
     name the entry point's module, or the row excuses nothing."""
-    holder = _ROOT / _HELD_ELSEWHERE[entry]
+    path = _HELD_ELSEWHERE[entry]
+    left_behind = path.removeprefix("template-test:")
+    if left_behind != path and not (_ROOT / "copier.yml").is_file():
+        assert cs._template_test_reason(left_behind, set()) is None
+        return
+    holder = _ROOT / left_behind
     assert holder.is_file(), holder
     assert Path(entry).stem in holder.read_text("utf-8"), (entry, holder)
 

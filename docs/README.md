@@ -11,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-12-26
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -163,6 +163,7 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0032: playbooks reach keel through the public agent-kit repository only, and keel's own vault reader is retired](adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md)
 - [ADR-K-0033: the tests of keel's own scripts stay in the template](adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)
 - [ADR-K-0034: a project proves only the make targets it changed](adr/keel/K-0034-a-project-proves-only-the-targets-it-changed.md)
+- [ADR-K-0035: a changed source rebuilds its derived files](adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md)
 - [Template ADRs](adr/keel/README.md)
 
 ## Template maintainer records

@@ -35,17 +35,12 @@ repos:
         pass_filenames: false
         always_run: true
         verbose: true
-      # These two import the project's own packages, so scripts/project_python.py
-      # starts them with the checkout's .venv, whatever python3 git's PATH holds.
-      - id: aad-schema
-        name: AAD schema in sync with the model (fails naming the extra if pydantic is absent, and how to build .venv without one)
-        entry: python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: openapi
-        name: openapi.json in sync with the app (fails naming the extra if FastAPI is absent, and how to build .venv without one)
-        entry: python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check
+      # Rebuilds what the commit makes stale, prints each file and stops the commit
+      # once, so nothing is committed unseen. scripts/project_python.py starts it with
+      # the checkout's .venv, because some builders import the project's own packages.
+      - id: derived-files
+        name: derived files are current (a stale one is rebuilt for you to add)
+        entry: python3 scripts/project_python.py scripts/refresh.py --before commit
         language: system
         pass_filenames: false
         always_run: true
@@ -86,3 +81,4 @@ repos:
     hooks:
       - id: ruff
       - id: ruff-format
+        args: [--target-version=py310]  # the Makefile's PY_FORMAT

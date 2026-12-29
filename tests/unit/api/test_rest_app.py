@@ -15,7 +15,9 @@ import json
 import runpy
 import sys
 import types
+from collections import Counter
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -25,8 +27,12 @@ from script_copy import copy_with_imports
 optional_deps.importorskip("fastapi", extra="transport")
 optional_deps.importorskip("httpx", extra="dev")
 
+from api.rest_fastapi.aad import build_aad_router  # noqa: E402
+from fastapi import routing  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from scripts import config_loader  # noqa: E402
+
+from backend.agent_surface import AgentCard, AgentSurface  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -202,6 +208,42 @@ def test_a_failed_load_leaves_the_private_modules_as_it_found_them(
 
     after = {name: sys.modules[name] for name in _PRIVATE if name in sys.modules}
     assert after == before
+
+
+def _repeated(app):
+    """The (method, path) pairs two routes of *app* answer: the first registered
+    wins, so the other one is never reached."""
+    # A newer FastAPI nests an included router, an older one copies its routes in.
+    flatten = getattr(routing, "iter_route_contexts", list)
+    seen = Counter(
+        (method, route.path)
+        for route in flatten(app.routes)
+        for method in route.methods or ()
+    )
+    return sorted(pair for pair, times in seen.items() if times > 1)
+
+
+def test_no_two_routes_of_the_app_answer_the_same_method_and_path(client):
+    app = runpy.run_path(str(_ROOT / "api/rest_fastapi/app.py"))["app"]
+    assert _repeated(app) == [], (
+        "a route is registered twice and the second is never reached; give it another "
+        "path, for an agent surface build_aad_router(..., health_path=...)"
+    )
+    # An agent surface mounted at the default health path is the case it is for.
+    surface = Mock(spec=AgentSurface)
+    surface.card.return_value = AgentCard(slug="a", name="A")
+    mounted = client({}).app
+    mounted.include_router(build_aad_router(surface))
+    assert _repeated(mounted) == [("GET", "/health")]
+
+
+@pytest.mark.parametrize("value", [-(2**31) - 1, 2**31, 10**22])
+def test_a_value_grpc_cannot_carry_is_refused(client, value):
+    api = client({})
+    assert api.post("/things", json={"name": "a", "value": value}).status_code == 422
+    for kept in (-(2**31), 2**31 - 1):
+        answer = api.post("/things", json={"name": "a", "value": kept})
+        assert (answer.status_code, answer.json()["value"]) == (200, kept)
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,7 @@ public_api: no
 summary: The index enforcer's plan: check the structure gate, build and link the corpus, report files with no summary, and with approval ask the model to write each missing one. A dry run calls no model.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_index_enforcer_durability.py
+rerun_proof: template-test:tests/integration/test_index_enforcer_durability.py
 
 Only a gap whose file states a served level on disk now is sent to the model; the
 others are reported for their owner to write. Model calls are counted against the
@@ -27,9 +27,9 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import sys
 from dataclasses import dataclass
 
+from agents.gated_edits import run_doer
 from agents.tree_runtime import runtime_for
 from models import (
     IncompleteReply,
@@ -38,6 +38,7 @@ from models import (
     approve_resume,
     approve_same_flags,
     get_model,
+    model_identity,
     using_root,
 )
 from runtimes import (
@@ -52,7 +53,6 @@ from runtimes import (
 )
 from scripts import config_loader, corpus_level, tool_reports
 from scripts.atomic_write import write_if_changed
-from scripts.resource_limits import run_tool
 
 __all__ = ["enforce", "summarize_gap", "EnforceReport", "SummaryRefused"]
 
@@ -85,18 +85,7 @@ class SummaryRefused(RuntimeError):
         self.parts = (what, on, next_step)
 
 
-def _run(args, *, root):
-    """Invoke a repo script via its CLI (tools are consumed as CLIs, never imported).
-
-    Uses the SAME interpreter running this agent (sys.executable), so the tools
-    run under a compatible Python rather than a hardcoded 'python3' on PATH.
-    Bounded by scripts/resource_limits.py run_tool: past config/project.json
-    agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
-    session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
-    Both keys are read from *root*'s config (this checkout when None).
-    """
-    proc = run_tool([sys.executable] + args, cwd=_REPO, root=root)
-    return proc.returncode, proc.stdout, proc.stderr
+_run = run_doer
 
 
 def _load_corpus(root):
@@ -547,6 +536,8 @@ def enforce(
     if checkpointer is None and execute and fix_gaps:
         checkpointer = FileCheckpointer(os.path.join(root, _CKPT_DIR))
     init = {"root": root, "model": model, "fix_gaps": fix_gaps, "execute": execute}
+    if execute and fix_gaps:
+        init["model_identity"] = model_identity(model)
     # The request a snapshot is resumed for: a resume under another is refused.
     identity = {"root": root, "execute": execute, "fix_gaps": fix_gaps}
     # Keep walks out of durable state: a resumed invocation must read its own
@@ -576,6 +567,7 @@ def enforce(
                 approve_resume(
                     where=checkpointer.where(run_key),
                     saved_model=left.get("model"),
+                    saved_identity=left.get("model_identity"),
                     model=model,
                     # One fill per gap the run would still make from the saved
                     # corpus, the one in flight at the crash included; a gap

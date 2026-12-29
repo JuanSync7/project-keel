@@ -10,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-12-26
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -56,7 +56,7 @@ check below runs first), and a changed practice, practice definition or
 `max_nodes` raises `runtimes.ResumeRefused`; `scripts/refactor_practice.py` ends it with exit 2 through
 `report`. The exception: with `execute`, an id `config/practices.json` does not
 define, a removed row included, raises `WalkRefused` before either comparison.
-keel's `tests/integration/test_practice_refactor.py` holds these cases.
+The template's `tests/integration/test_practice_refactor.py` holds these cases.
 The registry is read through `scripts/config_loader.py` under the requested
 root. Only a found row or a valid registry with no matching row (`None`) can
 be digested. A missing, unreadable or malformed registry raises `ConfigError`
@@ -69,7 +69,7 @@ execute with the caller's values. A difference or an unrecorded field raises
 `models.RunNotApproved` before any step, naming the field and the checkpoint
 to remove to start afresh. Execute resumes also compare the approved model
 and require the remaining model-call count to fit this run's approval.
-`tests/unit/agents/test_practice_refactor_step.py` pins execution-field refusals.
+The template's `tests/unit/agents/test_practice_refactor_step.py` pins execution-field refusals.
 
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`
@@ -78,7 +78,7 @@ before the baseline gate and any model call. An execute run also raises it,
 before retrieval, for a practice id `config/practices.json` does not define; a
 dry run logs the same parts as a warning and continues.
 `scripts/refactor_practice.py` ends a run that raises it with exit 2 through
-`report`. keel's `tests/integration/test_practice_refactor.py` holds these cases.
+`report`. The template's `tests/integration/test_practice_refactor.py` holds these cases.
 
 Its vendor-specific trigger is the `.claude/skills/practice-refactor/` skill; its
 thin CLI entrypoint is `scripts/refactor_practice.py`. See
@@ -102,12 +102,12 @@ objects; baseline and apply require objects. The refusal stops before baseline,
 proposal or the next chunk respectively. The CLI reports it as FAILED
 (exit 1); a nonzero query keeps `WalkRefused` and USAGE (exit 2). Readable
 baseline and apply reports keep their typed `ok` and `applied` verdicts even
-with nonzero status, unless apply reports a gate error or a rollback failure, or omits `applied`. keel's `tests/integration/test_practice_refactor.py` holds the report-shape cases, `tests/unit/agents/test_tool_report_fields.py` the rollback failure and `tests/integration/test_refactor_refusals.py` the real refusals.
-The agent calls `require_field` for baseline `ok` and apply `applied`
-(booleans), `recovered` and, on success, `files` (lists of strings). Optional
-`journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when
-present. Missing or mistyped required fields raise `ToolReportUnreadable`,
-except the missing `applied` stop described above.
+with nonzero status, unless apply reports a gate error or a rollback failure, or omits `applied`. The template's `tests/integration/test_practice_refactor.py` holds the report-shape cases,
+`tests/unit/agents/test_tool_report_fields.py` the rollback failure and
+`tests/integration/test_refactor_refusals.py` the real refusals. The agent calls
+`require_field` for baseline `ok` and apply `applied` (booleans), `recovered` and, on success,
+`files` (lists of strings). Optional 
+`journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when present. Missing or mistyped required fields raise `ToolReportUnreadable`, except the missing `applied` stop described above.
 
 An `IncompleteReply` from the backend declines that chunk and logs its path
 and reason; the next chunk continues. A `ModelStartError`, or any other

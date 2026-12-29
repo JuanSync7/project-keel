@@ -1474,3 +1474,17 @@ def test_a_directory_that_cannot_be_listed_refuses_before_any_write(
     assert "docs/shut" in err and str(tmp_path) not in err, err
     assert not out
     assert doc.read_bytes() == before
+
+
+def test_a_changed_document_the_judge_cannot_read_stays_on_the_worklist(
+    tmp_path, monkeypatch
+):
+    """The judge gives no record for a document it cannot read. The worklist still
+    names it, so the writer reports it. Made to fail here for root as well, who
+    can read a mode-000 file."""
+    repo = _repo_of(tmp_path, monkeypatch, locked=_doc("2026-01-01"))
+    (repo / "locked.md").write_text(_doc("2026-01-01") + "edited\n", encoding="utf-8")
+    monkeypatch.setattr(
+        restamp_docs.review_docs, "_frontmatter_updated", lambda path: None
+    )
+    assert restamp_docs.worklist(str(repo), TODAY) == [("locked.md", TODAY)]

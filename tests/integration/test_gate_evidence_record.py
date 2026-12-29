@@ -130,9 +130,9 @@ def _makefile():
         "PY ?= python3\n"
         "PYTHONPATH ?= src:.\n"
         + _keel_alongside()
-        + ".PHONY: verify test check-python ok\n"
+        + ".PHONY: verify test check-python before-gate ok\n"
         + _scratch_verify()
-        + "check-python: ; @true\n"
+        + "check-python before-gate: ; @true\n"
         "ok: ; @true\n" + _keel_rule("test")
     )
 
@@ -244,7 +244,7 @@ def test_a_real_gate_writes_byte_identical_records_on_a_rerun(gate):
     assert rec["source"]["commit"] == head
     assert rec["source"]["dirty"] is False
     assert rec["source"]["tree_changed"] is False
-    assert [t["name"] for t in rec["targets"]] == list(_SCRATCH_GOALS)
+    assert [t["name"] for t in rec["targets"]] == ["before-gate", *_SCRATCH_GOALS]
     assert sorted(c[0] for c in cs.CHECKS) == sorted(
         k for k in rec["checks"] if not k.startswith("project:")
     )
@@ -373,7 +373,7 @@ def test_keels_verify_recipe_runs_the_driver_over_the_goals_check_w_reads():
     assert rule.prereqs == [], rule.prereqs
     (cmd,) = rule.recipe
     assert cmd.startswith(
-        "$(PY) scripts/gate_evidence.py --gate $@ "
+        "$(PY) scripts/gate_evidence.py --gate $@ --rebuild before-gate "
         '--alongside "$(GATE_ALONGSIDE)" -- $(MAKE) '
     ), cmd
     goals, unresolved = cs._recursions(cmd)
@@ -605,6 +605,71 @@ def test_a_real_gate_refuses_a_supplied_date_before_any_goal(tmp_path, supplied)
 
 _GUIDE = _ROOT / "docs" / "guides" / "deterministic-checks.md"
 _SECTION = "## The gate's evidence record"
+
+
+def _with_before_gate(base, recipe):
+    """A scratch gate with an earlier green record, whose before-gate is *recipe*."""
+    repo, env = _build(base)
+    makefile = repo / "Makefile"
+    text = makefile.read_text(encoding="utf-8")
+    old = "check-python before-gate: ; @true\n"
+    assert old in text
+    new = "check-python: ; @true\nbefore-gate: ; %s\n" % recipe
+    makefile.write_text(text.replace(old, new), encoding="utf-8")
+    for argv in (("add", "-A"), ("commit", "-qm", "chore: before-gate")):
+        assert _run(repo, env, "git", *argv).returncode == 0
+    record = _record_path(repo)
+    record.parent.mkdir(exist_ok=True)
+    record.write_text('{"result": "pass"}', encoding="utf-8")
+    return repo, env, record
+
+
+def test_no_earlier_green_stands_while_git_reads_the_tree(tmp_path, monkeypatch):
+    """A run stopped in its first 0.3 s once left the record of the run before it."""
+    repo, _env_names, record = _with_before_gate(tmp_path, "@true")
+    monkeypatch.chdir(repo)
+    stood = []
+
+    def fails(_root):
+        stood.append(json.loads(record.read_text("utf-8"))["result"])
+        raise gate_evidence.git_tree.GitFailedError(128, "broken")
+
+    monkeypatch.setattr(gate_evidence, "_source", fails)
+    status = gate_evidence.main(["--gate", "verify", "--", "make", "test"])
+    assert status is gate_evidence.ExitCode.USAGE
+    assert stood == ["fail"]
+    assert json.loads(record.read_text("utf-8"))["result"] == "fail"
+
+
+def test_a_failed_rebuild_leaves_no_earlier_green_record(tmp_path):
+    repo, env, record = _with_before_gate(tmp_path, "@exit 1")
+    out = _verify(repo, env)
+    assert out.returncode != 0, out.stdout
+    rec = json.loads(record.read_text("utf-8"))
+    assert rec["result"] == "fail" and "target-failed" in rec["reasons"]
+    results = {t["name"]: t["result"] for t in rec["targets"]}
+    assert results == {"before-gate": "fail", "ok": "not-run", "test": "not-run"}
+
+
+def test_the_record_is_red_while_the_rebuild_runs(tmp_path):
+    """So a run that is killed there leaves no earlier green record either."""
+    during = _EVIDENCE["dir"] + "/during.json"
+    recipe = "@cp %s/verify.json %s" % (_EVIDENCE["dir"], during)
+    repo, env, _record = _with_before_gate(tmp_path, recipe)
+    out = _verify(repo, env)
+    assert out.returncode == 0, out.stdout
+    rec = json.loads((repo / during).read_text("utf-8"))
+    assert (rec["result"], rec["reasons"]) == ("fail", ["incomplete"])
+
+
+def test_a_rebuild_is_no_change_of_the_tree_during_the_run(tmp_path):
+    repo, env, record = _with_before_gate(tmp_path, "@echo built > built.txt")
+    out = _verify(repo, env)
+    assert out.returncode == 0, out.stdout
+    source = json.loads(record.read_text("utf-8"))["source"]
+    assert (source["dirty"], source["tree_changed"]) == (True, False)
+    snap = gate_evidence.git_tree.tree_snapshot(str(repo))
+    assert source["tree_digest"] == gate_evidence.git_tree.snapshot_digest(snap)
 
 
 def _guide_section():

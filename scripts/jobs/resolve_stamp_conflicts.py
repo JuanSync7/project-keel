@@ -472,9 +472,8 @@ def run(root):
                 left.append((rel, reason))
             continue
         try:
-            atomic_write.write_atomic(
-                full, out, mode=stat.S_IMODE(os.stat(full).st_mode)
-            )
+            mode = stat.S_IMODE(os.stat(full).st_mode)
+            atomic_write.write_atomic(full, out, mode=mode, expected=data)
         except OSError as e:
             failed.append("%s: %s" % (rel, e))
             continue

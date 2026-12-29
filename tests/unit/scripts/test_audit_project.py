@@ -1799,7 +1799,7 @@ def test_exit_code_follows_letter_errors_only(tmp_path, template, capsys):
     assert code == 0, report
     assert [f["path"] for f in report["groups"]["freshness"]] == ["docs/README.md"]
     assert report["groups"]["freshness"][0]["resolved_by"].startswith("copier update")
-    assert "make restamp-docs" in report["groups"]["freshness"][0]["message"]
+    assert "`make verify`" in report["groups"]["freshness"][0]["message"]
     assert [f["path"] for f in report["groups"]["restamp"]] == ["docs/README.md"]
     assert [c["key"] for c in report["groups"]["config"] if c["kind"] == "arrives"]
     assert report["exit"] == 0

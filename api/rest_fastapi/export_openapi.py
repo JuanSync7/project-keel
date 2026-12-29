@@ -159,7 +159,7 @@ def main(argv=None) -> int:
                 ExitCode.FAILED,
                 "openapi.json is stale",
                 opts.out,
-                "regenerate with `make openapi`",
+                "`make verify` or `git commit` on your machine rebuilds it; commit the result",
             )
         print("openapi.json up to date")
         return ExitCode.OK

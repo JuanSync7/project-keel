@@ -6,8 +6,8 @@ summary: Reads `pytest.mark` calls from a test file's source and says which test
 
 A definition counts only when pytest would collect it under the project's own ini
 settings (`collection_rule_from_ini` reads them with collection switched off).
-`nonrunning_tests` names the tests a skip or an `xfail(run=False)` that is visible
-in the source disables.
+`nonrunning_tests` names the tests the source says never run, `skippable_tests` those
+a skip, a condition, a fixture or an `xfail` may stop from proving anything.
 
 It judges by name. A marker reached through another name, a base class from another
 file, a conftest's `collect_ignore` and a change made at run time are not seen
@@ -23,7 +23,7 @@ import contextlib
 import fnmatch
 import io
 import os
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 if TYPE_CHECKING or __package__:
     from .module_identity import register_module
@@ -33,9 +33,7 @@ else:
 __all__ = [
     "CollectionRule",
     "MarkerError",
-    "attached_markers",
     "collected",
-    "collection_rule",
     "collection_rule_from_ini",
     "dir_recursed",
     "file_collected",
@@ -44,6 +42,8 @@ __all__ = [
     "marked_tests",
     "marker_ids",
     "nonrunning_tests",
+    "skip_helpers",
+    "skippable_tests",
 ]
 
 # pytest's exit codes for "ran, with or without failures or tests": anything
@@ -239,37 +239,11 @@ def _pytestmark_growth(stmt):
     return None if method in ("count", "index", "copy") else (_UNREADABLE, [])
 
 
-def attached_markers(tree, marker, rule):
-    """ids of calls marked_tests maps to at least one collected test.
-
-    Function and class decorators and module- or class-level `pytestmark`
-    items count only with a nonempty mapping. Skips are judged separately by
-    nonrunning_tests.
-    """
-    return {call for call, tests in marked_tests(tree, marker, rule).items() if tests}
-
-
-def collection_rule(config):
-    """(python_functions, python_classes): the names pytest collects as tests,
-    read from the running session's ini so a project that renames them is
-    judged by its own rule."""
-    return (
-        tuple(config.getini("python_functions")),
-        tuple(config.getini("python_classes")),
-    )
-
-
 def full_rule(config):
-    """The CollectionRule of a pytest *config*: collection_rule plus the
-    `python_files` patterns that decide which files are test modules and the
-    `norecursedirs` patterns that decide which directories are never entered."""
-    functions, classes = collection_rule(config)
-    return CollectionRule(
-        functions,
-        classes,
-        tuple(config.getini("python_files")),
-        tuple(config.getini("norecursedirs")),
-    )
+    """The CollectionRule of a pytest *config*, read from the running session's ini
+    so that a project that renames its tests is judged by its own rule."""
+    names = ("python_functions", "python_classes", "python_files", "norecursedirs")
+    return CollectionRule(*(tuple(config.getini(name)) for name in names))
 
 
 def file_collected(rel, patterns):
@@ -298,22 +272,14 @@ def dir_recursed(path, rel, patterns):
         os.path.join(path, "conda-meta", "history")
     ):
         return False
-    return not any(
-        fnmatch.fnmatch("/" + rel, "*/" + p) if "/" in p else fnmatch.fnmatch(name, p)
-        for p in patterns
-    )
+    return not file_collected(rel, patterns)
 
 
 def _is_pytestmark(stmt):
-    if isinstance(stmt, ast.AnnAssign):
-        return (
-            isinstance(stmt.target, ast.Name)
-            and stmt.target.id == "pytestmark"
-            and stmt.value is not None
-        )
-    return isinstance(stmt, ast.Assign) and any(
-        isinstance(t, ast.Name) and t.id == "pytestmark" for t in stmt.targets
-    )
+    """Whether *stmt* assigns to `pytestmark` or adds to it."""
+    targets = [target for target, _ in _plain_assignments(stmt)]
+    targets += [stmt.target] if isinstance(stmt, ast.AugAssign) else []
+    return any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets)
 
 
 def _class_definitions(body, outer):
@@ -372,7 +338,8 @@ def _class_mro(stmt, definitions, resolve, seen=frozenset()):
 
 
 def _test_inventory(tree, rule):
-    """(name, definition, outer marks, unittest class skip) for proven tests.
+    """(name, definition, outer marks, unittest class skip, classes) for proven
+    tests; *classes* is the lineage of each class around it, outermost first.
 
     Both marker placement and skip detection consume the effective namespace:
     an earlier MRO binding shadows later bases even when it is not a test.
@@ -391,6 +358,7 @@ def _test_inventory(tree, rule):
         testcase=False,
         off_classes=frozenset(),
         switched_off=frozenset(),
+        families=(),
     ):
         namespace, disabled = {}, set()
         for index, body in enumerate(bodies):
@@ -420,7 +388,7 @@ def _test_inventory(tree, rule):
             if isinstance(fallback, _DEFS):
                 found = [("runTest", fallback)]
         for name, stmt in found:
-            out.append((prefix + name, stmt, marks, skipped))
+            out.append((prefix + name, stmt, marks, skipped, families))
         if testcase:
             return
         definitions = _class_definitions(bodies[0], definitions)
@@ -450,6 +418,8 @@ def _test_inventory(tree, rule):
                 mark
                 for base in reversed(local)
                 for mark in _scope_marks(base.body, base.decorator_list)
+                # unittest's class decorators stop nothing on a plain class.
+                if case or not resolve(mark).startswith("unittest.")
             ]
             class_skip = case and any(
                 _unittest_skip(base.decorator_list, resolve) for base in local
@@ -465,6 +435,7 @@ def _test_inventory(tree, rule):
                 switched_off={
                     index for index, base in enumerate(local) if id(base) in off_classes
                 },
+                families=(*families, local),
             )
 
     visit([tree.body], "", {}, _scope_marks(tree.body), skipped=False)
@@ -474,17 +445,11 @@ def _test_inventory(tree, rule):
 def marked_tests(tree, marker, rule):
     """{id(call): [test, ...]} for every `<marker>(...)` call in *tree* that
     sits where pytest reads a marker: the collected tests it applies to, each
-    as `function` or `Class::method`, sorted. A decorator on a collected
-    function names that function; on a collected class, every collected test
-    under it; an item of a module- or class-level `pytestmark`, every collected
-    test in that scope. An empty list means the call applies to no test pytest
-    collects: it decorates a helper, a definition a later statement replaces or
-    a class pytest does not collect, or its scope holds no proven collected
-    test. Direct same-file bases supply inherited tests in MRO order;
-    unittest TestCase bases are known. Unresolved bases supply no inherited
-    tests; a class retains its own methods. Imported or assigned test-like
-    bindings provide no credit. Fixtures and properties are not tests. Skips are judged separately by
-    nonrunning_tests using the same inventory. A call anywhere else (a function
+    as `function` or `Class::method`, sorted. An empty list means it applies to
+    no test pytest collects: a helper, a replaced definition, a class pytest
+    refuses, a fixture, an imported name or an empty scope. Same-file bases supply
+    inherited tests in MRO order; an unresolved base supplies none. Skips are
+    judged separately, over the same inventory. A call anywhere else (a function
     body, an argument of another call) has no entry."""
     out = {}
 
@@ -506,7 +471,7 @@ def marked_tests(tree, marker, rule):
                     visit_dead(stmt.body)
 
     visit_dead(tree.body)
-    for name, stmt, marks, _ in _test_inventory(tree, rule):
+    for name, stmt, marks, *_ in _test_inventory(tree, rule):
         take(stmt.decorator_list + marks, [name])
     return out
 
@@ -548,34 +513,29 @@ def _scope_marks(body, decorators=()):
     return marks + list(reversed(decorators))
 
 
-def _unconditional(node: ast.AST) -> bool:
-    return not isinstance(node, ast.Call) or (
-        not node.args and not any(k.arg in ("condition", None) for k in node.keywords)
-    )
-
-
 # The classes unittest exports that make a class a TestCase; pytest collects both.
 _TESTCASES = frozenset({"unittest.TestCase", "unittest.IsolatedAsyncioTestCase"})
 
 
-def _import_resolver(tree):
-    """Resolve names and attributes through this module's direct imports.
+def _imported(stmt):
+    """{name: dotted origin} the absolute import *stmt* binds, else {}."""
+    if isinstance(stmt, ast.Import):
+        return {
+            a.asname or a.name.split(".")[0]: a.name
+            if a.asname
+            else a.name.split(".")[0]
+            for a in stmt.names
+        }
+    if isinstance(stmt, ast.ImportFrom) and stmt.level == 0 and stmt.module:
+        return {a.asname or a.name: stmt.module + "." + a.name for a in stmt.names}
+    return {}
 
-    Assignments and imports in blocks do not establish an import binding;
-    rebinding a name discards its import origin rather than guessing its value.
-    """
+
+def _import_resolver(tree, *, guess=False):
+    """Resolve names and attributes through this module's direct imports. A name
+    rebound, or imported in a block, has no known origin, unless *guess* follows
+    those too for a reader that asks what MAY stop a test."""
     bindings: dict[str, str] = {}
-    for stmt in tree.body:
-        for name in _bound(stmt):
-            bindings.pop(name, None)
-        if isinstance(stmt, ast.Import):
-            for alias in stmt.names:
-                bindings[alias.asname or alias.name.split(".")[0]] = (
-                    alias.name if alias.asname else alias.name.split(".")[0]
-                )
-        elif isinstance(stmt, ast.ImportFrom) and stmt.level == 0 and stmt.module:
-            for alias in stmt.names:
-                bindings[alias.asname or alias.name] = stmt.module + "." + alias.name
 
     def public(name):
         # unittest re-exports these from the modules that define them.
@@ -594,6 +554,18 @@ def _import_resolver(tree):
             return public(base + "." + node.attr) if base else ""
         return ""
 
+    for stmt in tree.body:
+        assigned = _plain_assignments(stmt) if guess else []
+        origins = {t.id: resolve(v) for t, v in assigned if isinstance(t, ast.Name)}
+        for name in _bound(stmt):
+            bindings.pop(name, None)
+        bindings.update(_imported(stmt) or origins)
+    for stmt in ast.walk(tree) if guess else ():
+        walrus = isinstance(stmt, ast.NamedExpr)
+        given = [(stmt.target, stmt.value)] if walrus else _plain_assignments(stmt)
+        local = {t.id: resolve(v) for t, v in given if isinstance(t, ast.Name)}
+        for name, origin in {**local, **_imported(stmt)}.items():
+            bindings[name] = bindings.get(name) or origin
     return resolve
 
 
@@ -606,20 +578,23 @@ def _fixture_or_property(stmt, resolve):
     )
 
 
-def _literal_skipif(node: ast.AST) -> bool:
-    if _unconditional(node):
+def _applies(mark, name):
+    """Whether the skip or xfail *mark* called *name* applies to its test: True or
+    False when literals say so, None when only a run can tell."""
+    if name.endswith(".skip") or not isinstance(mark, ast.Call):
         return True
-    assert isinstance(node, ast.Call)
-    keyword = next((k.value for k in node.keywords if k.arg == "condition"), None)
-    conditions = [keyword] if keyword is not None else list(node.args)
-    # Pytest evaluates strings as expressions, so their truth value is not the
-    # string's truth value. Nonliteral conditions require executing test code.
-    return any(
-        isinstance(value, ast.Constant)
-        and not isinstance(value.value, str)
-        and bool(value.value)
-        for value in conditions
-    )
+    unit = name.startswith("unittest.")
+    # unittest's second positional argument is its reason.
+    given = mark.args[: 1 if unit else None]
+    given += [k.value for k in mark.keywords if k.arg in ("condition", None)]
+    # Pytest evaluates a string as an expression, so its own truth says nothing.
+    says = {
+        bool(c.value) != name.endswith("Unless")
+        if isinstance(c, ast.Constant) and (unit or not isinstance(c.value, str))
+        else None
+        for c in given
+    }
+    return True if True in says or not says else None if None in says else False
 
 
 def _nonrunning_marks(marks, resolve):
@@ -628,59 +603,33 @@ def _nonrunning_marks(marks, resolve):
         if node is _UNREADABLE:
             return True
         name = resolve(node)
-        if name == "pytest.mark.skip" or (
-            name == "pytest.mark.skipif" and _literal_skipif(node)
-        ):
+        applies = _applies(node, name)
+        if name in ("pytest.mark.skip", "pytest.mark.skipif") and applies:
             return True
-        if name != "pytest.mark.xfail" or xfail_decided:
-            continue
-        conditions = (
-            list(node.args) + [k.value for k in node.keywords if k.arg == "condition"]
-            if isinstance(node, ast.Call)
-            else []
-        )
-        if conditions and all(
-            isinstance(value, ast.Constant) and not value.value for value in conditions
-        ):
+        if name != "pytest.mark.xfail" or xfail_decided or applies is False:
             # Pytest moves past false conditions to the next applicable mark.
             continue
         cannot_run = isinstance(node, ast.Call) and any(
             k.arg == "run" and isinstance(k.value, ast.Constant) and not k.value.value
             for k in node.keywords
         )
-        applies = _literal_skipif(node)
-        if not applies and cannot_run:
-            # Either this conditional mark disables execution or pytest tries
-            # the next mark; a later unconditional false run closes both paths.
-            continue
-        xfail_decided = True
         if applies and cannot_run:
             return True
+        # One that may not apply and cannot run: pytest stops or tries the next.
+        xfail_decided = bool(applies) or not cannot_run
     return False
 
 
 def _unittest_skip(decorators, resolve):
-    for node in decorators:
-        name = resolve(node)
-        if name == "unittest.skip":
-            return True
-        if name not in ("unittest.skipIf", "unittest.skipUnless") or not isinstance(
-            node, ast.Call
-        ):
-            continue
-        condition = (
-            node.args[0]
-            if node.args
-            else next((k.value for k in node.keywords if k.arg == "condition"), None)
-        )
-        if isinstance(condition, ast.Constant) and bool(condition.value) == (
-            name == "unittest.skipIf"
-        ):
-            return True
-    return False
+    return any(
+        name in ("unittest.skip", "unittest.skipIf", "unittest.skipUnless")
+        and _applies(node, name)
+        for node, name in ((node, resolve(node)) for node in decorators)
+    )
 
 
-def _parameters_nonrunning(decorators, outer_marks, resolve):
+def _case_marks(decorators, outer_marks, resolve):
+    """The marks of each parameter case, closest first; none for an empty set."""
     own = list(reversed(decorators))
     cases: list[list[ast.expr]] = [[]]
     for node in own + outer_marks:
@@ -696,7 +645,7 @@ def _parameters_nonrunning(decorators, outer_marks, resolve):
         if not isinstance(values, (ast.List, ast.Tuple)):
             continue
         if not values.elts:
-            return True
+            return []
         dimension = []
         for value in values.elts:
             param_marks = []
@@ -707,26 +656,13 @@ def _parameters_nonrunning(decorators, outer_marks, resolve):
             dimension.append(param_marks)
         cases = [case + marks for case in cases for marks in dimension]
     # Pytest puts parameter marks after function marks but before class/module.
-    return all(_nonrunning_marks(own + marks + outer_marks, resolve) for marks in cases)
+    return [own + marks + outer_marks for marks in cases]
 
 
 def nonrunning_tests(tree, rule):
-    """Test names disabled by supported syntax, without importing tests.
-
-    One resolver follows direct module imports of pytest and unittest, with
-    aliases. Read unconditional skips and literal skipif/skipIf/skipUnless,
-    and the first applicable unconditional or literal-true conditional xfail
-    with a false literal run, literal parameter lists (including empty lists),
-    pytestmark grown by +=, .append, .extend or .insert, module-level pytest.skip
-    and unittest.skip. A test under a pytestmark whose order cannot be read
-    (another in-place change, a keyword or unpacked argument, or a computed index)
-    is reported. Class-level
-    unittest skips apply only to TestCase subclasses. Same-file bases must be
-    earlier direct definitions with no rebinding; unresolved bases provide no
-    inherited tests, while a class retains its own methods. Dynamic marks and
-    nonliteral conditional skips remain limits
-    (limits-and-troubleshooting.md).
-    """
+    """The tests a skip or an `xfail(run=False)` with no condition, or a literal
+    one, always stops. A test under a pytestmark whose order cannot be read is
+    reported too; docs/guides/limits-and-troubleshooting.md has the limits."""
     out = set()
     resolve = _import_resolver(tree)
     module_skip = any(
@@ -739,15 +675,213 @@ def nonrunning_tests(tree, rule):
         for stmt in tree.body
     )
 
-    for name, stmt, marks, skipped in _test_inventory(tree, rule):
+    for name, stmt, marks, skipped, _ in _test_inventory(tree, rule):
         if (
             module_skip
             or skipped
             or _unittest_skip(stmt.decorator_list, resolve)
-            or _parameters_nonrunning(stmt.decorator_list, marks, resolve)
+            or all(
+                _nonrunning_marks(case, resolve)
+                for case in _case_marks(stmt.decorator_list, marks, resolve)
+            )
         ):
             out.add(name)
     return out
+
+
+# What ends a test unproven: a call or raise under pytest, unittest or
+# tests/optional_deps.py, a mark, and a set-up hook the runner calls by name.
+_STOPS = {"skip", "importorskip", "xfail", "SkipTest", "require_or_skip"}
+_STOP_MARKS = {"skip", "skipif", "xfail", "skipIf", "skipUnless", "expectedFailure"}
+_SETUPS = {"setup_module", "setup_class", "setup_method", "setup_function"}
+_SETUPS |= {"setUpModule", "setUpClass", "setUp", "asyncSetUp"}
+
+
+class _Scope(NamedTuple):
+    """A file, or a class with its bases, whose names a test sees. *names* holds the
+    definitions of each, a list per base, nearest first, and those of a fixture under
+    `@` and the name pytest uses. *runs* is what every test in reach runs, and *stop*
+    what may stop the file while it is read."""
+
+    rel: str
+    resolve: Callable
+    owed: dict
+    is_file: bool
+    names: dict
+    runs: list
+    stop: Any = None
+
+
+def _parts(nodes, closed=()):
+    """*nodes* and all below them, but of a definition of a *closed* type only its
+    decorators and defaults, and of a `pytest.param` not its own marks."""
+    parts = list(nodes)
+    for part in parts:
+        if isinstance(part, closed):
+            args = getattr(part, "args", None)
+            parts += getattr(part, "decorator_list", [])
+            parts += filter(None, args.defaults + args.kw_defaults) if args else []
+        elif isinstance(part, ast.Call) and ast.unparse(part.func).endswith("param"):
+            parts += part.args
+        else:
+            parts += ast.iter_child_nodes(part)
+    return parts
+
+
+def _called(node):
+    # A bare decorator, a bare raised class and a named mark are used as calls.
+    if isinstance(node, ast.Call):
+        return node
+    return ast.copy_location(ast.Call(func=node, args=[], keywords=[]), node)
+
+
+def _scope_of(owners, rel, resolve, owed):
+    """The _Scope of a module, or of a class and its bases, in *owners*."""
+    names, runs = {}, []
+    for owner in owners:
+        own = {}
+        for part in _parts(owner.body, (*_DEFS, ast.ClassDef)):
+            if isinstance(part, (*_DEFS, ast.Assign, ast.AnnAssign)):
+                for name in _bound(part):
+                    # One in a block may or may not replace the one before it.
+                    before = [] if part in owner.body else own.get(name, [])
+                    own[name] = [part, *before]
+        for name, nodes in own.items():
+            names.setdefault(name, []).append(nodes)
+    # Of two fixtures with one public name pytest takes the last by attribute first.
+    for name, (nodes, *_) in sorted(names.items()):
+        runs += [("self", name)] if name in _SETUPS else []
+        for mark in [m for n in nodes for m in getattr(n, "decorator_list", ())]:
+            if resolve(mark) in ("pytest.fixture", "pytest_asyncio.fixture"):
+                given = {k.arg: k.value for k in getattr(mark, "keywords", ())}
+                public = "@%s" % (getattr(given.get("name"), "value", None) or name)
+                names.setdefault(public, []).insert(0, nodes)
+                if "autouse" in given and getattr(given["autouse"], "value", True):
+                    runs.append(("fixture", public))
+    for one in [stmt for stmt in owner.body if isinstance(stmt, ast.ClassDef)]:
+        methods = [node for node in one.body if isinstance(node, _DEFS)]
+        names.update({"%s.%s" % (one.name, m.name): [[m]] for m in methods})
+    return _Scope(rel, resolve, owed, isinstance(owner, ast.Module), names, runs)
+
+
+def _stop_of(how, name, view, at, seen):
+    """The first stop behind *name*, used in *view[at]* as *how* says. *view* holds
+    the scopes a test sees, outermost first: pytest looks a fixture up from the test
+    outward, whoever asks for it, and Python a function in the file that calls it."""
+    everywhere = range(len(view) if how == "fixture" else at + 1)
+    files = [i for i in everywhere if view[i].is_file]
+    places = {"fixture": everywhere, "outer": everywhere, "self": [at], "super": [at]}
+    for place in reversed(places.get(how, files)):
+        found = view[place].names.get(name, [])
+        further = how == "super" or (how == "outer" and place == at)
+        nodes = sum(found[1:] if further else found[:1], [])
+        for node in nodes:
+            if (id(node), how == "import") not in seen:
+                seen.add((id(node), how == "import"))
+                stop = _stop_in(node, view, place, seen, how, name)
+                if stop:
+                    return stop
+        if nodes:
+            break
+    return None
+
+
+def _stop_in(node, view, at, seen, how="call", own=""):
+    """(where, what) of the first thing in *node* that may stop a test, itself or
+    through what it uses. When *how* is "import", for what runs while a file is read,
+    a nested function is only defined and a mark only made; when it is a fixture's
+    or a test's, the arguments are fixtures, *own* the one it overrides."""
+    if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        node = _called(node.value)
+    importing = how == "import"
+    then = "import" if importing else "call"
+    nodes = node.body if importing and hasattr(node, "body") else [node]
+    scope, calls, uses = view[at], [], []
+    file = next(s for s in reversed(view[: at + 1]) if s.is_file)
+    if how in ("test", "fixture", "outer") and isinstance(node, _DEFS):
+        args = node.args
+        given = args.posonlyargs + args.args
+        given = given[: len(given) - len(args.defaults)]
+        pairs = zip(args.kwonlyargs, args.kw_defaults, strict=True)
+        given += [arg for arg, default in pairs if default is None]
+        asked = ["@" + arg.arg for arg in given]
+        uses = [("outer" if one == own else "fixture", one) for one in asked]
+    for part in _parts(nodes, (*_DEFS, ast.Lambda) if importing else ()):
+        bare = [part.exc] if isinstance(part, ast.Raise) and part.exc else []
+        bare += getattr(part, "decorator_list", ())
+        calls += [part] if isinstance(part, ast.Call) else map(_called, bare)
+    for call in calls:
+        func = call.func
+        attr, on = getattr(func, "attr", ""), getattr(func, "value", None)
+        # A name this file gives to something is read there, with its arguments.
+        local = isinstance(func, ast.Name) and func.id in file.names
+        name = "" if local else scope.resolve(func)
+        home, _, tail = name.removesuffix(".Exception").rpartition(".")
+        stops = home in ("pytest", "unittest", "optional_deps") and tail in _STOPS
+        if home == "optional_deps":
+            # The guard of an extra this project owes fails, never skips.
+            extra = [k.value for k in call.keywords if k.arg == "extra"]
+            extra = getattr((extra + call.args[1:2] + [None])[0], "value", "")
+            stops = stops and "extra:%s" % extra not in scope.owed
+        if home in ("pytest.mark", "unittest") and tail in _STOP_MARKS:
+            stops = not importing and _applies(call, name) is not False
+        if stops or attr == "skipTest":
+            return "%s:%d" % (scope.rel, call.lineno), name or attr
+        if isinstance(func, ast.Name):
+            uses.append((then, func.id))
+        elif attr in ("getfixturevalue", "usefixtures") and not importing:
+            args = [getattr(arg, "value", None) for arg in call.args]
+            uses += [("fixture", "@%s" % arg) for arg in args]
+        elif isinstance(on, ast.Call) and ast.unparse(on.func) == "super":
+            uses.append(("super", attr))
+        elif isinstance(on, ast.Name):
+            mine = on.id in ("self", "cls") and not scope.is_file
+            uses.append(("self", attr) if mine else (then, "%s.%s" % (on.id, attr)))
+    stops = (_stop_of(use, name, view, at, seen) for use, name in uses)
+    return next(filter(None, stops), None)
+
+
+def skip_helpers(tree, rel, inherited):
+    """*inherited* with the names the file *rel* adds for the files below it, for
+    `skippable_tests` to look up. An `extra:<name>` the caller puts in *inherited*
+    names one that is never absent."""
+    scope = _scope_of([tree], rel, _import_resolver(tree, guess=True), inherited)
+    above = inherited.get("", [])
+    stop = _stop_in(tree, [*above, scope], len(above), set(), "import")
+    return {**inherited, "": [*above, scope._replace(stop=stop)]}
+
+
+def skippable_tests(tree, rule, rel, owed, conftest):
+    """{test: (where, what)} for each test of the file *rel* that may end without
+    a pass; one parameter case nothing may stop is enough to leave it out. *owed*
+    names the extras this project always installs; *conftest* gives the tree of the
+    `conftest.py` at a path, or None where there is none."""
+    inherited = {"extra:" + name: ("", "") for name in owed}
+    for end in [i for i, char in enumerate(rel) if char == "/"]:
+        above = rel[:end] + "/conftest.py"
+        parsed = conftest(above)
+        if parsed is not None:
+            inherited = skip_helpers(parsed, above, inherited)
+    files = skip_helpers(tree, rel, inherited)[""]
+    resolve = files[-1].resolve
+    out = {}
+    for name, node, marks, _, families in _test_inventory(tree, rule):
+        view = files + [_scope_of(one, rel, resolve, inherited) for one in families]
+        last, seen = len(view) - 1, set()
+        stops = [scope.stop for scope in view] + [
+            _stop_of(how, one, view, i, seen)
+            for i, scope in enumerate(view)
+            for how, one in scope.runs
+            if i == last or one not in ("setup_function", "setup_method")
+        ]
+        stops.append(_stop_in(node, view, last, seen, "test"))
+        cases = [
+            [_stop_in(_called(mark), view, last, set()) for mark in case]
+            for case in _case_marks(node.decorator_list, marks, resolve)
+        ] or [[("%s:%d" % (rel, node.lineno), "an empty set")]]
+        stops += cases[0] if all(map(any, cases)) else []
+        out[name] = next(filter(None, stops), None)
+    return {name: stop for name, stop in out.items() if stop}
 
 
 class _Probe:
@@ -782,16 +916,8 @@ def collection_rule_from_ini(root, tests_root):
     sink = io.StringIO()
     with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
         code = pytest.main(
-            [
-                "--collect-only",
-                "-q",
-                "--noconftest",
-                "-p",
-                "no:cacheprovider",
-                "--rootdir",
-                str(root),
-                os.path.join(str(root), tests_root),
-            ],
+            ["--collect-only", "-q", "--noconftest", "-p", "no:cacheprovider"]
+            + ["--rootdir", str(root), os.path.join(str(root), tests_root)],
             plugins=[probe],
         )
     if probe.rule is None or int(code) not in _PYTEST_RAN:

@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-12-26
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -26,7 +26,7 @@ The **judgment half** of the documentation-quality system. The gate
 match, tool specs carry their sections — and `scripts/jobs/review_docs.py`
 reports what stays a report (stale stamps are gated separately; unresolved
 mentions and change openers never are). A stale stamp is counted but never judged: a rule decides
-it, so `make restamp-docs` clears it, and until then `make check-docs` is red and
+it: a gate a person runs restamps it, and until then an unattended `make check-docs` is red and
 the run stops at its baseline. What no rule can decide — is this `Not for` cell
 *true*, is this backticked name a path or a noun, does this "Now" open a step or
 report a change — this agent judges, one chunk at a time, with the guide's own rules retrieved from
@@ -57,7 +57,7 @@ the corpus, the current served levels and its level on disk with the same
 `_withhold` check used for findings. An unserved or unreadable guide, or a
 changed byte digest, raises `runtimes.ResumeRefused`, naming the guide and
 the checkpoint to remove to start afresh. A resume never retrieves replacement
-rules silently. keel's `tests/integration/test_doc_reviewer.py` holds these cases.
+rules silently. The template's `tests/integration/test_doc_reviewer.py` holds these cases.
 
 A finding is sent to a model only when `wiki/corpus.json` has a node for its
 file and `config_loader.is_served` keeps every such node at the project's
@@ -71,7 +71,7 @@ cannot be read withholds every finding, and a file with no corpus node is
 withheld because its level is unknown. `propose` asks the corpus again, so a run
 resumed after its file left the served levels declines that chunk with no model
 call. `scripts/doc_review.py` prints one `withheld <id>: <why>` line per finding,
-and the hook's line counts them. keel's `tests/integration/test_doc_reviewer.py` holds
+and the hook's line counts them. The template's `tests/integration/test_doc_reviewer.py` holds
 each case.
 
 The decoded visibility corpus and model edit replies are checked by

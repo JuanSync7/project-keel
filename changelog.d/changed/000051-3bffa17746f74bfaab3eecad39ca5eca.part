@@ -1,0 +1,2 @@
+- The generated GitLab job is `interruptible`, so a newer pipeline on the same ref cancels the
+  running one, as the GitHub workflow already does.

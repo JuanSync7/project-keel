@@ -8,7 +8,7 @@ owner: TBD
 summary: Full-system user journeys end to end.
 id: tests-e2e-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-28
 visibility: internal
 canonical: true
 ---
@@ -20,7 +20,8 @@ Full-system user journeys end to end. Do **not** mirror source files — one fil
 ## Naming the endpoint a scenario drives
 
 `tests/integration/test_e2e_coverage.py` fails when an endpoint an enabled
-transport serves is named by no scenario here. A scenario names each endpoint
+transport serves is named by no scenario here. One that may be
+skipped (`skipif`, `importorskip`, `xfail`) names nothing. A scenario names each endpoint
 it drives with the marker `config/project.json` `e2e.marker` names, its one
 argument a string literal `"<transport> <id>"`:
 

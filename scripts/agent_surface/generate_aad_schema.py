@@ -154,7 +154,7 @@ def main(argv=None) -> int:
                 ExitCode.FAILED,
                 "AAD schema is stale",
                 opts.out,
-                "regenerate with `python scripts/agent_surface/generate_aad_schema.py`",
+                "`make verify` or `git commit` on your machine rebuilds it; commit the result",
             )
         print("AAD schema up to date")
         return ExitCode.OK

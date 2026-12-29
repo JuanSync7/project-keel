@@ -2,7 +2,7 @@
 title: Model backend contract
 layer: backend
 public_api: yes
-summary: The ABC every model adapter implements, ModelUnavailable for an absent backend, ModelError for a present one that failed, with IncompleteReply for an unfinished answer and ModelStartError for a failed process start.
+summary: The class every model adapter implements, and the errors it raises: ModelError for a call that gave no usable answer, ModelUnavailable for a backend that is absent.
 """
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ __all__ = [
 
 
 class ModelError(RuntimeError):
-    """The backend is here and the call failed; the message says how. A doer
-    reports it and fails, never skips. A RuntimeError, so a caller that
-    catches that keeps working."""
+    """The backend is here and the call gave no usable answer; the message says
+    how. An adapter raises this or a subclass for every such failure, so a
+    command line reports it in one line. A doer reports it and fails, never
+    skips. A RuntimeError, so a caller that catches that keeps working."""
 
 
 class IncompleteReply(ModelError):

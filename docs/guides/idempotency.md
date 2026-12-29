@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-26
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -185,7 +185,7 @@ the listing and the log are built by `git_tree.read_only_argv`, which adds
 fsmonitor, the `showSignature` verifier and every configured filter driver. A
 run that executes a command named in the judged tree's config is not read-only,
 whatever bytes it leaves.
-`tests/unit/scripts/test_review_docs.py` and
+The template's `tests/unit/scripts/test_review_docs.py` and
 `tests/unit/scripts/test_restamp_docs.py` hold the index bytes and mtime equal
 across a run, and `test_review_docs.py` holds that no configured filter or
 signature command runs.
@@ -209,7 +209,8 @@ Pick the cheapest rung that actually proves the claim:
 
 That file derives its worklist from the headers: every module naming it as
 `rerun_proof:` must have a case, marked `@covers <path>` in the case's
-docstring, and a module that names it with no case fails the suite. A proof that
+docstring, and a module that names it with no case fails the suite. A case that
+may be skipped is no proof, so it does not count. A proof that
 silently covers nothing is the defect the declaration exists to prevent, so the
 proof is not allowed to be one.
 
@@ -265,8 +266,8 @@ named after the property:
 **Two writers on one artifact compose into something neither declares.**
 `wiki/corpus.json` has two: `make site-data` rebuilds it from the tree, and
 `agents/index_enforcer` enriches it with model-written summaries. Each is a
-fixed point of its own inputs. The composition is not, and the order that loses
-work — enrich, then rebuild — is the common one. `check_corpus` is deliberately
+fixed point of its own inputs. A rebuild after an enrichment keeps the generated text
+wherever its source text is the same (`build_corpus._keep_generated`). `check_corpus` is deliberately
 blind to it (`_deterministic_projection` strips the enrichment before judging
 staleness, so a legitimate fill never reads as rot), which is the right call for
 that check and leaves the composition unowned by any rule. If you add a second
@@ -305,9 +306,9 @@ the agent working in it is told the rule before it writes the tenth doer.
 | A shell script that writes says so, rather than `read-only` | — | judged (no detector reads shell) |
 | `effect:` / `rerun:` are in the closed vocabularies | `check_V` | gate |
 | A `rerun: fixed-point` claim names a proof that resolves | `check_V` | gate |
-| Every module naming `test_idempotence.py`, or keel's `test_idempotence_keel.py`, as its proof is actually re-run there | the file it names | gate |
-| The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py`, keel's `test_idempotence_keel.py` | gate |
-| Generating twice, and re-generating over a project, changes nothing | `tests/integration/test_copier_generation.py` | gate |
+| Every module naming `test_idempotence.py`, or the template's `test_idempotence_keel.py`, as its proof is actually re-run there | the file it names | gate |
+| The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py`, the template's `test_idempotence_keel.py` | gate |
+| Generating twice, and re-generating over a project, changes nothing | the template's `tests/integration/test_copier_generation.py` | gate |
 | Updating a project already on the template revision changes nothing | `tests/integration/test_copier_update.py` | gate |
 | A write reached through `subprocess` is declared | — | judged (the detector cannot see it; `check_V` says *unverified*) |
 | `append-only` or `unsafe` is the honest value, not a dodge | — | judged |
@@ -331,4 +332,4 @@ fails, applied is re-saved before restoration so a failed restore stays replayab
 Committed startup cleanup keeps accepted bytes and logs to stderr. Lock contention
 reports `lock_busy: true`; both agents stop on it, `journal_conflict: true` or `gate_error: true`.
 A second recovery with no pending journal changes no target bytes. The repeated
-recovery case in `tests/integration/test_idempotence_keel.py` proves that property.
+recovery case in the template's `tests/integration/test_idempotence_keel.py` proves that property.
