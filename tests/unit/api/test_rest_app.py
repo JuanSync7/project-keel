@@ -1,17 +1,20 @@
 """
-title: Unit — the REST app's cross-origin rule
+title: Unit — the REST app's cross-origin rule, refusals and readiness
 kind: tests
 layer: backend
-summary: Tests which web pages may call the REST API from a browser: only an origin listed in config/project.json `transports.rest.cors_origins`, and only with GET. With an empty list, no page from elsewhere can read it.
+summary: Tests which web pages may call the REST API from a browser: only an origin listed in config/project.json `transports.rest.cors_origins`, and only with GET. With an empty list, no page from elsewhere can read it. Also that a readiness check which fails or hangs is named, in bounded time.
 
 The app is copied beside a scratch config, so the project's own list decides nothing
 here. In the template, the shipped list admits the Astro dev server, whose pages call
 the API across origins, and no other host.
 """
 
+import asyncio
 import json
 import runpy
 import sys
+import threading
+import time
 from collections import Counter
 from pathlib import Path
 from unittest.mock import Mock
@@ -180,3 +183,69 @@ def test_a_value_no_json_answer_can_hold_is_refused_as_422(client, body):
     # The everyday refusal is FastAPI's own, the refused value included.
     answer = api.post("/things", content='{"name": 3}', headers=headers)
     assert (answer.status_code, answer.json()["detail"][0]["input"]) == (422, 3)
+
+
+@pytest.fixture
+def ready():
+    """ready(*checks) -> GET /ready's (status, body) with those checks listed."""
+    made = runpy.run_path(str(_ROOT / "api/rest_fastapi/app.py"))
+    # The running module's own names; run_path returns a copy of them.
+    names = made["ready"].__globals__
+
+    def answer(*checks, seconds=2.0):
+        names["ready_checks"][:] = checks
+        names["_READY_SECONDS"] = seconds
+        # Not entered, so a startup project_api.py holds does not run here.
+        got = TestClient(made["app"]).get("/ready")
+        return got.status_code, got.json()
+
+    return answer
+
+
+def test_ready_names_every_check_that_failed_and_says_why_in_the_log_only(
+    ready, caplog
+):
+    seen = []
+
+    def passes(app):
+        seen.append(app.title)
+
+    async def waits(_app):
+        return True
+
+    def storage(_app):
+        raise RuntimeError("sentinel-5b1f")
+
+    def leaves(_app):
+        raise KeyboardInterrupt
+
+    async def queue(_app):
+        return False
+
+    assert ready() == (200, {"status": "ready"})
+    assert ready(passes, waits) == (200, {"status": "ready"})
+    assert len(seen) == 1 and seen[0].endswith(" API"), seen
+    down = {"status": "not ready", "failed": ["storage", "leaves", "queue"]}
+    assert ready(storage, passes, leaves, queue) == (503, down)
+    told = [record.getMessage() for record in caplog.records]
+    assert [line for line in told if "storage" in line and "sentinel" in line], told
+
+
+def test_a_check_that_hangs_fails_in_bounded_time_and_holds_one_thread(ready):
+    release, starts = threading.Event(), []
+
+    def stuck(_app):
+        starts.append(1)
+        release.wait(30)
+
+    async def asleep(_app):
+        await asyncio.sleep(30)
+
+    began = time.monotonic()
+    for _probe in range(3):
+        code, body = ready(stuck, asleep, seconds=0.1)
+        assert (code, body["failed"]) == (503, ["stuck", "asleep"])
+    assert len(starts) == 1, "each probe started another thread"
+    assert time.monotonic() - began < 10
+    release.set()
+    assert ready(stuck) == (200, {"status": "ready"})

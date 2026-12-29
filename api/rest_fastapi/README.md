@@ -85,6 +85,13 @@ router = APIRouter(lifespan=startup)
 @router.get("/greeting")
 def greeting(request: Request):
     return {"greeting": request.app.state.settings.greeting}
+
+
+def greeting_is_set(app):  # raise, or return False, when the server cannot answer
+    return app.state.settings.greeting != ""
+
+
+ready_checks = [greeting_is_set]
 ```
 
 - `Settings` holds one field for each setting (CONVENTIONS §8). `serve.py` reads it
@@ -94,7 +101,12 @@ def greeting(request: Request):
 - Name what a test server needs in config/project.json `e2e.server.env`, or
   `e2e.server.secret_env` for a secret.
 - Declare each status a GET route answers, such as `responses={401: {}}`.
-- A catch-all route here takes every GET below its mount in `app.py`, not `/health`.
+- `GET /ready` runs each function in `ready_checks` with the app: 200 when all pass,
+  else 503 naming those that did not, and the log says why. It answers within two
+  seconds. Write a check that blocks as a plain `def`; an `async def` shares the
+  server's event loop. `/health` runs no check: it says the process is up.
+- A catch-all route here takes every GET below its mount in `app.py`, not `/health`
+  or `/ready`.
 - Import a second file beside this one as `api.rest_fastapi.<name>`.
 - Serve the app through `serve.py`: started as `app:app` from this directory, it
   takes the name of the `src/app` package.

@@ -702,6 +702,11 @@ version rather than a bare commit:
   `models/config/`, are gone: an update removes yours unless you changed it, and
   a `models/config/` you keep needs its row back in `models/README.md`
   (`docs/adr/keel/K-0036-a-service-reads-its-settings-into-a-dataclass.md`).
+- **`GET /ready` says whether the REST server can do its work.** It runs the checks
+  `api/rest_fastapi/project_api.py` lists in `ready_checks`, answers 503 naming each
+  that failed or took over two seconds, and logs why. With no check it answers 200.
+  A project that already serves `/ready` removes one of the two: keel's
+  is matched first, and `tests/unit/api/test_rest_app.py` names the pair.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

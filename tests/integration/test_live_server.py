@@ -317,6 +317,7 @@ from api.rest_fastapi.second import REST  # noqa: E402
 ROOT = %r
 
 @router.get("/health")
+@router.get("/ready")
 @router.get("/{path:path}")
 def page(path: str = ""):
     return {"page": path}
@@ -355,6 +356,7 @@ def test_the_projects_own_routes_and_startup_run_in_every_server(own_routes):
     with live_server.live_server(str(root), rest) as server:
         assert server.json("GET", "/greeting") == (200, {"greeting": "hi"})
         assert server.json("GET", "/health") == (200, {"status": "ok"})
+        assert server.json("GET", "/ready") == (200, {"status": "ready"})
         assert server.json("GET", "/a/page") == (200, {"page": "a/page"})
     walked = live_server.rest_routes(str(root), rest, 30)["routes"]
     assert "/greeting" in {route["path"] for route in walked}

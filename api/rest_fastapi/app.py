@@ -3,13 +3,21 @@ title: REST API (FastAPI)
 layer: backend
 public_api: no
 summary: Thin FastAPI transport over the backend domain; auto OpenAPI. A page on another origin may read GET answers only when config/project.json `transports.rest.cors_origins` lists that origin; empty adds no CORS header. A request body past `transports.rest.max_request_bytes` is answered 413.
+
+GET /ready runs the checks project_api.py lists and names each that did not pass.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import runpy
+from collections.abc import Callable
+from concurrent.futures import Future
+from inspect import isawaitable, iscoroutinefunction
 from pathlib import Path
+from threading import Thread
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -124,6 +132,70 @@ if (Path(__file__).resolve().parent / "showcase_api.py").is_file():
         app.include_router(showcase.build_showcase_router(str(_ROOT)))
 
 
+# The checks project_api.py lists. Each takes the app, and fails by raising, by
+# returning False or by taking longer than the limit.
+ready_checks: list[Callable[[FastAPI], Any]] = []
+_READY_SECONDS = 2.0
+_threads: dict[Callable[[FastAPI], Any], Future[Any]] = {}
+
+
+def _threaded(check: Callable[[FastAPI], Any]) -> Future[Any]:
+    """*check* in a thread of its own, or its last run when that has not ended: one
+    that hangs holds one thread however often it is asked, never one of a request."""
+    last = _threads.get(check)
+    if last is not None and not last.done():
+        return last
+    run = _threads[check] = Future()
+    run.set_running_or_notify_cancel()
+
+    def call() -> None:
+        try:
+            run.set_result(check(app))
+        except BaseException as exc:  # noqa: BLE001 — a SystemExit re-raised in the event loop would stop the server
+            kept = isinstance(exc, Exception)
+            run.set_exception(exc if kept else RuntimeError(repr(exc)))
+
+    # A daemon, so a check that hangs cannot keep the server from stopping.
+    Thread(target=call, daemon=True).start()
+    return run
+
+
+async def _passes(check: Callable[[FastAPI], Any]) -> None:
+    if iscoroutinefunction(check):
+        result = check(app)
+    else:
+        result = await asyncio.wrap_future(_threaded(check))
+    if isawaitable(result):
+        result = await result
+    if result is False:
+        raise RuntimeError("it returned False")
+
+
+@app.get("/ready", responses={503: {"model": dict[str, str | list[str]]}})
+async def ready(response: Response) -> dict[str, str | list[str]]:
+    """200 when every check passes, else 503 with the name of each that did not. The
+    log says why: an exception's text can hold an address or a credential."""
+    runs = {
+        asyncio.ensure_future(_passes(check)): getattr(check, "__name__", "unnamed")
+        for check in ready_checks
+    }
+    if runs:
+        await asyncio.wait(runs, timeout=_READY_SECONDS)
+    failed = []
+    for run, name in runs.items():
+        why: Any = "no answer in %g s" % _READY_SECONDS
+        if run.done() and not run.cancelled():
+            why = run.exception()
+        run.cancel()
+        if why is not None:
+            failed.append(name)
+            logging.getLogger(__name__).warning("not ready: %s: %r", name, why)
+    if failed:
+        response.status_code = 503
+        return {"status": "not ready", "failed": failed}
+    return {"status": "ready"}
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -138,6 +210,7 @@ if (Path(__file__).resolve().parent / "project_api.py").is_file():
             str(Path(__file__).with_name("project_api.py")),
             "api.rest_fastapi.project_api",
         )
+        ready_checks.extend(getattr(own, "ready_checks", ()))
         app.include_router(own.router)
 
 
