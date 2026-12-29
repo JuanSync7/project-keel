@@ -34,7 +34,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "src"))
-sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
+sys.path.append(str(_ROOT / "api" / "rest_fastapi"))  # last: it holds an app.py
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import build_corpus  # noqa: E402

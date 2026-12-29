@@ -20,5 +20,6 @@ These rules are **local and authoritative** for this directory. They inherit fro
 ## Rules
 
 - Routes are thin: validate -> call `src/` -> shape response. No domain logic in handlers.
+- A project's own routes and startup go in `project_api.py`; `app.py` is the template's.
 - Pydantic schemas mirror `src/shared/`; a gate or a commit rebuilds a committed `openapi.json` when routes change.
 - Version the path/prefix; don't break published routes silently.

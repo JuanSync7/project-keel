@@ -37,7 +37,7 @@ it; `make check-venv` fails a venv without them, and
 tests/integration/test_transport_requirements_gate.py holds the extra and `requirements.txt`
 equal.
 
-- `app.py` — routes; each calls `backend.do_thing` (thin). A page on another
+- `app.py` — the template's routes; each calls `backend.do_thing` (thin). A page on another
   origin may read GET answers only when config/project.json
   `transports.rest.cors_origins` lists that origin. A request body over
   `transports.rest.max_request_bytes` (1 MiB) is answered 413, as at the nginx edge.
@@ -52,3 +52,40 @@ equal.
 - `aad/` — optional **agent-surface adapter**: exposes a neutral
   `AgentSurface` (`src/backend/agent_surface/`) as a discoverable agent over
   the AAD wire format (one dialect; see `docs/guides/agent-surface.md`).
+
+## Your own routes and startup
+
+Write them in `project_api.py`, beside `app.py`, which mounts its `router`. The
+template ships no file of that name, so `copier update` never touches yours. The
+router's `lifespan` runs when the server starts, and an error in it stops the start.
+
+```python
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, Request
+
+
+@asynccontextmanager
+async def startup(app):
+    app.state.greeting = os.environ["GREETING"]
+    yield  # the server runs here; below, close what you opened
+
+
+router = APIRouter(lifespan=startup)
+
+
+@router.get("/greeting")
+def greeting(request: Request):
+    return {"greeting": request.app.state.greeting}
+```
+
+- Read a setting in the startup, not at import: `make check-openapi` imports this
+  file with none set. Add a row for it to `docs/reference/settings.md`.
+- Name what a test server needs in config/project.json `e2e.server.env`, or
+  `e2e.server.secret_env` for a secret.
+- Declare each status a GET route answers, such as `responses={401: {}}`.
+- A catch-all route here takes every GET below its mount in `app.py`, not `/health`.
+- Import a second file beside this one as `api.rest_fastapi.<name>`.
+- Serve the app through `serve.py`: started as `app:app` from this directory, it
+  takes the name of the `src/app` package.

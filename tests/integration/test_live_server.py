@@ -14,6 +14,7 @@ extra.
 import contextlib
 import json
 import os
+import runpy
 import signal
 import socket
 import subprocess
@@ -21,11 +22,13 @@ import sys
 import time
 from pathlib import Path
 
+import git_tree
 import pytest
 from scripts.child_env import build_child_env
 
 import live_server
 import optional_deps
+import script_copy
 
 optional_deps.importorskip("uvicorn", extra="transport")
 optional_deps.importorskip("fastapi", extra="transport")
@@ -232,3 +235,307 @@ def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
             str(_ROOT), str(app_dir), module + ":app", timeout, kind="fastapi-openapi"
         )
     assert not sentinel.exists(), "external module executed before refusal"
+
+
+_NEEDS_A_TOKEN = """
+import os
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Header, HTTPException
+
+@asynccontextmanager
+async def startup(app):
+    app.state.told = os.environ["GREETING"], os.environ["API_TOKEN"]
+    yield
+
+app = FastAPI(lifespan=startup)
+
+@app.get("/health")
+def health():
+    return {}
+
+@app.get("/mine")
+def mine(authorization: str = Header("")):
+    if authorization != "Bearer " + app.state.told[1]:
+        raise HTTPException(401)
+    return {"greeting": app.state.told[0]}
+"""
+
+
+def _service(root, **server):
+    """A scratch project whose REST app reads two variables when it starts."""
+    data = json.loads((_ROOT / "config/project.json").read_text(encoding="utf-8"))
+    data["e2e"]["server"].update(server)
+    rest = root / data["transports"]["available"]["rest"]
+    rest.mkdir(parents=True, exist_ok=True)
+    (rest / "app.py").write_text(_NEEDS_A_TOKEN, encoding="utf-8")
+    (root / "config").mkdir(exist_ok=True)
+    (root / "config/project.json").write_text(json.dumps(data), encoding="utf-8")
+    return str(root), str(rest)
+
+
+def test_a_service_that_needs_a_secret_starts_and_answers_its_caller(tmp_path):
+    root, rest = _service(tmp_path, env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
+    seen = set()
+    for _run in range(2):
+        with live_server.live_server(root, rest) as server:
+            token = server.env["API_TOKEN"]
+            assert server.request("GET", "/mine")[0] == 401
+            headers = {"Authorization": "Bearer " + token}
+            answer = server.json("GET", "/mine", headers=headers)
+            assert answer == (200, {"greeting": "hi"})
+            seen.add(token)
+    assert len(seen) == 2 and all(len(token) >= 32 for token in seen), seen
+    walked = live_server.rest_routes(root, rest, 30)["routes"]
+    assert "/mine" in {route["path"] for route in walked}
+
+
+# In place of uvicorn: imports the app serve.py names and runs its startup.
+_STUB_UVICORN = """
+import importlib, sys
+from fastapi.testclient import TestClient
+
+def run(app, **_options):
+    module, _, name = app.partition(":")
+    with TestClient(getattr(importlib.import_module(module), name)) as client:
+        sys.stdout.write(client.get("/greeting").text)
+"""
+
+
+# What the README's example grows into: a second /health and a catch-all page, a
+# startup that imports src/app late and says where it looks, and output on stdout.
+_LATE_STARTUP = """
+    import sys
+    from app import __all__ as composed
+    here = [p for p in dict.fromkeys(sys.path) if p.startswith(ROOT)]
+    assert here[:4] == [ROOT + d for d in ("", "/scripts", "/src", REST)], here
+    print("greeting opened")
+    os.write(1, b"greeting opened\\n")
+"""
+_CATCH_ALL = """
+from app import __all__ as composed  # noqa: E402
+from api.rest_fastapi.second import REST  # noqa: E402
+ROOT = %r
+
+@router.get("/health")
+@router.get("/{path:path}")
+def page(path: str = ""):
+    return {"page": path}
+"""
+
+
+@pytest.fixture
+def own_routes(tmp_path):
+    """A scratch project with the README's project_api.py, grown as above."""
+    text = (_ROOT / "api/rest_fastapi/README.md").read_text(encoding="utf-8")
+    module = text.split("```python\n", 1)[1].split("```", 1)[0]
+    root, stub = tmp_path / "project", tmp_path / "stub"
+    # Shipping one would hand the file to `copier update`.
+    assert not (_ROOT / "api/rest_fastapi/project_api.py").exists()
+    script_copy.copy_transport(root, _ROOT)
+    _service(root, env={"GREETING": "hi"})
+    (root / "api/rest_fastapi/app.py").write_bytes(
+        (_ROOT / "api/rest_fastapi/app.py").read_bytes()
+    )
+    (root / "api/rest_fastapi/project_api.py").write_text(
+        module.replace("(app):\n", "(app):" + _LATE_STARTUP).replace(
+            "    yield", "    yield\n    print('greeting closed')"
+        )
+        + _CATCH_ALL % str(root),
+        encoding="utf-8",
+    )
+    (root / "api/rest_fastapi/second.py").write_text('REST = "/api/rest_fastapi"\n')
+    stub.mkdir()
+    (stub / "uvicorn.py").write_text(_STUB_UVICORN, encoding="utf-8")
+    return root, stub
+
+
+def test_the_projects_own_routes_and_startup_run_in_every_server(own_routes):
+    root, stub = own_routes
+    rest = live_server.rest_dir(str(root))
+    with live_server.live_server(str(root), rest) as server:
+        assert server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+        assert server.json("GET", "/health") == (200, {"status": "ok"})
+        assert server.json("GET", "/a/page") == (200, {"page": "a/page"})
+    walked = live_server.rest_routes(str(root), rest, 30)["routes"]
+    assert "/greeting" in {route["path"] for route in walked}
+    # src/ after serve.py's own folder, where an editable install puts it.
+    path = os.pathsep.join([str(stub), str(root / "src")])
+    served = subprocess.run(
+        [sys.executable, os.path.join(rest, "serve.py"), "--port", "1"],
+        cwd=str(root),
+        env=build_child_env(extra={"PYTHONPATH": path, "GREETING": "hi"}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert served.returncode == 0, served.stderr
+    assert '{"greeting":"hi"}' in served.stdout
+
+
+def test_a_late_import_works_from_a_checkout_whose_path_holds_a_separator(own_routes):
+    root, _stub = own_routes
+    moved = root.with_name("a%sb" % os.pathsep)
+    root.rename(moved)
+    module = moved / "api/rest_fastapi/project_api.py"
+    text = module.read_text(encoding="utf-8")
+    module.write_text(text.replace(repr(str(root)), repr(str(moved))), encoding="utf-8")
+    root = str(moved)
+    with live_server.live_server(root, live_server.rest_dir(root)) as server:
+        assert server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+
+
+def test_a_project_module_with_no_router_is_named(own_routes):
+    root, _stub = own_routes
+    rest = live_server.rest_dir(str(root))
+    Path(rest, "project_api.py").write_text("", encoding="utf-8")
+    with pytest.raises(live_server.LiveServerError, match=r"project_api.*router"):
+        live_server.rest_routes(str(root), rest, 30)
+
+
+@pytest.mark.parametrize("replaced", [False, True], ids=["appended", "replaced"])
+def test_an_update_merges_app_py_with_the_routes_a_project_wrote_there(
+    tmp_path, replaced
+):
+    """The mount's place in app.py: a project that wrote its routes at the end, or in
+    place of the example, takes the mount with no conflict."""
+    new = (_ROOT / "api/rest_fastapi/app.py").read_text(encoding="utf-8")
+    start = new.index("# The project's own routes")
+    mount = new[start : new.index("(own.router)\n") + len("(own.router)\n\n\n")]
+    note = new[new.index("    # Above the project's mount") :].split("\n")[0] + "\n"
+    old = new.replace(mount, "").replace(note, "")
+    assert "project_api" in mount and "project" not in old[old.index("def health") :]
+    kept = old[: old.index('@app.post("/things"')] if replaced else old + "\n\n"
+    own = '@app.get("/mine")\ndef mine() -> str:\n    return "mine"\n'
+    for name, text in (("ours", kept + own), ("base", old), ("theirs", new)):
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    merged = subprocess.run(
+        ["git", "merge-file", "-p", "ours", "base", "theirs"],
+        cwd=str(tmp_path),
+        env=build_child_env(root=str(_ROOT)),
+        capture_output=True,
+        text=True,
+    )
+    assert merged.returncode == 0, merged.stdout[-1500:]
+    assert mount in merged.stdout and own in merged.stdout
+
+
+def test_no_module_puts_the_transport_folder_first_on_the_import_path():
+    """Its app.py would answer `from app import X` in every module loaded later in
+    the same process, a project's own tests of src/app included."""
+    ahead = [
+        rel
+        for rel in git_tree.candidate_files(str(_ROOT))
+        if rel.endswith(".py") and rel != "tests/integration/test_live_server.py"
+        for line in (_ROOT / rel).read_text(encoding="utf-8").splitlines()
+        if "sys.path.insert(0" in line and "rest_fastapi" in line
+    ]
+    assert ahead == []
+
+
+# Answers a contract may declare, then answers that break the one they have.
+_CONTRACTS = """
+import asyncio
+from fastapi import FastAPI, Response
+from fastapi.responses import RedirectResponse, StreamingResponse
+
+app = FastAPI()
+
+def answers(path, status, media=None, **contract):
+    @app.get(path, **contract)
+    def route():
+        return Response(None, status, media_type=media)
+
+@app.get("/health")
+def health():
+    return {}
+
+class Metrics(Response):
+    media_type = "text/plain; version=0.0.4"
+
+@app.get("/metrics", response_class=Metrics)
+def metrics():
+    return Metrics("up 1")
+
+@app.get("/empty", status_code=204)
+def empty():
+    pass
+
+@app.get("/login", status_code=307, response_class=RedirectResponse)
+def login():
+    return "/health"
+
+@app.get("/feed", response_class=StreamingResponse,
+         responses={200: {"content": {"text/event-stream": {}}}})
+def feed():
+    async def events():
+        while True:
+            yield "data: x\\n\\n"
+            await asyncio.sleep(0.05)
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+answers("/latest", 404, responses={404: {}})
+answers("/ready", 503, responses={503: {}})
+answers("/range", 409, responses={"4XX": {}})
+answers("/other", 502, responses={"default": {}})
+answers("/file", 200, "application/pdf", response_class=Response)
+answers("/image", 200, "image/png", response_class=Response,
+        responses={200: {"content": {"image/*": {}}}})
+
+answers("/x-failed", 500)
+answers("/x-gone", 404, responses={410: {}})
+answers("/x-media", 200, "text/html")
+answers("/x-moved", 307, responses={308: {}})
+answers("/x-refused-media", 403, "text/html",
+        responses={403: {"content": {"application/json": {}}}})
+"""
+
+
+def test_the_get_rule_compares_an_answer_with_its_contract_and_no_more(tmp_path):
+    rule = runpy.run_path(str(_ROOT / "tests/e2e/test_rest_over_socket.py"))
+    root, rest = _service(tmp_path)
+    (Path(rest) / "app.py").write_text(_CONTRACTS, encoding="utf-8")
+    with live_server.live_server(root, rest) as server:
+        assert rule["_undeclared"](server) == [
+            ("/x-failed", 500, ""),
+            ("/x-gone", 404, ""),
+            ("/x-media", 200, "text/html"),
+            ("/x-moved", 307, ""),
+            ("/x-refused-media", 403, "text/html"),
+        ]
+
+
+def test_a_route_that_answers_an_undeclared_status_is_named(tmp_path):
+    rule = runpy.run_path(str(_ROOT / "tests/e2e/test_rest_over_socket.py"))
+    root, rest = _service(tmp_path, env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
+    app = Path(rest) / "app.py"
+    for source, wrong in (
+        (_NEEDS_A_TOKEN, [("/mine", 401, "application/json")]),
+        (_NEEDS_A_TOKEN.replace('"/mine"', '"/mine", responses={401: {}}'), []),
+        (
+            _NEEDS_A_TOKEN.replace('"/mine"', '"/mine", response_class=HTMLResponse')
+            .replace("import FastAPI,", "import responses, FastAPI,")
+            .replace("HTMLResponse", "responses.HTMLResponse")
+            .replace("raise HTTPException(401)", "return responses.JSONResponse({})"),
+            [("/mine", 200, "application/json")],
+        ),
+        (_NEEDS_A_TOKEN.replace("401", "500"), [("/mine", 500, "application/json")]),
+    ):
+        app.write_text(source, encoding="utf-8")
+        with live_server.live_server(root, rest) as server:
+            assert rule["_undeclared"](server) == wrong
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        {"env": []},
+        {"secret_env": "API_TOKEN"},
+    ],
+    ids=["not-a-map", "not-a-list"],
+)
+def test_a_server_variable_the_harness_cannot_give_is_refused(tmp_path, server):
+    root, _rest = _service(tmp_path, **server)
+    with pytest.raises(
+        live_server.LiveServerError, match=r"e2e\.server\.(secret_)?env"
+    ):
+        live_server.server_env(root)
