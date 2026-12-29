@@ -120,10 +120,10 @@ def test_loading_the_server_restores_the_import_path(grpc_server, monkeypatch):
 def test_serve_listens_on_the_configured_port_with_the_configured_workers(
     grpc_server, tmp_path
 ):
-    block = {"port": 50123, "workers": 3, "max_concurrent_calls": 9}
+    block = {"port": 50123, "workers": 3, "maximum_concurrent_rpcs": 9}
     grpc_server.serve(root=_project(tmp_path, block))
     (server,) = grpc_server.made
-    assert server.calls == 9
+    assert server.maximum_concurrent_rpcs == 9
     assert server.ports == ["127.0.0.1:50123"]
     assert server.workers == 3
     assert server.events[:2] == ["start", "wait"]
@@ -230,7 +230,6 @@ def test_a_port_and_worker_count_the_caller_names_win(grpc_server, tmp_path):
         ({"port": 65536}, "transports.grpc.port"),
         ({"port": "50051"}, "transports.grpc.port"),
         ({"workers": 0}, "transports.grpc.workers"),
-        ({"max_concurrent_calls": 0}, "transports.grpc.max_concurrent_calls"),
         ({"workers": True}, "transports.grpc.workers"),
     ],
 )

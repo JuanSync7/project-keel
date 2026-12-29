@@ -1374,9 +1374,6 @@ version rather than a bare commit:
   endpoint an `e2e.exempt` reason. The helper `_require` is gone: delete its call from your cases.
 - The generated GitLab job is `interruptible`, so a newer pipeline on the same ref cancels the
   running one, as the GitHub workflow already does.
-- `transports.grpc.max_concurrent_calls` (`64`) bounds the gRPC calls held at once, those
-  waiting for a worker included; one past it is answered `RESOURCE_EXHAUSTED`. They queued
-  without bound before.
 - **`make help` in a generated project lists what a project can run.** `new`,
   `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
   end with a refusal in a project. One closing line names them; in the template they
