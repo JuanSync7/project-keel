@@ -106,7 +106,7 @@ with nonzero status, unless apply reports a gate error or a rollback failure, or
 `tests/unit/agents/test_tool_report_fields.py` the rollback failure and
 `tests/integration/test_refactor_refusals.py` the real refusals. The agent calls
 `require_field` for baseline `ok` and apply `applied` (booleans), `recovered` and, on success,
-`files` (lists of strings). Optional 
+`files` (lists of strings). Optional
 `journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when present. Missing or mistyped required fields raise `ToolReportUnreadable`, except the missing `applied` stop described above.
 
 An `IncompleteReply` from the backend declines that chunk and logs its path
