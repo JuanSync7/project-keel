@@ -14,11 +14,10 @@ __all__ = ["project_imports", "load_module"]
 
 
 def _is_inside(path: str, folder: str) -> bool:
-    """Whether *path*, its links resolved, is below *folder*. An entry nobody can
-    resolve is not: import skips it too, and '' has no answer in a deleted folder."""
+    """Whether *path*, its links resolved, is below *folder*."""
     try:
         return os.path.realpath(path).startswith(folder)
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError):  # noqa: DROP002 -- import skips an entry it cannot resolve; it keeps its place
         return False
 
 
