@@ -31,7 +31,8 @@ The Trigger column records copier generation and update entrypoints from
 Migration jobs name `finish_update.py` when a conflict stops an update.
 `conflict_guard.py` is the library these jobs and `finish_update.py` import
 before other project modules; it has no `--help` (`scripts/AGENTS.md`).
-In the keel template checkout only, `tests/unit/scripts/test_jobs_readme.py`
+In the keel template checkout only, the template's
+`tests/unit/scripts/test_jobs_readme.py`
 requires a row for each script in `scripts/jobs/` and derives callers from those
 sources: the agents, MCP servers and jobs that run a job, its tool specs, make
 recipes, hook and schedule adapters, copier steps and the guard's importers. It
