@@ -2614,3 +2614,18 @@ def test_forbidden_match_then_backtrack_refuses_within_deadline(tmp_path: Path) 
             timeout=0.5,
         )
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("name", ["README.md", "README.md.jinja"])
+def test_keels_readme_gives_the_node_major_the_config_sets(name):
+    """The number a reader installs before any config file is on their machine.
+    A project's own README is not judged: this module stays in the template."""
+    major = gate.load_manifest(_ROOT)["toolchain"]["node_major"]
+    lines = (_ROOT / name).read_text(encoding="utf-8").splitlines()
+    said = [
+        line.split()[2] for line in lines if line[:8].rstrip("0123456789") == "- Node "
+    ]
+    assert said == [str(major)], (
+        "%s gives Node %s; write the major config/project.json "
+        "toolchain.node_major sets, %s" % (name, said, major)
+    )

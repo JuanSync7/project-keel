@@ -1250,20 +1250,6 @@ def test_the_readme_layout_tree_lists_every_shipping_top_level_directory(
     assert not findings, "\n".join(findings)
 
 
-def test_the_readme_gives_the_node_major_the_config_sets(manifest):
-    """The number a reader installs before any config file is on their machine. A
-    project may drop the line; keel's own README and its twin may not."""
-    major = str(manifest["toolchain"]["node_major"])
-    template = (_ROOT / "copier.yml").is_file()
-    for name in ("README.md", "README.md.jinja") if template else ("README.md",):
-        text = (_ROOT / name).read_text(encoding="utf-8")
-        said = [ln.split()[2] for ln in text.splitlines() if ln.startswith("- Node ")]
-        assert set(said) <= {major} and (said or not template), (
-            "%s gives Node %s; write the major config/project.json "
-            "toolchain.node_major sets, %s" % (name, said, major)
-        )
-
-
 def test_the_conventions_taxonomy_matches_the_gate(markdown, manifest):
     findings = taxonomy_findings(
         markdown["CONVENTIONS.md"],
