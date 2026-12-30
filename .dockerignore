@@ -1,0 +1,27 @@
+# What `docker build` may send: nothing but the folders containers/Dockerfile copies.
+# So .git, .env, the documents and the tests stay out without a line of their own.
+*
+!pyproject.toml
+!config
+!scripts
+!api
+!src
+
+# In those folders, what git ignores: the secret scan never reads such a file, so it may
+# hold a secret. Every hidden file, local settings, then what a tool made.
+**/.*
+**/*.local.*
+**/venv
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/*.tsbuildinfo
+**/build
+**/dist
+**/coverage.xml
+api/grpc
+src/frontend
+
+# The showcase answers with this repository's documents to anyone, without a token.
+api/rest_fastapi/showcase_api.py

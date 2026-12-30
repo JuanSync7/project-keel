@@ -464,6 +464,7 @@
     "docs/guides/README.md": "parity",
     "scripts/jobs/README.md": "parity",
     "scripts/README.md": "parity",
+      "containers/Dockerfile": "parity",
       ".gitignore": "divergence",
       "docs/internals/CHANGELOG.md": "divergence",
       "docs/guides/generate-and-upgrade.md": "divergence",

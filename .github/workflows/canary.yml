@@ -4,7 +4,8 @@ name: canary
 # as an update from the previous release tag, and that project's own make verify
 # runs. Weekly, not nightly: one run is four project verifies. Keel-only
 # (copier.yml `_exclude`): a generated project's `make canary` is a stub.
-# A second job runs keel's unit tests on the oldest and the newest Python.
+# A second job runs keel's unit tests on the oldest and the newest Python, a third
+# builds and starts the container image.
 on:
   schedule:
     - cron: "0 3 * * 1"        # Mondays at 03:00 UTC
@@ -43,6 +44,18 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
       - run: make unit
+
+  # The one real build of containers/Dockerfile; a project's differs in the base tag alone.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: docker build -f containers/Dockerfile -t image .
+      - run: docker run -d --name image -p 8000:8000 image
+      - run: curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/ready
+      - run: docker stop image && test "$(docker inspect -f '{{.State.ExitCode}}' image)" = 0
 
   canary:
     runs-on: ubuntu-24.04

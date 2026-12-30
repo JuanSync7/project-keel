@@ -1,0 +1,7 @@
+- **A container image of the REST service.** With `containers` chosen, a project gets
+  `containers/Dockerfile`, a root `.dockerignore` and a test that needs no Docker. The
+  image runs `serve.py` as a user that is not root, on the configured Python and port,
+  and its health check asks `/health`. Only four folders and `pyproject.toml` can enter
+  the build, and the showcase's `/api/*` stays out because it answers without a token. A
+  project with its own `containers/Dockerfile` or `.dockerignore` meets a conflict there
+  on update: `docs/guides/generate-and-upgrade.md`, "Optional surfaces", says what to do.

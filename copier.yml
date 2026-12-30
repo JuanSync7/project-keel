@@ -280,7 +280,8 @@ _exclude:
   # modules) goes with it.
   - "{% if 'grpc' not in transports %}tests/unit/api/test_grpc_server.py{% endif %}"
   - "{% if 'edge_nginx' not in transports %}api/edge_nginx{% endif %}"
-  # Containers hold labels only: no target, config block or test depends on them.
+  # The image is built from two files outside containers/: Docker reads .dockerignore at
+  # the root, and the test holds both to the config.
   # On update copier deletes old labels before migrations. The prune job restores
   # missing HEAD labels when project files stay, without replacing occupied paths.
   # Copier also applies these lines when it renders the OLD version as the merge
@@ -288,6 +289,8 @@ _exclude:
   # no answer, so the default stands in; without it the base loses containers/
   # and the update conflicts.
   - "{% if 'containers' not in (optional_surfaces | default(['containers'])) %}containers{% endif %}"
+  - "{% if 'containers' not in (optional_surfaces | default(['containers'])) %}.dockerignore{% endif %}"
+  - "{% if 'containers' not in (optional_surfaces | default(['containers'])) %}tests/integration/test_container_image.py{% endif %}"
   # Showcase pruning. The bundled demo is 1,205 of a generated project's 1,433
   # Python lines against a 30-line example_feature, so declining it is the largest
   # single thing this template can do for a user who wants a skeleton rather than a
@@ -534,7 +537,7 @@ transports:
 optional_surfaces:
   type: str
   multiselect: true
-  help: "Optional project surfaces to keep (containers); wiki and evals always ship because the corpus readers and required eval configuration depend on them"
+  help: "Optional project surfaces to keep (containers: a Dockerfile for the REST API, which every project has; the gRPC, MCP and frontend parts are not in the image); wiki and evals always ship because the corpus readers and required eval configuration depend on them"
   choices:
     - containers
   default:
@@ -688,7 +691,7 @@ _migrations:
   # Mirror the surface exclusion; keep project-authored and edited files.
   # Prune removes labels last after other removals succeed; a surviving file
   # keeps present labels and gets missing labels back only when HEAD holds them.
-  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "containers", "--finish-with", "{{ _copier_python }}"]
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "containers", "--prune", ".dockerignore", "--prune", "tests/integration/test_container_image.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'containers' not in (optional_surfaces | default(['containers'])) }}"
   # Mirrors the showcase prunes.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/backend/showcase", "--finish-with", "{{ _copier_python }}"]
