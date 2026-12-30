@@ -9,19 +9,20 @@ from __future__ import annotations
 
 import math
 import os
-from dataclasses import MISSING, fields
+from dataclasses import MISSING, fields, is_dataclass
 from typing import Any, Callable, TypeVar, get_type_hints
 
 T = TypeVar("T")
 
 
 class SettingsError(Exception):
-    """The environment cannot fill the settings. The text names each variable and
-    never a value, so it is safe to log."""
+    """The settings cannot be read. The text names each fault and never a value, so
+    it is safe to log."""
 
 
 class Secret:
-    """A string that only `reveal` shows. Slots, so nothing finds it with vars()."""
+    """A string that only `reveal` shows: not repr, str, format, vars or json. A
+    pickle does hold it. Two are equal only when they are one object."""
 
     __slots__ = ("_value",)
 
@@ -44,7 +45,7 @@ def _finite(text: str) -> float:
 
 
 def _flag(text: str) -> bool:
-    return {"true": True, "1": True, "false": False, "0": False}[text.lower()]
+    return {"true": True, "1": True, "false": False, "0": False}[text.strip().lower()]
 
 
 _TYPES: dict[Any, tuple[Callable[[str], Any], str]] = {
@@ -59,28 +60,41 @@ _TYPES: dict[Any, tuple[Callable[[str], Any], str]] = {
 def read_settings(cls: type[T]) -> T:
     """An instance of the dataclass *cls*, each field read from the variable of its
     upper-case name. An unset or blank one takes the field's default; with no
-    default it is a fault. Raises SettingsError for every fault together, TypeError
-    for a field whose type is not one of the five."""
+    default it is a fault. Blanks around a number or a flag are dropped; a str and a
+    Secret keep theirs. Raises SettingsError for every fault together."""
     schema: Any = cls
+    if not is_dataclass(schema):
+        raise SettingsError("%s is not a dataclass" % cls.__name__)
     hints = get_type_hints(schema)
     given: dict[str, Any] = {}
     faults: list[str] = []
+    seen: set[str] = set()
     for field in fields(schema):
-        if hints[field.name] not in _TYPES:
-            raise TypeError(
-                "%s.%s: a setting is str, int, float, bool or Secret"
-                % (cls.__name__, field.name)
-            )
-        parse, meaning = _TYPES[hints[field.name]]
-        name = field.name.upper()
+        if not field.init:
+            continue
+        name, kind, default = field.name.upper(), hints[field.name], field.default
+        where = "%s.%s" % (cls.__name__, field.name)
         text = os.environ.get(name, "")
-        if text.strip():
+        if kind not in _TYPES:
+            faults.append("%s is not str, int, float, bool or Secret" % where)
+        elif name in seen:
+            faults.append("%s is read by two fields of %s" % (name, cls.__name__))
+        elif kind is Secret and not (default is MISSING or isinstance(default, Secret)):
+            faults.append("the default of %s is not a Secret" % where)
+        elif text.strip():
+            parse, meaning = _TYPES[kind]
             try:
                 given[field.name] = parse(text)
             except (KeyError, ValueError):
                 faults.append("%s is not %s" % (name, meaning))
-        elif field.default is MISSING and field.default_factory is MISSING:
+        elif default is MISSING and field.default_factory is MISSING:
             faults.append("%s is not set" % name)
+        seen.add(name)
     if faults:
         raise SettingsError("; ".join(faults))
-    return cls(**given)
+    try:
+        return cls(**given)
+    except ValueError:
+        # Its text can hold a value; a SettingsError raised there passes as it is.
+        refusal = "%s refuses its values" % cls.__name__
+    raise SettingsError(refusal)

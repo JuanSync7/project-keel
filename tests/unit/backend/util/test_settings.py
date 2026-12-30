@@ -7,7 +7,7 @@ summary: Checks that read_settings types each field from its variable, keeps a d
 
 import json
 import traceback
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import pytest
 
@@ -86,10 +86,47 @@ def test_a_secret_shows_its_value_only_when_asked(environment):
     assert _VALUE not in str(refused.value)
 
 
-def test_a_field_of_another_type_is_refused_before_its_variable_is_set(environment):
+def test_a_declaration_that_cannot_be_read_is_one_more_fault(environment):
     @dataclass
     class Wrong:
         hosts: list = None
+        api_token: Secret = "sentinel-5b1f"
+        page: int = 1
+        PAGE: int = 2
+        made: str = field(init=False, default="")
 
-    with pytest.raises(TypeError, match=r"Wrong\.hosts"):
+    class Plain:
+        pass
+
+    with pytest.raises(SettingsError) as refused:
         read_settings(Wrong)
+    assert str(refused.value) == (
+        "Wrong.hosts is not str, int, float, bool or Secret; the default of "
+        "Wrong.api_token is not a Secret; PAGE is read by two fields of Wrong"
+    )
+    with pytest.raises(SettingsError, match="Plain is not a dataclass"):
+        read_settings(Plain)
+
+
+def test_blanks_around_a_number_or_a_flag_are_dropped_and_text_is_kept(environment):
+    environment("API_TOKEN", " t\n")
+    environment("DATABASE", " x ")
+    environment("PAGE_SIZE", " 7\n")
+    environment("DEBUG", " true\n")
+    got = read_settings(Settings)
+    assert (got.page_size, got.debug, got.database) == (7, True, " x ")
+    assert got.api_token.reveal() == " t\n"
+
+
+def test_a_value_the_dataclass_refuses_is_a_fault_without_the_value(environment):
+    @dataclass
+    class Picky:
+        database: str
+
+        def __post_init__(self):
+            raise ValueError(self.database)
+
+    environment("DATABASE", _VALUE)
+    with pytest.raises(SettingsError, match="Picky refuses its values") as refused:
+        read_settings(Picky)
+    assert _VALUE not in "".join(traceback.format_exception(refused.value))
