@@ -7,7 +7,7 @@ summary: `make run-api`: serves the REST API with uvicorn. Memory is capped, and
 uvicorn raises the signal again once it has stopped; scripts/resource_limits.py
 shutdown_owner takes it, so the process does not die by the signal. Under `--reload`
 uvicorn's supervisor owns the signals and the stop line is not written. A refused
-setting, `transports.rest` and project_api.py `Settings` included, is CONFIG before
+setting, `transports.rest` and project_api.py `required_settings` included, is CONFIG before
 anything starts, or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
 FAILED.
 """
@@ -109,17 +109,23 @@ def main(argv=None):
         if (Path(_HERE) / "project_api.py").is_file():
             # Through the app, which uvicorn then finds loaded: a second import of
             # the project's file would run its top level twice.
-            own = importlib.import_module("api.rest_fastapi.app").own
+            own = None
             try:
-                if hasattr(own, "Settings"):
-                    read_settings(own.Settings)
+                own = importlib.import_module("api.rest_fastapi.app").own
+            except Exception:
+                if not args.reload:
+                    raise
+                # The reloader's child says it again, and waits for the repair.
+            try:
+                for settings in getattr(own, "required_settings", ()):
+                    read_settings(settings)
             except SettingsError as exc:
                 return report(
                     ExitCode.CONFIG,
                     "the project's settings are refused",
                     str(exc),
-                    "export each variable the line names, then run again "
-                    "(api/rest_fastapi/project_api.py Settings)",
+                    "correct each one the line names, then run again "
+                    "(api/rest_fastapi/project_api.py required_settings)",
                 )
         try:
             uvicorn.run(

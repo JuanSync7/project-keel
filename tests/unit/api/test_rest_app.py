@@ -16,7 +16,9 @@ import sys
 import threading
 import time
 from collections import Counter
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -28,7 +30,7 @@ optional_deps.importorskip("fastapi", extra="transport")
 optional_deps.importorskip("httpx", extra="dev")
 
 from api.rest_fastapi.aad import build_aad_router  # noqa: E402
-from fastapi import routing  # noqa: E402
+from fastapi import FastAPI, routing  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from scripts import config_loader  # noqa: E402
 
@@ -187,18 +189,21 @@ def test_a_value_no_json_answer_can_hold_is_refused_as_422(client, body):
 
 @pytest.fixture
 def ready():
-    """ready(*checks) -> GET /ready's (status, body) with those checks listed."""
-    made = runpy.run_path(str(_ROOT / "api/rest_fastapi/app.py"))
+    """ready(*checks) -> GET /ready's (status, body) for a project with those checks.
+    On an app of its own, so what this project mounts decides nothing."""
+    made = runpy.run_path(str(_ROOT / "api/rest_fastapi/app.py"))["ready"]
     # The running module's own names; run_path returns a copy of them.
-    names = made["ready"].__globals__
+    names = made.__globals__
+    api = FastAPI()
+    api.add_api_route("/ready", made)
 
     def answer(*checks, seconds=2.0):
-        names["ready_checks"][:] = checks
+        names["own"] = SimpleNamespace(ready_checks=checks)
         names["_READY_SECONDS"] = seconds
-        # Not entered, so a startup project_api.py holds does not run here.
-        got = TestClient(made["app"]).get("/ready")
+        got = TestClient(api).get("/ready")
         return got.status_code, got.json()
 
+    answer.names = names
     return answer
 
 
@@ -220,13 +225,23 @@ def test_ready_names_every_check_that_failed_and_says_why_in_the_log_only(
         raise KeyboardInterrupt
 
     async def queue(_app):
-        return False
+        return 0
+
+    async def quits(_app):
+        raise KeyboardInterrupt
+
+    class Unhashable(list):
+        def __call__(self, _app):
+            return self
 
     assert ready() == (200, {"status": "ready"})
     assert ready(passes, waits) == (200, {"status": "ready"})
-    assert len(seen) == 1 and seen[0].endswith(" API"), seen
+    assert ready(partial(passes)) == (200, {"status": "ready"})
+    assert len(seen) == 2 and seen[0].endswith(" API"), seen
     down = {"status": "not ready", "failed": ["storage", "leaves", "queue"]}
     assert ready(storage, passes, leaves, queue) == (503, down)
+    assert ready(quits, Unhashable([1]))[1]["failed"] == ["quits"]
+    assert ready(Unhashable())[1]["failed"] == ["Unhashable"]
     told = [record.getMessage() for record in caplog.records]
     assert [line for line in told if "storage" in line and "sentinel" in line], told
 
@@ -249,3 +264,15 @@ def test_a_check_that_hangs_fails_in_bounded_time_and_holds_one_thread(ready):
     assert time.monotonic() - began < 10
     release.set()
     assert ready(stuck) == (200, {"status": "ready"})
+
+
+def test_a_check_whose_thread_did_not_start_is_run_by_the_next_probe(
+    ready, monkeypatch
+):
+    def passes(_app):
+        pass
+
+    with monkeypatch.context() as patch:
+        patch.setitem(ready.names, "Thread", Mock(side_effect=RuntimeError("full")))
+        assert ready(passes)[1]["failed"] == ["passes"]
+    assert ready(passes) == (200, {"status": "ready"})

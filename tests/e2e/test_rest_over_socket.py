@@ -59,14 +59,10 @@ def test_health_answers_over_a_real_socket(rest_server):
 
 
 @pytest.mark.endpoint("rest GET /ready")
-def test_ready_names_each_check_that_did_not_pass(rest_server):
-    """A project's own check may need what a test server lacks, so both are right."""
-    status, body = rest_server.json("GET", "/ready")
-    if status == 200:
-        assert body == {"status": "ready"}
-    else:
-        assert (status, body.pop("status")) == (503, "not ready"), body
-        assert body.pop("failed") and body == {}
+def test_ready_says_yes_or_no_over_a_real_socket(rest_server):
+    """A check may need what a test server lacks, and a project may serve its own."""
+    status = rest_server.request("GET", "/ready")[0]
+    assert status == 503 or 200 <= status < 300
 
 
 @pytest.mark.endpoint("rest POST /things")

@@ -20,7 +20,7 @@ from pathlib import Path
 from threading import Thread
 from typing import TYPE_CHECKING, Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, routing
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -132,52 +132,55 @@ if (Path(__file__).resolve().parent / "showcase_api.py").is_file():
         app.include_router(showcase.build_showcase_router(str(_ROOT)))
 
 
-# The checks project_api.py lists. Each takes the app, and fails by raising, by
-# returning False or by taking longer than the limit.
-ready_checks: list[Callable[[FastAPI], Any]] = []
 _READY_SECONDS = 2.0
-_threads: dict[Callable[[FastAPI], Any], Future[Any]] = {}
+# Each check's last run in a thread, by the id of the check.
+_threads: dict[int, Future[Any]] = {}
 
 
 def _threaded(check: Callable[[FastAPI], Any]) -> Future[Any]:
     """*check* in a thread of its own, or its last run when that has not ended: one
     that hangs holds one thread however often it is asked, never one of a request."""
-    last = _threads.get(check)
+    last = _threads.get(id(check))
     if last is not None and not last.done():
         return last
-    run = _threads[check] = Future()
+    run: Future[Any] = Future()
     run.set_running_or_notify_cancel()
 
     def call() -> None:
         try:
             run.set_result(check(app))
-        except BaseException as exc:  # noqa: BLE001 — a SystemExit re-raised in the event loop would stop the server
-            kept = isinstance(exc, Exception)
-            run.set_exception(exc if kept else RuntimeError(repr(exc)))
+        except BaseException as exc:  # noqa: BLE001 — _passes judges it; unset, the check would seem to hang
+            run.set_exception(exc)
 
     # A daemon, so a check that hangs cannot keep the server from stopping.
     Thread(target=call, daemon=True).start()
+    _threads[id(check)] = run
     return run
 
 
 async def _passes(check: Callable[[FastAPI], Any]) -> None:
-    if iscoroutinefunction(check):
-        result = check(app)
-    else:
-        result = await asyncio.wrap_future(_threaded(check))
-    if isawaitable(result):
-        result = await result
-    if result is False:
-        raise RuntimeError("it returned False")
+    try:
+        if iscoroutinefunction(check):
+            result = check(app)
+        else:
+            result = await asyncio.wrap_future(_threaded(check))
+        if isawaitable(result):
+            result = await result
+    except (KeyboardInterrupt, SystemExit) as exc:
+        # In the event loop either one would stop the server.
+        raise RuntimeError(repr(exc)) from None
+    if result is not None and not result:
+        raise RuntimeError("it returned %r" % (result,))
 
 
-@app.get("/ready", responses={503: {"model": dict[str, str | list[str]]}})
 async def ready(response: Response) -> dict[str, str | list[str]]:
     """200 when every check passes, else 503 with the name of each that did not. The
     log says why: an exception's text can hold an address or a credential."""
     runs = {
-        asyncio.ensure_future(_passes(check)): getattr(check, "__name__", "unnamed")
-        for check in ready_checks
+        asyncio.ensure_future(_passes(check)): getattr(
+            check, "__name__", type(check).__name__
+        )
+        for check in getattr(own, "ready_checks", ())
     }
     if runs:
         await asyncio.wait(runs, timeout=_READY_SECONDS)
@@ -204,14 +207,21 @@ def health() -> dict[str, str]:
 
 # The project's own routes and startup. The template updates this file and ships no
 # project_api.py, so a route written there never meets an update (README.md).
+own: Any = None
 if (Path(__file__).resolve().parent / "project_api.py").is_file():
     with _imports["project_imports"](str(_ROOT)):
         own = load_module(
             str(Path(__file__).with_name("project_api.py")),
             "api.rest_fastapi.project_api",
         )
-        ready_checks.extend(getattr(own, "ready_checks", ()))
-        app.include_router(own.router)
+# A newer FastAPI nests an included router, an older one copies its routes in.
+_flat = getattr(routing, "iter_route_contexts", list)
+_own_paths = [getattr(r, "path", "") for r in _flat(own.router.routes)] if own else []
+if "/ready" not in _own_paths:
+    answers: Any = {503: {"model": dict[str, str | list[str]]}}
+    app.add_api_route("/ready", ready, responses=answers)
+if own is not None:
+    app.include_router(own.router)
 
 
 @app.post("/things", response_model=ThingOut)

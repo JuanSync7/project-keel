@@ -95,24 +95,31 @@ def greeting(request: Request):
     return {"greeting": request.app.state.settings.greeting}
 
 
-def greeting_is_set(app):  # raise, or return False, when the server cannot answer
+def greeting_is_set(app):
     return app.state.settings.greeting != ""
 
 
-ready_checks = [greeting_is_set]
+required_settings = [Settings]  # serve.py reads each before the server starts
+ready_checks = [greeting_is_set]  # GET /ready runs each
 ```
 
-- `Settings` holds one field for each setting (CONVENTIONS §8). `serve.py` reads it
-  before anything starts: a missing or wrong variable is exit 14, all named in one line.
+- `Settings` holds one field for each setting (CONVENTIONS §8). `serve.py` reads each
+  class in `required_settings` before anything starts: every missing or wrong variable
+  is named in one line, and the exit is 14. A class not listed there is yours alone.
+- The variable is the field's upper-case name, so `path`, `home` or `user` reads the
+  system's own: call it `data_path`. Raise `SettingsError` in `__post_init__` for a rule
+  of your own.
 - Read a setting in the startup, not at import: `make check-openapi` imports this
   file with none set. Read a secret with `settings.api_token.reveal()`.
 - Name what a test server needs in config/project.json `e2e.server.env`, or
-  `e2e.server.secret_env` for a secret.
+  `e2e.server.secret_env` for a secret. No gate knows a secret you leave out, so a
+  committed value of it goes unseen.
 - Declare each status a GET route answers, such as `responses={401: {}}`.
-- `GET /ready` runs each function in `ready_checks` with the app: 200 when all pass,
-  else 503 naming those that did not, and the log says why. It answers within two
-  seconds. Write a check that blocks as a plain `def`; an `async def` shares the
-  server's event loop. `/health` runs no check: it says the process is up.
+- `GET /ready` calls each function in `ready_checks` with the app. One fails by raising,
+  by returning a false value other than `None`, or by taking over two seconds. The answer
+  is 200, or 503 naming those that failed; the log says why. Write a check that blocks as
+  a plain `def`; an `async def` shares the server's event loop. A `/ready` route of your
+  own in this file replaces keel's. `/health` runs no check: it says the process is up.
 - A catch-all route here takes every GET below its mount in `app.py`, not `/health`
   or `/ready`.
 - Import a second file beside this one as `api.rest_fastapi.<name>`.

@@ -9,7 +9,7 @@ tags: [adr, settings, secrets, environment, startup]
 summary: "A project's own service declares its settings and secrets as the fields of one dataclass. backend.util.read_settings fills it from the environment, one variable for each field, and names every missing or wrong variable at once without a value. The default is in the field, so no settings file is parsed. scripts/config_loader.py stays the reader of keel's own keys."
 id: docs-adr-0036-a-service-reads-its-settings-into-a-dataclass
 created: 2026-12-29
-updated: 2026-12-29
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -34,10 +34,13 @@ project wrote 74 lines, then edited that loader for one secret.
   types are `str`, `int`, `float`, `bool` and `Secret`. A field with no default is required.
 - **One source, the environment.** A field's variable is its upper-case name. An unset or
   blank variable takes the default.
-- **Every fault at once, and no value in any of them.** `SettingsError` names each variable.
+- **Every fault at once, and no value in any of them.** `SettingsError` names each variable,
+  and each field that cannot be read.
   A `Secret` shows its value only through `reveal()`.
-- **A refused setting is exit 14.** `serve.py` reads `Settings` of `project_api.py` before
-  the server starts, and `scripts/run_app.py` turns a `SettingsError` into the same exit.
+- **A refused setting is exit 14, by choice.** `serve.py` reads the classes `project_api.py`
+  lists in `required_settings` before the server starts. A list, because deciding by a class
+  name stopped a project whose `Settings` was another library's.
+  `scripts/run_app.py` turns a `SettingsError` into the same exit.
 - **It lives in `backend.util`**, below the app and every transport. `src/` cannot import
   `scripts/`, and a client-server project deletes `src/app`.
 

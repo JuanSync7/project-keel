@@ -295,6 +295,7 @@ import importlib, sys
 from fastapi.testclient import TestClient
 
 def run(app, **_options):
+    print("uvicorn ran", flush=True)
     module, _, name = app.partition(":")
     with TestClient(getattr(importlib.import_module(module), name)) as client:
         sys.stdout.write(client.get("/greeting").text)
@@ -308,6 +309,7 @@ _LATE_STARTUP = """
     from app import __all__ as composed
     here = [p for p in dict.fromkeys(sys.path) if p.startswith(ROOT)]
     assert here[:4] == [ROOT + d for d in ("", "/scripts", "/src", REST)], here
+    ready_checks.append(late)
     print("greeting opened")
     os.write(1, b"greeting opened\\n")
 """
@@ -317,10 +319,12 @@ from api.rest_fastapi.second import REST  # noqa: E402
 ROOT = %r
 
 @router.get("/health")
-@router.get("/ready")
 @router.get("/{path:path}")
 def page(path: str = ""):
     return {"page": path}
+
+def late(_app):
+    return False
 """
 
 
@@ -356,7 +360,10 @@ def test_the_projects_own_routes_and_startup_run_in_every_server(own_routes):
     with live_server.live_server(str(root), rest) as server:
         assert server.json("GET", "/greeting") == (200, {"greeting": "hi"})
         assert server.json("GET", "/health") == (200, {"status": "ok"})
-        assert server.json("GET", "/ready") == (200, {"status": "ready"})
+        assert server.json("GET", "/ready") == (
+            503,
+            {"status": "not ready", "failed": ["late"]},
+        )
         assert server.json("GET", "/a/page") == (200, {"page": "a/page"})
     walked = live_server.rest_routes(str(root), rest, 30)["routes"]
     assert "/greeting" in {route["path"] for route in walked}
@@ -394,6 +401,40 @@ def test_a_missing_secret_stops_the_server_as_config_naming_it(own_routes, optio
         assert told in served.stderr, served.stderr
     assert "sentinel" not in served.stderr and "Traceback" not in served.stderr
     assert "greeting opened" not in served.stdout
+
+
+_NOT_FOR_KEEL = """
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+class Settings(BaseModel):
+    hosts: list[str]
+
+health = APIRouter(prefix="/ready")
+@health.get("", status_code=200)
+def ready():
+    return {"mine": True}
+
+router = APIRouter()
+router.include_router(health)
+"""
+
+
+def test_a_project_with_its_own_settings_class_and_ready_route_keeps_both(own_routes):
+    root, stub = own_routes
+    module = root / "api/rest_fastapi/project_api.py"
+    module.write_text(_NOT_FOR_KEEL, encoding="utf-8")
+    served = _serve(root, stub)
+    assert served.returncode == 0, served.stderr
+    with live_server.live_server(str(root), str(module.parent)) as server:
+        assert server.json("GET", "/ready") == (200, {"mine": True})
+
+
+def test_the_reloader_starts_over_a_project_module_that_does_not_import(own_routes):
+    root, stub = own_routes
+    (root / "api/rest_fastapi/project_api.py").write_text("def (", encoding="utf-8")
+    assert "uvicorn ran" in _serve(root, stub, "--reload").stdout
+    assert "uvicorn ran" not in _serve(root, stub).stdout
 
 
 def test_a_late_import_works_from_a_checkout_whose_path_holds_a_separator(own_routes):
