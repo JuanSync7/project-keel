@@ -5,6 +5,7 @@ layer: backend
 summary: Tests the code behind the showcase site through its public functions, with an in-memory corpus. Two tests read real documents: the checks and the features it shows must match their catalogues.
 """
 
+import ast
 import json
 import os
 import re
@@ -271,6 +272,66 @@ def test_symbol_uses_last_definition_docstring(tmp_path, definition, documented)
         **_RULES,
     )
     assert model.markdown("run") == ("implementation" if documented else "second stub")
+
+
+def test_one_reading_works_a_file_out_once_for_all_its_nodes(tmp_path):
+    """The export asks for every section of a document and every symbol of a
+    module inside one reading: a scan or a parse for each one made its cost grow
+    with the square of the file."""
+    front = "---\nvisibility: internal\n---\n"
+    parts = ["## part %d\n\nbody %d\n" % (n, n) for n in range(5)]
+    (tmp_path / "README.md").write_text(front + "".join(parts), "utf-8")
+    (tmp_path / "m.py").write_text(
+        '"""\ntitle: m\nsummary: s\nvisibility: internal\n"""\n'
+        + "".join('def f%d():\n    """doc %d"""\n' % (n, n) for n in range(5)),
+        "utf-8",
+    )
+    sections = {
+        "README.md#%d" % n: ("section", "README.md", 1 + 3 * n) for n in range(5)
+    }
+    symbols = {"f%d" % n: ("symbol", "m.py", 0) for n in range(5)}
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus={
+            "leave_out": [],
+            "nodes": [
+                {
+                    "node_id": node,
+                    "kind": kind,
+                    "path": path,
+                    "anchor": node,
+                    "lineno": line,
+                    "visibility": "internal",
+                }
+                for node, (kind, path, line) in {**sections, **symbols}.items()
+            ],
+        },
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+        **_RULES,
+    )
+    worked: list[str] = []
+
+    def count(frame: FrameType, event: str, _arg: object) -> None:
+        if event == "call":
+            code = frame.f_code
+            if code.co_name == "parse" and code.co_filename == ast.__file__:
+                worked.append("parse")
+            if frame.f_locals.get("heading_levels") is not None:
+                worked.append("scan")
+
+    with model.reading():
+        # Judging m.py parses it too, for the level its header states.
+        assert model.markdown("f0") == "doc 0"
+        previous = sys.getprofile()
+        sys.setprofile(count)
+        try:
+            texts = [model.markdown(node) for node in [*sections, *symbols]]
+        finally:
+            sys.setprofile(previous)
+    assert texts == [part.strip() for part in parts] + ["doc %d" % n for n in range(5)]
+    assert worked == ["scan"]
 
 
 @pytest.mark.parametrize("accessor", ["features", "principles", "llms_index"])

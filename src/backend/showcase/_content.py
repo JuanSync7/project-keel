@@ -662,10 +662,18 @@ def rewrite_links(body: str, destination: Callable[[str], str]) -> str:
     return "".join(pieces)
 
 
-def section_slice(body: str, lineno: int | None) -> str:
+def heading_levels(body: str) -> dict[int, int]:
+    """The level of each heading of *body*, by its 0-based markdown line."""
+    levels: dict[int, int] = {}
+    _fence_scan(body, heading_levels=levels)
+    return levels
+
+
+def section_slice(body: str, lineno: int | None, levels: dict[int, int]) -> str:
     """Return the markdown of one section: its heading down to the next heading
-    of the same or higher level. ``lineno`` is 1-based within ``body`` (the
-    post-frontmatter body), matching build_corpus's section lineno, which
+    of the same or higher level. ``levels`` is ``heading_levels(body)``, passed
+    in so a document's sections share one scan. ``lineno`` is 1-based within
+    ``body`` (the post-frontmatter body), matching build_corpus's section lineno, which
     counts `str.splitlines` lines: a form feed or a Unicode line separator
     ends one of those and does not end a markdown line, so the number is
     turned into an offset before the body is read as markdown lines."""
@@ -676,8 +684,6 @@ def section_slice(body: str, lineno: int | None) -> str:
     lines = body.split("\n")
     start = body.count("\n", 0, offset)
     first = body[offset:].split("\n", 1)[0]
-    levels: dict[int, int] = {}
-    _fence_scan(body, heading_levels=levels)
     level = levels.get(start, 6)
     out = [first]
     for index in range(start + 1, len(lines)):
@@ -687,35 +693,26 @@ def section_slice(body: str, lineno: int | None) -> str:
     return "\n".join(out).strip("\n")
 
 
-def module_docstring(text: str) -> str:
-    """Return a Python module's docstring, or ''."""
-    try:
-        return ast.get_docstring(ast.parse(text)) or ""
-    except (SyntaxError, ValueError):  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
-        return ""
-
-
-def symbol_docstring(text: str, name: str) -> str:
-    """Return the last documented definition for ``name``, falling back to stubs."""
+def docstrings(text: str) -> dict[str | None, str]:
+    """The docstrings of a Python module: its own under None, and under each
+    top-level name the one of that name's last documented definition."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
-        return ""
-    for node in reversed(tree.body):
-        if (
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            and node.name == name
-        ):
+        return {}
+    found: dict[str | None, str] = {None: ast.get_docstring(tree) or ""}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             doc = ast.get_docstring(node)
             if doc:
-                return doc
-    return ""
+                found[node.name] = doc
+    return found
 
 
 __all__ = [
     "strip_frontmatter",
     "rewrite_links",
+    "heading_levels",
     "section_slice",
-    "module_docstring",
-    "symbol_docstring",
+    "docstrings",
 ]

@@ -2449,6 +2449,20 @@ version rather than a bare commit:
   back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
   directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
 - The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
+- **An agent run that stops says so in one line.** A gated apply that may have
+  left the tree unrestored, or met a busy lock or a journal conflict, ended
+  `scripts/doc_review.py`, `scripts/refactor_practice.py` and the executing stop
+  hook in a traceback.
+  Both stops raise `ToolReportUnreadable`, still a `RuntimeError`, so each
+  command ends at exit 1 naming the chunk, the cause and what to inspect.
+- **A saved run that cannot be read is refused by name.** A damaged snapshot, or
+  one another user owns, ended the next agent run in a traceback that named no
+  file. `FileCheckpointer.load` raises `ResumeRefused` naming the snapshot and
+  its remedy, and the commands end at exit 2; the file is kept.
+- **The showcase export no longer slows with the square of a file.** Every
+  section scanned its whole document again and every symbol parsed its whole
+  module again. Within one reading a document is scanned once and a module
+  parsed once.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

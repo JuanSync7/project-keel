@@ -69,6 +69,10 @@ class _Reading:
         self.states: dict[str, tuple[str, str]] = {}
         # path -> (level stated now by the bytes read, the text of those bytes)
         self.found: dict[str | None, tuple[list[str | None] | None, str | None]] = {}
+        # What the sections of one document, or the symbols of one module, share:
+        # worked out for each of them it made an export quadratic.
+        self.headings: dict[str, dict[int, int]] = {}
+        self.docstrings: dict[str, dict[str | None, str]] = {}
 
     def walked(self) -> dict[str, list[str]]:
         """Every path the tree reaches each real file by, walked once per
@@ -517,14 +521,29 @@ class Showcase:
         if not self._root:
             return str(n.get("text_excerpt", ""))
         with self.reading():
-            now, text = self._judge(n.get("path"), self._tls.reading)
+            reading = self._tls.reading
+            path = n.get("path")
+            now, text = self._judge(path, reading)
             if text is None or not self._config.is_served_now(n, self._served, now):
                 return ""
             kind = n.get("kind")
+            if kind in ("module", "symbol"):
+                if path not in reading.docstrings:
+                    reading.docstrings[path] = _content.docstrings(text)
+                # Rendered AS markdown (its `backtick` terms become code), not a
+                # verbatim fenced block that would show the backticks literally.
+                name = (
+                    n.get("anchor") or n.get("title", "") if kind == "symbol" else None
+                )
+                return str(reading.docstrings[path].get(name, ""))
             if kind in ("doc", "section"):
                 body = _content.strip_frontmatter(text, self._rules.opens_frontmatter)
                 if kind == "section":
-                    body = _content.section_slice(body, n.get("lineno"))
+                    if path not in reading.headings:
+                        reading.headings[path] = _content.heading_levels(body)
+                    body = _content.section_slice(
+                        body, n.get("lineno"), reading.headings[path]
+                    )
 
                 def destination(target: str) -> str:
                     if re.match(r"(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#)", target):
@@ -550,14 +569,6 @@ class Showcase:
                     )
 
                 return _content.rewrite_links(body, destination)
-        if kind == "module":
-            # Render the docstring AS markdown (its `backtick` terms become code),
-            # not a verbatim fenced block that would show the backticks literally.
-            return _content.module_docstring(text)
-        if kind == "symbol":
-            return _content.symbol_docstring(
-                text, n.get("anchor") or n.get("title", "")
-            )
         return str(n.get("text_excerpt", ""))
 
     # -- agent front door (llms.txt convention) ------------------------------
