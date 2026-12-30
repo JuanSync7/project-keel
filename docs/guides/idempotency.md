@@ -107,7 +107,8 @@ flow. A module that declares `effect: writes` with no write the check
 can see gets a WARN that reads *unverified*, never an error, because the honest
 declaration must not be the one that fails the build. Where a child process does
 the writing, end the warning with this sentence in the docstring, which review
-judges: `The write is in the child process it starts.`
+judges: `The write is in the child process it starts.` It counts only in a module
+that calls `subprocess.<name>` or `pytest.<name>`.
 
 **A shell script declares the same three fields** in the comment block that
 opens it, the header CONVENTIONS §1 gives a shell file:

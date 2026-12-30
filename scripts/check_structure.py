@@ -6896,8 +6896,9 @@ def check_U():
 #
 # What it cannot see, it says so about: `effect: writes` with no visible write is
 # a WARN that reads 'unverified' -- never an error, because the honest declaration
-# must not be the one that fails the build. A docstring that holds _WRITES_IN_CHILD
-# ends it: the author says where the write is, and review judges the sentence.
+# must not be the one that fails the build. A docstring that holds _WRITES_IN_CHILD,
+# in a module that calls subprocess or pytest by name, ends it: the author says where
+# the write is, and review judges the sentence.
 
 # The effect words and the rerun words are the module header owner file's
 # (config/module_header/module-header.schema.json, `module_header.schema`),
@@ -7131,7 +7132,8 @@ def _declaration_findings(
     and a declared write is never warned unverified, because nothing could
     verify it. *mechanism_reason* maps a proof to why it does not resolve,
     or to "" when it does. *policy* holds the effect and rerun words.
-    *writes_in_child* says the docstring holds _WRITES_IN_CHILD."""
+    *writes_in_child* says the docstring holds _WRITES_IN_CHILD and the source
+    calls `subprocess.<name>` or `pytest.<name>`."""
     errs, warns_ = [], []
     effect = meta.get("effect", "")
     rerun = meta.get("rerun", "")
@@ -7178,7 +7180,8 @@ def _declaration_findings(
             "%s: declares `effect: writes`, and no write is visible in its "
             "source -- unverified, not disproven (a header left behind by a removed "
             "write reads this way). Where a child process does the writing, say so "
-            "in the docstring: `%s`" % (relpath, _WRITES_IN_CHILD)
+            "in the docstring, `%s`, and start it through `subprocess.<name>`"
+            % (relpath, _WRITES_IN_CHILD)
         )
     if not rerun:
         errs.append(
@@ -7243,7 +7246,12 @@ def _effect_declaration_findings(
             sites,
             reason,
             policy,
-            writes_in_child=_WRITES_IN_CHILD in " ".join(doc.split()),
+            writes_in_child=_WRITES_IN_CHILD in " ".join(doc.split())
+            and any(
+                isinstance(call.func, ast.Attribute)
+                and _call_base(call.func) in ("subprocess", "pytest")
+                for call in nodes(parsed, ast.Call)
+            ),
         )
         errs += e_
         warns_ += w_
