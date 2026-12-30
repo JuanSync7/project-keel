@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-29
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -60,11 +60,19 @@ template ships no file of that name, so `copier update` never touches yours. The
 router's `lifespan` runs when the server starts, and an error in it stops the start.
 
 ```python
+"""
+title: This service's own routes
+layer: backend
+public_api: no
+summary: The routes, settings and readiness checks of this service.
+"""
+
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from backend.util import Secret, read_settings
 from fastapi import APIRouter, Request
+
+from backend.util import Secret, read_settings
 
 
 @dataclass(frozen=True)
