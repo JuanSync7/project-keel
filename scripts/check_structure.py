@@ -315,15 +315,13 @@ from markdown_reader import markdown_headings as _markdown_headings  # noqa: E40
 from markdown_reader import prose_lines as _prose_lines  # noqa: E402
 from markdown_reader import resolve_link as _resolve_link  # noqa: E402
 from markdown_reader import unfenced_lines as _unfenced_lines  # noqa: E402
-from spawn_flow import (  # noqa: E402
-    _ADR_0012,
-    _BINDERS,
-    _literal_str,
-    _Module,
-    _spawn_flow_module,
-    _spawn_module_findings,
-    nodes,
-)
+from spawn_flow import ADR_0012 as _ADR_0012  # noqa: E402
+from spawn_flow import BINDERS as _BINDERS  # noqa: E402
+from spawn_flow import Module as _Module  # noqa: E402
+from spawn_flow import literal_str as _literal_str  # noqa: E402
+from spawn_flow import nodes  # noqa: E402
+from spawn_flow import spawn_flow_module as _spawn_flow_module  # noqa: E402
+from spawn_flow import spawn_module_findings as _spawn_module_findings  # noqa: E402
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a

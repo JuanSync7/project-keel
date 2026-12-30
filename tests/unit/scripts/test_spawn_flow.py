@@ -29,10 +29,10 @@ _FLOW = "import subprocess\nrun = subprocess.run\nrun(['x'])\n"
 
 
 def _judged(source):
-    module = spawn_flow._Module(ast.parse(source), ())
+    module = spawn_flow.Module(ast.parse(source), ())
     return (
-        spawn_flow._spawn_module_findings(module, "scripts/x.py"),
-        spawn_flow._spawn_flow_module(module, "scripts/x.py"),
+        spawn_flow.spawn_module_findings(module, "scripts/x.py"),
+        spawn_flow.spawn_flow_module(module, "scripts/x.py"),
     )
 
 

@@ -14,6 +14,7 @@ import ast
 import importlib.util
 import inspect
 import sys
+import textwrap
 from pathlib import Path
 from types import ModuleType
 
@@ -113,32 +114,62 @@ def _last_name(node):
     return getattr(node, "attr", getattr(node, "id", None))
 
 
+def _starts_empty(value):
+    if isinstance(value, (ast.List, ast.Tuple)):
+        return isinstance(value, ast.List) and not value.elts
+    if isinstance(value, ast.Dict):
+        return not value.keys
+    if not isinstance(value, ast.Call):
+        return False
+    filled = [arg for arg in value.args if getattr(arg, "elts", True)]
+    return _last_name(value) == "defaultdict" or (
+        _last_name(value) in _CONTAINERS and not filled
+    )
+
+
+def _module_level(body):
+    """Each statement that runs at import, those under an if or a try too."""
+    for node in body:
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            for field in ("body", "orelse", "finalbody", "handlers"):
+                yield from _module_level(getattr(node, field, ()))
+
+
 def _run_state(source):
     """The names in *source* that can carry one run's facts into the next: a
     module-level container that starts empty, a global a function rebinds, and a
-    function under a cache. A container that starts with content and is changed
-    in place is not seen."""
+    function under a cache decorator. Not seen: a container that starts with
+    content and is changed in place, a mutable default argument, an attribute of
+    a function, a class or another module, a cache called as a function, and an
+    object such as a SimpleNamespace."""
     tree = ast.parse(source)
     names = set()
-    for node in tree.body:
+    for node in _module_level(tree.body):
         value = getattr(node, "value", None)
-        if (
-            (isinstance(value, ast.List) and not value.elts)
-            or (isinstance(value, ast.Dict) and not value.keys)
-            or (
-                isinstance(value, ast.Call)
-                and _last_name(value) in _CONTAINERS
-                and not value.args
-            )
-            or _last_name(value) == "defaultdict"
-        ):
-            targets = getattr(node, "targets", None) or [node.target]
-            names |= {t.id for t in targets if isinstance(t, ast.Name)}
+        for target in getattr(node, "targets", [getattr(node, "target", None)]):
+            pairs = [(target, value)]
+            if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
+                pairs = zip(target.elts, value.elts, strict=False)
+            names |= {
+                t.id for t, v in pairs if isinstance(t, ast.Name) and _starts_empty(v)
+            }
     for node in ast.walk(tree):
         if isinstance(node, ast.Global):
             names.update(node.names)
         if any(_last_name(d) in _CACHES for d in getattr(node, "decorator_list", ())):
             names.add(node.name)
+    return names
+
+
+def _resets(source):
+    """The names the function in *source* assigns in a direct statement of its
+    body, under no condition, from a value that does not read the name itself."""
+    names = set()
+    for node in ast.parse(textwrap.dedent(source)).body[0].body:
+        if isinstance(node, ast.Assign):
+            read = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
+            names |= {t.id for t in node.targets if isinstance(t, ast.Name)} - read
     return names
 
 
@@ -148,6 +179,10 @@ def _run_state(source):
         "_X = set()\ndef check_Q():\n    _X.add(1)\n",
         "_X: dict = {}\ndef check_Q():\n    seen = _X\n    seen[1] = 2\n",
         "_X = []\n",
+        "_X = set(())\n",
+        "_X, _Y = set(), 1\n",
+        "if True:\n    _X = {}\n",
+        "try:\n    import x\nexcept ImportError:\n    _X = []\n",
         "_X = collections.defaultdict(list)\n",
         "_X = None\ndef check_Q():\n    global _X\n    _X = 1\n",
         "@functools.lru_cache(maxsize=None)\ndef _X(path):\n    return path\n",
@@ -156,6 +191,13 @@ def _run_state(source):
 )
 def test_each_way_to_keep_state_is_seen(source):
     assert _run_state(source) == {"_X"}
+
+
+def test_only_an_unconditional_assignment_of_a_fresh_value_resets():
+    assert _resets(
+        "def run():\n    global _A, _B, _C\n    _A = {}\n    _B = _B\n"
+        "    if x:\n        _C = {}\n"
+    ) == {"_A"}
 
 
 def test_a_constant_and_a_local_are_not_state():
@@ -167,12 +209,7 @@ def test_a_constant_and_a_local_are_not_state():
 def test_run_checks_resets_all_state_a_run_can_leave():
     """Every state in the gate or a module it imports is assigned by run_checks,
     or stands in _KEPT with its reason."""
-    body = ast.parse(inspect.getsource(cs.run_checks))
-    reset = gate_state.rebound_names(cs) & {
-        node.id
-        for node in ast.walk(body)
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
-    }
+    reset = gate_state.rebound_names(cs) & _resets(inspect.getsource(cs.run_checks))
     kept = set()
     modules = conflict_guard.job_closure(
         str(_ROOT / "scripts/check_structure.py"), str(_ROOT)
@@ -183,6 +220,7 @@ def test_run_checks_resets_all_state_a_run_can_leave():
         state -= reset if name == "check_structure.py" else set()
         kept |= {(name, each) for each in state}
     assert kept == set(_KEPT), (
-        "add the name to run_checks' global statement and reset it there: %s"
+        "make it a tuple or a frozenset, add it to run_checks' global statement and "
+        "reset it there, or add it to _KEPT with a reason: %s"
         % sorted(kept ^ set(_KEPT))
     )

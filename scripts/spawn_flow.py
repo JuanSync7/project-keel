@@ -4,7 +4,7 @@ summary: Resolves the names of one parsed Python module, scope by scope, and ret
 
 check_X in scripts/check_structure.py is the reporter: it finds and parses the
 files, calls this module and reports what comes back. Other checks there use
-`nodes` and `_Module` alone. Nothing here imports check_structure.
+`nodes` and `Module` alone. Nothing here imports check_structure.
 """
 
 # 3.6-safe and stdlib-only: the pre-commit hook runs check_structure, which
@@ -65,7 +65,7 @@ def nodes(tree, *kinds):
 
 
 # Every node class that binds a name; the match patterns exist from 3.10 on.
-_BINDERS = frozenset(
+BINDERS = frozenset(
     (ast.Name, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import)
     + (ast.ImportFrom, ast.arg, ast.ExceptHandler, ast.Global, ast.Nonlocal)
     + tuple(
@@ -76,7 +76,7 @@ _BINDERS = frozenset(
 )
 
 
-def _literal_str(node):
+def literal_str(node):
     """The str a literal node holds, else None. Handles BOTH ast.Str (the 3.6
     pre-commit interpreter, where this file must still run) and ast.Constant
     (3.8+); reading only one of them is how a detector silently finds nothing on
@@ -140,7 +140,7 @@ _HELPER_MODULES = child_env_copy.HELPER_MODULES
 # cannot follow reach the child, so it fails closed.
 _READS = ("copy", "get", "items", "keys", "values")
 _PARENT_ENV = ("os.environ", "os.environb", "os.getenv", "os.getenvb")
-_ADR_0012 = "docs/adr/keel/K-0012-child-process-environment-allowlist.md"
+ADR_0012 = "docs/adr/keel/K-0012-child-process-environment-allowlist.md"
 _ADR_0031 = "docs/adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md"
 # build_child_env(credentials_for, extra, root, *, repo_context): the index of root.
 _ROOT_POSITION = 2
@@ -219,7 +219,7 @@ class _Scope(object):
         self.binds = {}
 
 
-class _Module(object):
+class Module(object):
     """A parsed module whose names checks D, J, V and X resolve per scope:
     a name bound anywhere in a function is that function's, a class body is
     skipped by the scopes nested in it, and `global`/`nonlocal` redirect a
@@ -357,7 +357,7 @@ class _Module(object):
             for gen in scope.node.generators:
                 loop_vars.update(id(n) for n in ast.walk(gen.target))
         for node in scope.nodes:
-            if node.__class__ not in _BINDERS:
+            if node.__class__ not in BINDERS:
                 continue
             if isinstance(node, ast.Import):
                 for a in node.names:
@@ -755,7 +755,7 @@ def _can_pass_root(call):
     )
 
 
-def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
+def spawn_module_findings(mod, relpath, calls=None, *, references=True):
     """The direct rule, also used to judge resolved receiver calls."""
     found = []
     for lineno, origin in mod.references() if references else []:
@@ -765,7 +765,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                 "%s:%d: `%s` is referenced, not called, so the env= the child is "
                 "eventually started with cannot be read -- call it directly with "
                 "env=build_child_env() from scripts/child_env.py (%s)"
-                % (relpath, lineno, origin, _ADR_0012),
+                % (relpath, lineno, origin, ADR_0012),
             )
         )
     for node in nodes(mod.tree, ast.Call) if calls is None else calls:
@@ -796,7 +796,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                         "parent's environment past the allowlist -- declare the name "
                         "in config/project.json child_env.names, or an adapter's "
                         "credential in models.credential_env (%s)"
-                        % (", ".join(leaks), _ADR_0012),
+                        % (", ".join(leaks), ADR_0012),
                     )
                 )
             continue
@@ -810,7 +810,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                         where + "the name called here is bound both by an import "
                         "of `%s` and another way in one scope, so this check cannot "
                         "tell whether it starts a process -- rename one binding (%s)"
-                        % ("`, `".join(spawns), _ADR_0012),
+                        % ("`, `".join(spawns), ADR_0012),
                     )
                 )
             continue
@@ -822,7 +822,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                     where + "`%s` cannot take an allowlisted environment the gate "
                     "can verify -- start the child with subprocess.run(..., "
                     "env=build_child_env()) from scripts/child_env.py (%s)"
-                    % (origin, _ADR_0012),
+                    % (origin, ADR_0012),
                 )
             )
             continue
@@ -832,7 +832,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                     node.lineno,
                     where + "`%s` is passed **kwargs, so the env= it starts the "
                     "child with cannot be read -- pass env=build_child_env() "
-                    "explicitly (%s)" % (origin, _ADR_0012),
+                    "explicitly (%s)" % (origin, ADR_0012),
                 )
             )
             continue
@@ -845,7 +845,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                     node.lineno,
                     where + "`%s` is passed *args, so the environment it starts the "
                     "child with cannot be read -- pass build_child_env() as its "
-                    "argument %d explicitly (%s)" % (origin, pos + 1, _ADR_0012),
+                    "argument %d explicitly (%s)" % (origin, pos + 1, ADR_0012),
                 )
             )
             continue
@@ -858,7 +858,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                     node.lineno,
                     where + "`%s` passes no env=, so the child inherits every "
                     "credential this process holds -- pass env=build_child_env() "
-                    "from scripts/child_env.py (%s)" % (origin, _ADR_0012),
+                    "from scripts/child_env.py (%s)" % (origin, ADR_0012),
                 )
             )
             continue
@@ -880,7 +880,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                     "name every assignment in this function binds to it and that "
                     "is only ever read, never mutated, aliased or handed on) -- the "
                     "child may inherit what the allowlist leaves out (%s)"
-                    % (origin, _ADR_0012),
+                    % (origin, ADR_0012),
                 )
             )
     return [m for _, m in sorted(found)]
@@ -958,7 +958,7 @@ class _SpawnAliases(object):
                 if (name == "builtins.getattr" or builtin == "getattr") and len(
                     node.args
                 ) == 2:
-                    literal = _literal_str(node.args[1])
+                    literal = literal_str(node.args[1])
                     if literal is not None:
                         attr = ast.Attribute(
                             value=node.args[0], attr=literal, ctx=ast.Load()
@@ -975,7 +975,7 @@ class _SpawnAliases(object):
                     args = node.args or [
                         k.value for k in node.keywords if k.arg == "name"
                     ]
-                    literal = _literal_str(args[0]) if args else None
+                    literal = literal_str(args[0]) if args else None
                     direct = literal if isinstance(literal, str) else None
             if direct or dep is None:
                 self.cache[id(node)] = direct
@@ -990,14 +990,15 @@ class _SpawnAliases(object):
         return self.cache.get(id(root))
 
 
-def _spawn_flow_module(mod, relpath):
-    """Add receiver findings and parent-to-extra parameter reachability only."""
+def spawn_flow_module(mod, relpath):
+    """Add receiver findings and parent-to-extra parameter reachability only.
+    What it leaves unseen is stated once, on check_structure's spawn_flow_findings."""
     calls = nodes(mod.tree, ast.Call)
     aliases = _SpawnAliases(mod)
     resolved = [
         c for c in calls if not mod.spawn_api(c) and _spawn_kind(aliases.origin(c.func))
     ]
-    proxy = object.__new__(_Module)
+    proxy = object.__new__(Module)
     proxy.__dict__ = dict(mod.__dict__)
     proxy.dotted = aliases.origin
     # The checks share *mod*; what it found under its own names is not the proxy's.
@@ -1005,7 +1006,7 @@ def _spawn_flow_module(mod, relpath):
     found = [
         # The path may hold the same characters, so only the text after it changes.
         relpath + m[len(relpath) :].replace(": `", ": X-FLOW — `", 1)
-        for m in _spawn_module_findings(proxy, relpath, resolved, references=False)
+        for m in spawn_module_findings(proxy, relpath, resolved, references=False)
     ]
     functions, parameters, defaults, homes = {}, {}, {}, {}
     stable_parameters, positional_only = {}, {}
@@ -1115,7 +1116,7 @@ def _spawn_flow_module(mod, relpath):
         if bad:
             found.append(
                 "%s:%d: X-FLOW — parent environment reaches build_child_env(extra=...) through a local parameter -- declare copied names in child_env.names (%s)"
-                % (relpath, call.lineno, _ADR_0012)
+                % (relpath, call.lineno, ADR_0012)
             )
     return sorted(
         found, key=lambda message: int(message[len(relpath) + 1 :].split(":", 1)[0])

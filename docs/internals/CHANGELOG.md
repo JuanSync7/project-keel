@@ -1389,11 +1389,12 @@ version rather than a bare commit:
 - **The child-process analysis of check_X is a module of its own, `scripts/spawn_flow.py`.**
   `scripts/check_structure.py` still finds and parses the files and reports, and
   no finding changes. It hands on the names it uses itself, `nodes` among them; a
-  project script that reads another private name of that analysis imports it from
+  project script that reads another name of that analysis imports it from
   `spawn_flow`. A project that copies `check_structure.py` alone to run it
-  elsewhere copies the new file too. If you edited the check_X part of
-  `check_structure.py`, the update leaves a conflict there: take keel's side and
-  make your edit in `spawn_flow.py`.
+  elsewhere copies the new file too. If you edited the analysis that moved,
+  the update leaves a conflict in `check_structure.py`: take keel's side and make
+  your edit in `spawn_flow.py`. An edit to a function `check_structure.py` still
+  defines stays there.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
