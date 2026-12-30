@@ -1388,6 +1388,7 @@ version rather than a bare commit:
   are listed as before.
 - `make gate-baseline` is for a project `copier update` has reached: in one that was never updated it exits 2, and a finding's line says to fix it. A project that adopts keel over older code has no grace before its first update.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
+- A commit prints no warning about a module that declares `effect: writes` and starts a child process, since the write is in the child. The README gives the Node version as a number, and a test holds it to `toolchain.node_major`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

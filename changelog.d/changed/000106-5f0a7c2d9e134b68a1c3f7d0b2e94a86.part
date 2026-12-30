@@ -1,0 +1,1 @@
+- A commit prints no warning about a module that declares `effect: writes` and starts a child process, since the write is in the child. The README gives the Node version as a number, and a test holds it to `toolchain.node_major`.
