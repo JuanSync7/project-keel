@@ -328,6 +328,20 @@ def test_a_declared_writer_with_no_visible_write_warns_unverified():
     assert len(warns) == 1 and "unverified" in warns[0], warns
 
 
+def test_a_declared_writer_that_says_its_child_writes_is_not_warned_about():
+    """The author says where the write is; the call alone does not, or a header left
+    behind in any module that runs git would pass unread."""
+    run = "import subprocess\nsubprocess.run(['fmt'], env=e)\n"
+    src = _header(effect="writes", rerun="unsafe")
+    errs, warns = _find({"scripts/w.py": src + run})
+    assert errs == [] and len(warns) == 1, (errs, warns)
+    end = src.rindex('"""')
+    said = src[:end] + "\nThe write is in the\nchild process it starts.\n" + src[end:]
+    assert _find({"scripts/w.py": said + run}) == ([], [])
+    errs, warns = _find({"scripts/w.py": said + "print()\n"})
+    assert errs == [] and len(warns) == 1, "the sentence outlived its child process"
+
+
 def test_a_rerun_key_without_a_writes_effect_errors():
     """A declaration about nothing: the reader is told how re-running behaves by a
     module that never claimed to write."""

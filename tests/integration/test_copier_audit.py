@@ -497,6 +497,19 @@ def _edit_review(dest, env):
     _edit_summary(dest, env, "scripts/jobs/review_docs.py")
 
 
+def _warned_writer(dest, env):
+    """A script of the project's own that declares a write no check can see: a
+    warning no update resolves, whatever keel's own files warn about. In src/, where
+    no roster owes it a row. Committed."""
+    (dest / "src" / "app" / "own_writer.py").write_text(
+        '"""\ntitle: own\nsummary: The project\'s own script.\n'
+        'effect: writes\nrerun: unsafe\n"""\n',
+        encoding="utf-8",
+    )
+    _git(dest, "add", "src/app/own_writer.py", env=env)
+    _git(dest, "commit", "-qm", "the project's own script", env=env)
+
+
 _CUSTOMISE = {
     "own-name": _customise,
     "phony": _edit_phony,
@@ -700,6 +713,7 @@ def test_predicted_findings_equal_check_structure_on_a_real_update(
     _git(tmp_path, "clone", "-q", "--no-hardlinks", str(project), str(dest), env=env)
     if customise:
         _CUSTOMISE[customise](dest, env)
+    _warned_writer(dest, env)
     day = doc_stamps.newest_stamp(_ROOT)
     systmp = tmp_path / "systmp"
     systmp.mkdir()
@@ -744,8 +758,11 @@ def test_predicted_findings_equal_check_structure_on_a_real_update(
         sides = [_gate(upd)]
         gate = sides[0]
     predicted = _predicted(report)
-    # Non-vacuous: generated-project F warnings survive every resolution.
-    assert any(tier == "warning" for tier, _m in predicted), predicted
+    # Non-vacuous: the project's own warned script survives every resolution.
+    assert any(
+        tier == "warning" and "src/app/own_writer.py" in message
+        for tier, message in predicted
+    ), predicted
     assert predicted == gate, (sorted(predicted - gate), sorted(gate - predicted))
     resolved = {
         (f["tier"], f["message"])

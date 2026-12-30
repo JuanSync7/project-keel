@@ -103,6 +103,29 @@ required_settings = [Settings]  # serve.py reads each before the server starts
 ready_checks = [greeting_is_set]  # GET /ready runs each
 ```
 
+Each route needs an end-to-end scenario that names it, or `make test` fails. Name what the
+test server needs in config/project.json: `e2e.server.env`, here `{"GREETING": "hi"}`, and
+`e2e.server.secret_env` for a secret, here `["API_TOKEN"]`. No gate knows a secret you
+leave out, so a committed value of it goes unseen. Then write `tests/e2e/test_greeting.py`:
+
+```python
+"""
+title: E2E — the greeting
+kind: tests
+layer: n/a
+summary: A caller gets the configured greeting from the real server.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+
+@pytest.mark.endpoint("rest GET /greeting")
+def test_a_caller_is_greeted(rest_server):
+    assert rest_server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+```
+
 - `Settings` holds one field for each setting (CONVENTIONS §8). `serve.py` reads each
   class in `required_settings` before anything starts: every missing or wrong variable
   is named in one line, and the exit is 14. A class not listed there is yours alone.
@@ -111,9 +134,6 @@ ready_checks = [greeting_is_set]  # GET /ready runs each
   of your own.
 - Read a setting in the startup, not at import: `make check-openapi` imports this
   file with none set. Read a secret with `settings.api_token.reveal()`.
-- Name what a test server needs in config/project.json `e2e.server.env`, or
-  `e2e.server.secret_env` for a secret. No gate knows a secret you leave out, so a
-  committed value of it goes unseen.
 - Declare each status a GET route answers, such as `responses={401: {}}`.
 - `GET /ready` calls each function in `ready_checks` with the app. One fails by raising,
   by returning a false value other than `None`, or by taking over two seconds. The answer

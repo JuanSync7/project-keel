@@ -3143,8 +3143,8 @@ def test_a_project_ships_github_workflows_only_when_github_runs_them(
 def test_the_generated_readme_names_no_ci_file_the_answer_pruned(
     answer, tmp_path, generate
 ):
-    """The README sends a reader to the Node version by a source every
-    `ci_pipeline` answer ships, and every CI file it names is there."""
+    """The README gives the Node version and a source every `ci_pipeline` answer
+    ships for it, and every CI file it names is there."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", ci_pipeline=answer)
     readme = (dest / "README.md").read_text(encoding="utf-8")
@@ -3157,10 +3157,10 @@ def test_the_generated_readme_names_no_ci_file_the_answer_pruned(
     missing = [path for path in named if not (dest / path).exists()]
     assert missing == [], missing
 
-    line = [ln for ln in readme.splitlines() if ln.startswith("- Node, at the ")]
+    line = [ln for ln in readme.splitlines() if ln.startswith("- Node ")]
     assert len(line) == 1 and "`toolchain.node_major`" in line[0], line
     manifest = json.loads((dest / "config" / "project.json").read_text())
-    assert isinstance(manifest["toolchain"]["node_major"], int), manifest["toolchain"]
+    assert line[0].startswith("- Node %d " % manifest["toolchain"]["node_major"])
 
 
 # --- generation reaches a fixed point (docs/guides/idempotency.md §6) ------------

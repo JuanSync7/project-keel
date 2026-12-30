@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -104,8 +104,11 @@ another API, is invisible to it. Calls to the writer names exported by
 `from scripts import atomic_write`. An alias or wildcard import of that writer
 API is a cannot-judge error; the detector does not follow assignments or call
 flow. A module that declares `effect: writes` with no write the check
-can see gets a WARN that reads *unverified*, never a silent pass and never an
-error, because the honest declaration must not be the one that fails the build.
+can see gets a WARN that reads *unverified*, never an error, because the honest
+declaration must not be the one that fails the build. Where a child process does
+the writing, end the warning with this sentence in the docstring, which review
+judges: `The write is in the child process it starts.` It counts only in a module
+that calls `subprocess.<name>` or `pytest.<name>`.
 
 **A shell script declares the same three fields** in the comment block that
 opens it, the header CONVENTIONS §1 gives a shell file:
@@ -310,7 +313,7 @@ the agent working in it is told the rule before it writes the tenth doer.
 | The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py`, the template's `test_idempotence_keel.py` | gate |
 | Generating twice, and re-generating over a project, changes nothing | the template's `tests/integration/test_copier_generation.py` | gate |
 | Updating a project already on the template revision changes nothing | `tests/integration/test_copier_update.py` | gate |
-| A write reached through `subprocess` is declared | — | judged (the detector cannot see it; `check_V` says *unverified*) |
+| A write reached through `subprocess` is declared | — | judged (the detector cannot see it, and `check_V` says *unverified* until the docstring says a child writes) |
 | `append-only` or `unsafe` is the honest value, not a dodge | — | judged |
 | A procedure lands the same state from any starting point | — | judged |
 | A Makefile recipe that writes has a read-only check riding the gate | `make fmt` ← `fmt-check` | gate, per recipe |

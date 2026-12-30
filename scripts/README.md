@@ -10,7 +10,7 @@ tags: []
 summary: Dev and CI automation, one-shots, and the deterministic checks.
 id: scripts-readme
 created: 2026-06-17
-updated: 2026-12-29
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---

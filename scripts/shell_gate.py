@@ -21,6 +21,8 @@ zero tests proves nothing.
 A project with no shell scripts states why in `shell.no_scripts` and exits 0; the
 reason is CONFIG once a script exists, so it cannot outlive its truth. With
 `shell.enabled` false every mode says so and exits 0.
+
+The write is in the child process it starts.
 """
 
 import argparse

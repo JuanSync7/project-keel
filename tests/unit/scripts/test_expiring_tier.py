@@ -134,13 +134,18 @@ def test_a_line_with_no_file_is_red_whatever_the_record_says(tmp_path):
     assert len(verdict.red) == 1 and verdict.red[0].startswith(line)
 
 
-def test_with_no_baseline_every_finding_is_red_and_names_the_target(tmp_path):
+def test_a_new_projects_finding_names_the_fix_before_the_baseline(tmp_path):
     root = _project(tmp_path)
     verdict = tier.judge(_CHECK, [_A], str(root), today=_CEILING - _DAY)
     assert verdict.warned == []
     assert len(verdict.red) == 1 and verdict.red[0].startswith(_A)
-    assert "make %s" % tier.RECORD_TARGET in verdict.red[0]
-    assert "no %s" % _BASELINE in verdict.red[0]
+    first, second = verdict.red[0][len(_A) :].split(". ")
+    assert "fix it" in first and "no %s" % _BASELINE in first
+    assert "make %s" % tier.RECORD_TARGET not in first
+    assert "existed before this rule" in second
+    assert "make %s" % tier.RECORD_TARGET in second and str(_CEILING) in second
+    late = tier.judge(_CHECK, [_A], str(root), today=_CEILING).red
+    assert late == [_A + first], "a past date is no longer offered"
 
 
 def test_no_finding_is_green_with_no_note(tmp_path):

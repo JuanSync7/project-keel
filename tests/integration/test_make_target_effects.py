@@ -16,6 +16,9 @@ are not seen.
 `make_targets.effect_proof_skip` names a target that cannot run unattended, with a
 reason. A sweep that ran nothing fails. The HOME snapshot records a FIFO or socket by
 type without opening it, so neither can hang the sweep.
+
+A file git does not know yet is in the clone too. A warning names it, and a target
+that writes it fails.
 """
 
 import json
@@ -26,6 +29,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 
 import pytest
@@ -175,12 +179,25 @@ def _plain_python(py, base):
     return os.path.join(link, "bin", os.path.basename(py))
 
 
-def _sweep(root, py, sandbox_base, settled=frozenset()):
+def _stamps(root, paths):
+    """{path: what changes when a file is written, the same bytes included}, or
+    None for a path that is gone."""
+    found = {}
+    for rel in paths:
+        path = os.path.join(root, rel)
+        st = os.lstat(path) if os.path.lexists(path) else None
+        found[rel] = st and (st.st_ino, st.st_ctime_ns)
+    return found
+
+
+def _sweep(root, py, sandbox_base, settled=frozenset(), carried=()):
     """Run every [local] target not skipped and not in *settled* through the gate
     runner, each under a fresh empty HOME made in *sandbox_base*.
 
     -> (ran, failures, skipped). A failure is red, refused, changed the tree,
-    or changed its HOME; each carries what a reader needs to act on it."""
+    changed its HOME or wrote a *carried* file, one untracked in the source: the
+    target may have left it there, and then writes the same bytes again, which git
+    does not show. A target that compares first and writes nothing is not seen. Each carries what a reader needs to act on it."""
     root, sandbox_base = (
         os.path.realpath(str(root)),
         os.path.realpath(str(sandbox_base)),
@@ -224,6 +241,7 @@ def _sweep(root, py, sandbox_base, settled=frozenset()):
                     mp.setenv(name, value)
             _child_carries(home, kept)
             before = _home_snapshot(home)
+            stamps = _stamps(root, carried)
             res = rmt.run_target(
                 target,
                 cwd=root,
@@ -231,8 +249,10 @@ def _sweep(root, py, sandbox_base, settled=frozenset()):
                 extra=["PY=" + py],
             )
             home_changed = _home_changes(before, _home_snapshot(home))
+            after = _stamps(root, carried)
+            rewrote = sorted(rel for rel in stamps if stamps[rel] != after[rel])
         ran.append(target)
-        if not res["ok"] or home_changed:
+        if not res["ok"] or home_changed or rewrote:
             failures.append(
                 {
                     "target": target,
@@ -240,6 +260,7 @@ def _sweep(root, py, sandbox_base, settled=frozenset()):
                     "refused": res["refused"],
                     "changed": res["changed"],
                     "home_changed": home_changed,
+                    "rewrote": rewrote,
                     "output": str(res["output"])[-1500:],
                 }
             )
@@ -267,9 +288,17 @@ def clone(tmp_path_factory):
 
 def test_every_local_target_leaves_the_tree_as_it_found_it(clone, tmp_path_factory):
     settled, reasons = _as_shipped(clone)
+    carried = [f for f in hermetic_git.untracked_files(_ROOT) if f[-1] != "/"]
     ran, failures, skipped = _sweep(
-        clone, sys.executable, tmp_path_factory.mktemp("homes"), settled
+        clone, sys.executable, tmp_path_factory.mktemp("homes"), settled, carried
     )
+    if carried:
+        warnings.warn(
+            "the effect proof judged %d file(s) git does not know as part of the "
+            "tree; delete one a target left behind: %s"
+            % (len(carried), ", ".join(map(repr, carried[:10]))),
+            stacklevel=1,
+        )
     # stdout, not a logger: pytest shows it under -s and on a failure, which is
     # where a reader needs to see what the proof did not cover.
     for target, reason in skipped:

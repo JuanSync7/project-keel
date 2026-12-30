@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -424,7 +424,8 @@ arrives.
 
 The update that crosses this change removes each one you never changed. It keeps
 and names one you did change. No later update reaches that file, so remove it
-with `git rm`, or own it. A kept test may import a helper or a test that left
+with `git rm`, or own it: `make lint` holds it to today's rules, so it may name a
+line keel wrote, which you fix like your own. A kept test may import a helper or a test that left
 with the others, such as `tests/root_config_cli.py`; copy that as shown below.
 
 A gate that judges your files arrives without the cases that prove it.
@@ -745,7 +746,9 @@ a shared module that ends the process. Each judges by these rules.
    `expiring_tier.baseline` names (`config/gate-baseline.json`), stamped with
    `.copier-answers.yml` `_commit`. It ends with one line saying how many
    findings it recorded; a gate test's own output shows only when the run
-   could not be used. Commit the file.
+   could not be used. Commit the file, so
+   review sees it. Fix a finding in new code: the target is for code that
+   existed before the rule.
 2. **A recorded finding warns.** `make test` passes, and pytest's warnings
    summary prints an `ExpiringTierWarning` that names each recorded finding
    and the date. A finding is matched by its file and its message, not its

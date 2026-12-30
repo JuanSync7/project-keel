@@ -1198,6 +1198,16 @@ _INVENTORY = {
         "not-source",
         "lists a temporary root",
     ),
+    "tests/integration/test_hermetic_git_clone.py": (
+        (
+            (
+                "test_an_untracked_nested_repository_leaves_an_empty_directory",
+                "(dest / 'nested').iterdir()",
+            ),
+        ),
+        "not-source",
+        "lists a temporary clone",
+    ),
     "tests/integration/test_idempotence.py": (
         (
             ("_modules_proved_here", "cs.walk(str(base))"),

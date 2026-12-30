@@ -7,7 +7,7 @@ rerun: unsafe
 
 It refuses to start when pytest's cache is disabled or config/project.json
 `tests.cache_dir` is not safe to write. Arguments other than `--help` pass to
-pytest.
+pytest. The write is in the child process it starts.
 """
 
 import os
