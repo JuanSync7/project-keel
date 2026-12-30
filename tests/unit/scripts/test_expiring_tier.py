@@ -144,6 +144,8 @@ def test_a_new_projects_finding_names_the_fix_before_the_baseline(tmp_path):
     assert "make %s" % tier.RECORD_TARGET not in first
     assert "existed before this rule" in second
     assert "make %s" % tier.RECORD_TARGET in second and str(_CEILING) in second
+    late = tier.judge(_CHECK, [_A], str(root), today=_CEILING).red
+    assert late == [_A + first], "a past date is no longer offered"
 
 
 def test_no_finding_is_green_with_no_note(tmp_path):

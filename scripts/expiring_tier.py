@@ -259,11 +259,14 @@ def judge(
                 "can hold it; fix it" % line
             )
         elif baseline is None:
-            red.append(
-                "%s — fix it: no %s records it. Code that existed before this rule "
-                "may be recorded with `make %s`, which warns until %s; commit the file"
-                % (line, policy.baseline, RECORD_TARGET, policy.expires)
-            )
+            told = "%s — fix it: no %s records it" % (line, policy.baseline)
+            if today < policy.expires:
+                told += (
+                    ". Code that existed before this rule may be recorded with "
+                    "`make %s`, which warns until %s; commit the file"
+                    % (RECORD_TARGET, policy.expires)
+                )
+            red.append(told)
         elif left[found] > 0:
             left[found] -= 1
             matched.append(line)
