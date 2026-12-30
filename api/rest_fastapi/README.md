@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -60,6 +60,13 @@ template ships no file of that name, so `copier update` never touches yours. The
 router's `lifespan` runs when the server starts, and an error in it stops the start.
 
 ```python
+"""
+title: The project's own routes
+kind: api
+layer: backend
+summary: Greets a caller with the text the GREETING variable holds.
+"""
+
 import os
 from contextlib import asynccontextmanager
 
@@ -80,10 +87,37 @@ def greeting(request: Request):
     return {"greeting": request.app.state.greeting}
 ```
 
+Each route needs an end-to-end scenario that names it, or `make test` fails. Name what the
+test server needs in config/project.json `e2e.server.env`, here `{"GREETING": "hi"}`, or
+`e2e.server.secret_env` for a secret. Then write `tests/e2e/test_greeting.py`:
+
+```python
+"""
+title: E2E — the greeting
+kind: tests
+layer: n/a
+summary: A caller gets the configured greeting from the real server.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+
+@pytest.mark.endpoint("rest GET /greeting")
+def test_a_caller_is_greeted(rest_server):
+    assert rest_server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+```
+
+`make test` also fails a variable with no row in `docs/reference/settings.md`; add this
+one to the end of its `## Environment variables` table:
+
+```markdown
+| `GREETING` | string | unset | any text | `api/rest_fastapi/project_api.py` | Changes the greeting a caller gets; unset stops the start | a secret | always |
+```
+
 - Read a setting in the startup, not at import: `make check-openapi` imports this
-  file with none set. Add a row for it to `docs/reference/settings.md`.
-- Name what a test server needs in config/project.json `e2e.server.env`, or
-  `e2e.server.secret_env` for a secret.
+  file with none set.
 - Declare each status a GET route answers, such as `responses={401: {}}`.
 - A catch-all route here takes every GET below its mount in `app.py`, not `/health`.
 - Import a second file beside this one as `api.rest_fastapi.<name>`.

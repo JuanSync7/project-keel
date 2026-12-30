@@ -33,6 +33,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import check_structure as cs  # noqa: E402
 import record_shipped_targets as shipped  # noqa: E402
 import test_make_target_effects as effects  # noqa: E402
+from child_env import build_child_env  # noqa: E402
 
 pytestmark = [
     pytest.mark.integration,
@@ -248,6 +249,45 @@ def test_the_projects_own_structure_checks_run_every_target_that_reaches_them(pr
     found = _why(project)
     assert found["check"] == "it runs the project's own checks in ours"
     assert "check-docs" in found and "check-python" not in found
+
+
+def test_the_readmes_own_route_passes_the_gates_as_pasted(project):
+    """The reader's steps under "Your own routes and startup": each python block
+    into the file its text names, the setting the test server needs, and its row."""
+    text = (project / "api/rest_fastapi/README.md").read_text(encoding="utf-8")
+    section = text.split("## Your own routes and startup\n", 1)[1].split("\n## ")[0]
+    names = ("api/rest_fastapi/project_api.py", "tests/e2e/test_greeting.py")
+    blocks = [part.split("```")[0] for part in section.split("```python\n")[1:]]
+    assert len(blocks) == len(names)
+    for name, block in zip(names, blocks, strict=True):
+        assert "`%s`" % name in section or "`%s`" % Path(name).name in section, name
+        (project / name).write_text(block, encoding="utf-8")
+    setting = section.split("`e2e.server.env`, here `", 1)[1].split("`")[0]
+    _replace(project, "config/project.json", '"env": {},', '"env": %s,' % setting)
+
+    row = section.split("```markdown\n", 1)[1].split("```")[0]
+    settings = project / "docs/reference/settings.md"
+    head, table = settings.read_text(encoding="utf-8").split(
+        "\n## Environment variables\n", 1
+    )
+    rows, rest = table.split("|\n\n", 1)
+    settings.write_text(
+        "%s\n## Environment variables\n%s|\n%s\n%s" % (head, rows, row, rest),
+        encoding="utf-8",
+    )
+
+    env = build_child_env(root=str(project), extra={"PYTHONPATH": "src:."})
+    tests = [names[1]] + [
+        "tests/integration/%s.py" % name
+        for name in ("test_e2e_coverage", "test_reference_drift")
+    ]
+    for argv in (
+        ["scripts/check_structure.py"],
+        ["-m", "ruff", "check", *names],
+        ["-m", "ruff", "format", "--check", *names],
+        ["-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
+    ):
+        _run([sys.executable, *argv], project, env)
 
 
 def _ignored(root):

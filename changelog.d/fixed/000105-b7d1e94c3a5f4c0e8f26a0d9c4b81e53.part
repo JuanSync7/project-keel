@@ -1,0 +1,1 @@
+- The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario, the test setting and the settings row a new route needs.

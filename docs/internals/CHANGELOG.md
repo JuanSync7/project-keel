@@ -2418,6 +2418,7 @@ version rather than a bare commit:
   address; the whole address is compared as a digest, a trailing slash being the same one.
 - A test that skips through a local name for `pytest.skip` is no proof of a requirement.
 - `make verify` passes with a new file git does not know yet: the effect test's clone carries each such file instead of refusing it after minutes.
+- The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario, the test setting and the settings row a new route needs.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
