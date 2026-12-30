@@ -1082,9 +1082,10 @@ def test_a_part_staged_commit_passes_when_you_do_what_it_says(project, by_hand):
     tool = [sys.executable, "-m", "pre_commit", "install"]
     subprocess.run(tool, cwd=project.root, env=env, check=True, capture_output=True)
     staged = "".join(["staged\n", *_LINES])
+    unstaged = "".join("unstaged %d\n" % number for number in range(4))
     project.write("docs/source.txt", staged)
     project.git("add", "docs/source.txt")
-    project.write("docs/source.txt", staged + "unstaged\n")
+    project.write("docs/source.txt", staged + unstaged)
     build = ["tools/upper.py"] if by_hand else [_REFRESH]
     subprocess.run([sys.executable, *build], cwd=project.root, env=env, check=True)
     commit = ["git", "commit", "-qm", "chore: a part"]
@@ -1097,21 +1098,23 @@ def test_a_part_staged_commit_passes_when_you_do_what_it_says(project, by_hand):
         if not done.returncode:
             break
         if "delete them from the file" in said[-1]:
-            assert by_hand and "the first `UNSTAGED`" in said[-1], said[-1]
-            whole = project.read("docs/out.txt")
-            project.write("docs/out.txt", whole.replace("UNSTAGED\n", ""))
+            assert by_hand and "`git add` it" in said[-1], said[-1]
+            named = [line.strip(" `") for line in said[-1].splitlines()]
+            lines = project.read("docs/out.txt").splitlines()
+            kept = [line for line in lines if line not in named]
+            project.write("docs/out.txt", "\n".join(kept) + "\n")
         else:
             assert "`git add` them and commit again" in said[-1], said[-1]
         project.git("add", "docs/out.txt")
     assert "Rolling back fixes" in said[0], "the case this test is for"
     assert not done.returncode, said[-1]
-    assert by_hand or len(said) == 3
+    assert len(said) == 3
     show = ["git", "show", "HEAD:docs/out.txt"]
     held = subprocess.run(
         show, cwd=project.root, env=env, capture_output=True, text=True
     )
     assert held.stdout == staged.upper()
-    assert project.read("docs/source.txt") == staged + "unstaged\n"
+    assert project.read("docs/source.txt") == staged + unstaged
 
 
 def test_doing_what_a_stopped_rebuild_says_keeps_the_prose(project):
@@ -1122,11 +1125,20 @@ def test_doing_what_a_stopped_rebuild_says_keeps_the_prose(project):
     prose = "<!-- end -->\nintro\nPROSE\n"
     project.write("docs/out.txt", "ONE\nTWO, edited\n" + prose)
     said = project.refresh().stderr
-    assert "would drop 1 line(s)" in said and "the first `TWO, edited`" in said
-    assert "or delete them from the file" in said and "git " not in said, said
+    assert "would drop 1 line(s)" in said and "\n    `TWO, edited`\n" in said
+    assert "or delete them from the file" in said and "git checkout" not in said, said
     project.write("docs/out.txt", "ONE\n" + prose)
     assert project.refresh().returncode == 0
     assert project.read("docs/out.txt") == "ONE\nTWO\n" + prose
+
+
+@pytest.mark.parametrize(("count", "more"), [(20, ""), (23, "and 3 more")])
+def test_every_line_a_rebuild_would_drop_is_named_up_to_a_bound(project, count, more):
+    hand = ["PERSON %02d" % number for number in range(count)]
+    project.write("docs/out.txt", "\n".join(["ONE", "TWO", *hand, ""]))
+    said = [line.strip(" `") for line in project.refresh().stderr.splitlines()]
+    assert [line for line in said if line in hand] == hand[:20]
+    assert [line for line in said if line.endswith(" more")] == [more] * bool(more)
 
 
 def _stash_a_build(project, builds=1):

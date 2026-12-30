@@ -54,6 +54,7 @@ _COMMITS += ("REVERT_HEAD^", ":1")
 # openapi.json, so a stash may hold some 30 of them. Past it a rebuild stops and asks. More
 # would be worse: a kept line that a person types again is dropped without a word.
 _EARLIER = 1000
+_NAMED = 20  # lines a person can delete in one edit, and one screen shows
 _STDOUT = ["*"]  # the builder prints each path it wrote
 _FAULTS = (config_loader.ConfigError, OSError, run_date.RunDateError)
 _FAULTS += (git_tree.GitFailedError, git_tree.NoGitError)
@@ -262,10 +263,13 @@ class _Run:
                 known = [texts.get(path, "") for texts in (after, built, earlier)]
                 lost = _lost(path, text, *known)
                 if lost:
-                    told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds, "
-                    told += "the first `%s`; move them to its source or "
-                    told += "delete them from the file"
-                    found.append(told % (path, len(lost), lost[0]))
+                    named = "".join("\n    `%s`" % line for line in lost[:_NAMED])
+                    if len(lost) > _NAMED:
+                        named += "\n    and %d more" % (len(lost) - _NAMED)
+                    told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds:"
+                    told += "%s\n  move them to its source, or delete them from the "
+                    told += "file and `git add` it"
+                    found.append(told % (path, len(lost), named))
             if judged and not status:
                 # Only a passing check proves that nobody else wrote there meanwhile.
                 failed = _run(entry["check"], self.limit)[0]
