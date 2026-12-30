@@ -746,9 +746,9 @@ a shared module that ends the process. Each judges by these rules.
    `expiring_tier.baseline` names (`config/gate-baseline.json`), stamped with
    `.copier-answers.yml` `_commit`. It ends with one line saying how many
    findings it recorded; a gate test's own output shows only when the run
-   could not be used. Commit the file. Before the
-   first update, only a file the commit that brought keel holds can be recorded:
-   the target exits 1 for a finding in a newer file, which you fix.
+   could not be used. Commit the file, so
+   review sees it. Fix a finding in new code: the target is for code that
+   existed before the rule.
 2. **A recorded finding warns.** `make test` passes, and pytest's warnings
    summary prints an `ExpiringTierWarning` that names each recorded finding
    and the date. A finding is matched by its file and its message, not its

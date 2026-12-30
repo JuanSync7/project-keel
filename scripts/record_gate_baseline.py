@@ -15,9 +15,6 @@ The record may only shrink until an update brings new keel code. More findings u
 the same `_commit` are refused (exit 1), and so is a missing file git still holds:
 restore it with `git checkout -- <file>`.
 
-A first record is refused (exit 1) while a finding is in a file newer than keel in a
-project no update has reached (scripts/expiring_tier.py `newer_than_keel`).
-
 Exit 2 in the template, with no single `_commit`, or when git cannot say whether a
 missing baseline was deleted. Exit 13 when a gate test stopped before it judged, so
 an empty baseline is never recorded. Exit 14 for a refused `expiring_tier` block.
@@ -61,7 +58,7 @@ __all__ = [
     "run_checks",
 ]
 
-ANSWERS = expiring_tier.ANSWERS
+ANSWERS = ".copier-answers.yml"
 _COMMIT_KEY = "_commit:"
 _TIMEOUT = ("tests", "child_timeout_seconds")
 _TOOL = "record_gate_baseline"
@@ -319,19 +316,6 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
             "run those tests and fix what stops them before they judge, then "
             "rerun `make %s`" % expiring_tier.RECORD_TARGET,
         )
-    if old is None:
-        lines = [line for check in expiring_tier_data.CHECKS for line in record[check]]
-        newer = sorted(expiring_tier.newer_than_keel(root, lines))
-        if newer:
-            for line in newer:
-                sys.stderr.write("%s: %s\n" % (_TOOL, line))
-            return report(
-                ExitCode.FAILED,
-                "%s: %d finding(s) are in files newer than the commit that brought "
-                "keel, and no `copier update` came since" % (_TOOL, len(newer)),
-                policy.baseline,
-                "fix them, then rerun; the baseline is for code older than a rule",
-            )
     # Lock the stable project directory, not the baseline inode that atomic
     # publication replaces, so overlapping writers serialize their final read.
     lock_fd = os.open(root, os.O_RDONLY)

@@ -7,9 +7,9 @@ effect: read-only
 
 A finding is its line without the line number, counted, so a second copy of a
 recorded one is red. The record only shrinks: an entry no finding matches is red
-too. With no baseline file every finding is red, and names `make gate-baseline` unless
-`newer_than_keel` holds it: the grace is for code older than a rule. The date is config/project.json `expiring_tier.expires`; a
-project may set it sooner than `CEILING` and never later.
+too. With no baseline file every finding is red and names `make gate-baseline`. The
+date is config/project.json `expiring_tier.expires`; a project may set it sooner
+than `CEILING` and never later.
 
 A `WARN_ONLY` check is the exception: its findings warn everywhere, before and after
 the date, and it records no baseline. A line outside the finding grammar is always
@@ -23,15 +23,13 @@ import collections
 import datetime
 import os
 import warnings
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 
 import config_loader
 import expiring_tier_data
-import git_tree
 import run_date
 
 __all__ = [
-    "ANSWERS",
     "RECORD_TARGET",
     "TEMPLATE_MARK",
     "ExpiringTierWarning",
@@ -43,7 +41,6 @@ __all__ = [
     "identity",
     "judge",
     "load_policy",
-    "newer_than_keel",
     "read_baseline",
     "recorded",
     "run_today",
@@ -53,7 +50,6 @@ __all__ = [
 
 TEMPLATE_MARK = "copier.yml"
 RECORD_TARGET = "gate-baseline"
-ANSWERS = ".copier-answers.yml"
 
 _MANIFEST = config_loader.CONFIG_FILE
 _DATA_FILE = "scripts/expiring_tier_data.py"
@@ -127,31 +123,6 @@ def identity(line: str) -> Optional[str]:
 
 def _is_template(root: str) -> bool:
     return os.path.isfile(os.path.join(root, TEMPLATE_MARK))
-
-
-def newer_than_keel(root: str, lines: Sequence[str]) -> Set[str]:
-    """The finding *lines* whose file git shows is newer than the commit that
-    brought keel to the project at *root*, when no `copier update` has reached it:
-    no rule came after that code. Empty when the history or the work tree holds a
-    second `_commit` line, which an update writes, and when git cannot say (no
-    answers file in the history, no repository, a shallow clone, a git that fails),
-    so code older than a rule never loses its grace to a missing record. A squash
-    or a move into another directory counts as the commit that brought keel."""
-    moved = ("-G^_commit:", "--", ANSWERS)
-    try:
-        if git_tree.is_shallow(root):
-            return set()
-        brought = git_tree.log_commits(root, moved)
-        if len(brought) != 1 or git_tree.read_only_git(
-            root, "diff", "--name-only", "HEAD", *moved
-        ):
-            return set()
-        held = git_tree.read_only_git(
-            root, "ls-tree", "-r", "-z", "--name-only", brought[0]
-        ).split("\0")
-    except (git_tree.NoGitError, git_tree.GitFailedError):  # noqa: DROP001 -- unknown keeps the grace, as documented
-        return set()
-    return {ln for ln in lines if identity(ln) and ln.partition(":")[0] not in held}
 
 
 def load_policy(root: str) -> Policy:
@@ -277,8 +248,6 @@ def judge(
     baseline = read_baseline(root, policy.baseline)
     if today is None:
         today = run_today(root)
-    # Asked only when the answer is printed: the question costs four git calls.
-    new = newer_than_keel(root, lines) if baseline is None and lines else set()
     left = collections.Counter(baseline["checks"].get(check, []) if baseline else [])
     red: List[str] = []
     matched: List[str] = []
@@ -289,16 +258,11 @@ def judge(
                 "%s — outside the `<file>:<line>: ` grammar, so no baseline entry "
                 "can hold it; fix it" % line
             )
-        elif line in new:
-            red.append(
-                "%s — fix it; the file is newer than the commit that brought keel and "
-                "no `copier update` came since, so `make %s` does not record it"
-                % (line, RECORD_TARGET)
-            )
         elif baseline is None:
             red.append(
-                "%s — no %s records it; run `make %s` once after `copier update`, "
-                "or fix it" % (line, policy.baseline, RECORD_TARGET)
+                "%s — fix it: no %s records it. Code that existed before this rule "
+                "may be recorded with `make %s`, which warns until %s; commit the file"
+                % (line, policy.baseline, RECORD_TARGET, policy.expires)
             )
         elif left[found] > 0:
             left[found] -= 1

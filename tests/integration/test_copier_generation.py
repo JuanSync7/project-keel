@@ -4408,9 +4408,8 @@ def test_a_generated_project_reads_config_only_through_the_loader(
     with exactly the entries for files the project does not ship rendered out,
     within the ceiling, and keel's own rendered files read config only through
     the loader or an entry there, so a fresh project's gate is green with no
-    skip. A script the project adds that opens its manifest directly is red, and
-    as it is newer than keel no baseline is offered or written for it until an
-    update has reached the project; then the line names `make gate-baseline`, the real writer records it, a second run
+    skip. A script the project adds that opens its manifest directly is red and
+    names `make gate-baseline`; the real writer then records it, a second run
     writes the same bytes, and the gate passes with the finding as a warning; a
     second rogue reader at the same `_commit` is refused and the file is left;
     and once `expiring_tier.expires` has passed the recorded finding is red."""
@@ -4447,34 +4446,23 @@ def test_a_generated_project_reads_config_only_through_the_loader(
         )
         return "scripts/%s:5: opens config/project.json" % name
 
-    env = _hermetic_git_env(tmp_path)
-
-    def commit(message):
-        for argv in (["init", "-q"], ["add", "-A"], ["commit", "-qm", message]):
-            g = subprocess.run(
-                ["git"] + argv, cwd=str(dest), env=env, capture_output=True, text=True
-            )
-            assert g.returncode == 0, g.stderr
-
-    commit("chore: generate project")
     line = rogue("rogue_reader.py")
     red = _reads_gate(dest)
     assert red.returncode == 1, red.stdout[-6000:] + red.stderr[-2000:]
-    assert line in red.stdout and "newer than the commit" in red.stdout, red.stdout[
-        -6000:
-    ]
-    early = _record_baseline(dest)
-    assert early.returncode == 1 and not baseline.exists(), early.stderr[-4000:]
+    assert line in red.stdout and "make gate-baseline" in red.stdout, red.stdout[-6000:]
 
-    answers = dest / ".copier-answers.yml"
-    text = answers.read_text("utf-8").replace("\n_commit: ", "\n_commit: newer-", 1)
-    answers.write_text(text, "utf-8")
-    commit("chore: update the project")
-    red = _reads_gate(dest)
-    assert red.returncode == 1, red.stdout[-6000:] + red.stderr[-2000:]
-    assert line in red.stdout and "run `make gate-baseline`" in red.stdout, red.stdout[
-        -6000:
-    ]
+    # The writer asks git whether a missing baseline was deleted, and with no
+    # repository it refuses, so the project is committed as copier update needs.
+    env = _hermetic_git_env(tmp_path)
+    for argv in (
+        ["init", "-q"],
+        ["add", "-A"],
+        ["commit", "-qm", "chore: generate project"],
+    ):
+        g = subprocess.run(
+            ["git"] + argv, cwd=str(dest), env=env, capture_output=True, text=True
+        )
+        assert g.returncode == 0, g.stderr
     wrote = _record_baseline(dest)
     assert wrote.returncode == 0, wrote.stdout[-4000:] + wrote.stderr[-4000:]
     recorded = json.loads(baseline.read_text("utf-8"))
@@ -4482,7 +4470,9 @@ def test_a_generated_project_reads_config_only_through_the_loader(
     assert len(entries) == 1, recorded
     assert entries[0].startswith(line.replace(":5:", ":", 1)), entries
     assert all(found == [] for found in recorded["checks"].values()), recorded
-    assert "_commit: %s" % recorded["commit"] in text
+    assert "_commit: %s" % recorded["commit"] in (
+        dest / ".copier-answers.yml"
+    ).read_text("utf-8")
     first = baseline.read_bytes()
     again = _record_baseline(dest)
     assert again.returncode == 0, again.stdout[-4000:] + again.stderr[-4000:]

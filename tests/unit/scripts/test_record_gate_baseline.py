@@ -314,9 +314,22 @@ def test_a_deleted_committed_baseline_is_refused_by_the_real_git_check(
     tmp_path, monkeypatch
 ):
     """The default check asks git: a committed baseline removed with `rm`, or
-    with `git rm`, is refused; an updated project that never had one may write it."""
-    root, git = _generated(tmp_path, monkeypatch)
-    _move_commit(root)
+    with `git rm`, is refused; a project that never had one may write it."""
+    work = tmp_path / "work"
+    work.mkdir()
+    env = hermetic_git.git_env(work)
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    root = _project(tmp_path)
+
+    def git(*argv):
+        subprocess.run(
+            ["git", *argv], cwd=str(root), env=env, check=True, capture_output=True
+        )
+
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "generated")
     runner = _runner(_record([_A]))
     assert rgb.main([], root=str(root), runner=runner) == ExitCode.OK
     git("add", "-A")
@@ -326,137 +339,6 @@ def test_a_deleted_committed_baseline_is_refused_by_the_real_git_check(
     git("rm", "-q", "--cached", _BASELINE)
     assert rgb.main([], root=str(root), runner=runner) == ExitCode.FAILED
     assert not (root / _BASELINE).exists()
-
-
-def _generated(tmp_path, monkeypatch):
-    """(a project committed once, a git that runs in it)."""
-    work = tmp_path / "work"
-    work.mkdir()
-    env = hermetic_git.git_env(work)
-    for key, value in hermetic_git.git_env_vars(work).items():
-        monkeypatch.setenv(key, value)
-    root = _project(tmp_path)
-
-    def git(*argv, cwd=root):
-        subprocess.run(
-            ["git", *argv], cwd=str(cwd), env=env, check=True, capture_output=True
-        )
-
-    git("init", "-q")
-    git("add", "-A")
-    git("commit", "-q", "-m", "generated")
-    return root, git
-
-
-def _move_commit(root):
-    answers = root / ".copier-answers.yml"
-    text = answers.read_text(encoding="utf-8")
-    answers.write_text(text.replace("v0.2.0", "v0.3.0"), encoding="utf-8")
-
-
-def _offered(root, line=_A):
-    """Whether the tier offers the baseline for *line*, held to the writer
-    giving the same answer."""
-    (said,) = expiring_tier.judge(_CHECK, [line], str(root), _DAY_BEFORE_CEILING).red
-    status = rgb.main([], root=str(root), runner=_runner(_record([line])))
-    written = (root / _BASELINE).exists()
-    assert status == (ExitCode.OK if written else ExitCode.FAILED)
-    assert written == ("run `make gate-baseline` once" in said), said
-    (root / _BASELINE).unlink(missing_ok=True)
-    return written
-
-
-def _write(root, line=_A):
-    """The file the finding *line* names."""
-    path = root / line.split(":")[0]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("old\n", encoding="utf-8")
-
-
-def test_a_file_newer_than_keel_waits_for_an_update_to_be_recorded(
-    tmp_path, monkeypatch, capsys
-):
-    root, git = _generated(tmp_path, monkeypatch)
-    _write(root)
-    assert not _offered(root)
-    assert "newer than the commit that brought keel" in capsys.readouterr().err
-    answers = root / ".copier-answers.yml"
-    answers.write_text(answers.read_text() + "shell: true\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-q", "-m", "another answer, the same template")
-    assert not _offered(root)
-    _move_commit(root)
-    assert _offered(root), "an update not yet committed"
-    git("commit", "-q", "-am", "updated")
-    assert _offered(root), "an update in the history"
-
-
-@pytest.mark.parametrize("first", ["code", "nothing", "a readme"])
-def test_code_older_than_keel_keeps_its_grace_and_newer_code_has_none(
-    tmp_path, monkeypatch, first
-):
-    """keel adopted over a history: what the repository held before is graced,
-    whatever its first commit was, and code written since is not."""
-    root, git = _generated(tmp_path, monkeypatch)
-    git("update-ref", "-d", "HEAD")
-    git("rm", "-rq", "--cached", ".")
-    if first == "code":
-        _write(root)
-        git("add", _A.split(":")[0])
-    elif first == "a readme":
-        (root / "README.md").write_text("# a project\n", encoding="utf-8")
-        git("add", "README.md")
-    git("commit", "-q", "--allow-empty", "-m", "before keel")
-    git("add", "-A")
-    git("commit", "-q", "-m", "adopt keel")
-    if first != "code":
-        _write(root)
-    assert _offered(root) == (first == "code")
-
-
-def test_a_project_squashed_to_one_commit_keeps_the_grace_of_its_code(
-    tmp_path, monkeypatch
-):
-    root, _git = _generated(tmp_path, monkeypatch)
-    _write(root)
-    _git("add", "-A")
-    _git("commit", "-q", "--amend", "-m", "squashed")
-    assert _offered(root)
-
-
-def test_a_project_moved_into_a_subdirectory_keeps_the_grace_of_its_code(
-    tmp_path, monkeypatch
-):
-    root, git = _generated(tmp_path, monkeypatch)
-    _write(root)
-    _move_commit(root)
-    git("add", "-A")
-    git("commit", "-q", "-m", "updated")
-    moved = root / "app"
-    moved.mkdir()
-    for name in ("config", ".copier-answers.yml", _A.split(":")[0].split("/")[0]):
-        (root / name).rename(moved / name)
-    git("add", "-A")
-    git("commit", "-q", "-m", "into a subdirectory")
-    assert _offered(moved)
-
-
-def test_a_project_whose_history_is_cut_off_keeps_its_grace(tmp_path, monkeypatch):
-    """A shallow clone holds one version of the answers file whatever happened
-    before, so it cannot show that no update came."""
-    root, git = _generated(tmp_path, monkeypatch)
-    _move_commit(root)
-    git("commit", "-q", "-am", "updated")
-    shallow = tmp_path / "shallow"
-    git("clone", "-q", "--depth", "1", root.as_uri(), str(shallow), cwd=tmp_path)
-    assert _offered(shallow)
-
-
-def test_a_project_before_its_first_commit_keeps_its_grace(tmp_path, monkeypatch):
-    """No commit says which file came first."""
-    root, git = _generated(tmp_path, monkeypatch)
-    git("update-ref", "-d", "HEAD")
-    assert _offered(root)
 
 
 def test_external_output_preserved(tmp_path):

@@ -54,15 +54,10 @@ that keel's own code stays red. A git-ignored tree a project declares in `struct
   A recorded finding warns as an `ExpiringTierWarning`. A finding with no entry
   left for it is red at once and names `make gate-baseline`. An entry no
   finding matches is red, so the file only shrinks. With no baseline every
-  finding is red, so `copier update` stays red until the target runs once.
-- **Before the first update, code newer than keel is not offered the baseline.**
-  The grace is for code older than a rule. An update changes the `_commit` line of
-  `.copier-answers.yml`. Where one commit wrote that line and the work tree agrees,
-  no rule came after a file that commit does not hold: its finding's line does not
-  name the target, and the target refuses to record it. A file that commit holds
-  keeps its grace, whether it came from an adopted repository, a squash or a move
-  into another directory. So does every file where git cannot say (no repository, no
-  commit of the answers file, a shallow clone).
+  finding is red, so `copier update` stays red until the target runs once. Its
+  line says to fix it first, and then that code which existed before the rule may
+  be recorded. The tier does not judge which code that is: the baseline is
+  committed, so review sees what was recorded.
 - **One writer, which grows the file only across an update.**
   `make gate-baseline` runs `scripts/record_gate_baseline.py`. It runs each
   registered gate test under pytest with tests/conftest.py's
@@ -90,8 +85,6 @@ that keel's own code stays red. A git-ignored tree a project declares in `struct
 
 - A project runs `make gate-baseline` once after each `copier update` and
   commits the file. The guide `docs/guides/generate-and-upgrade.md` says so.
-- A project that adopts keel over older code runs the target once after the
-  commit that brings keel, and that code is graced like code before an update.
 - A project's new finding is red at once, and its existing findings are red
   from the date.
 - A keel file the project edited warns like the project's own code; the
