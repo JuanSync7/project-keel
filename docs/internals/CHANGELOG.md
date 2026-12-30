@@ -706,7 +706,7 @@ version rather than a bare commit:
 - **`GET /ready` says whether the REST server can do its work.** It runs the checks
   `api/rest_fastapi/project_api.py` lists in `ready_checks`, answers 503 naming each
   that failed or took over two seconds, and logs why. With no check it answers 200.
-  A `/ready` route in your own `project_api.py` replaces it. One you wrote in `app.py`
+  A GET `/ready` route in your own `project_api.py` replaces it. One you wrote in `app.py`
   is matched after keel's: move it to `project_api.py`, or
   `tests/unit/api/test_rest_app.py` names the pair.
 ### Changed

@@ -91,6 +91,7 @@ def test_a_declaration_that_cannot_be_read_is_one_more_fault(environment):
     class Wrong:
         hosts: list = None
         api_token: Secret = "sentinel-5b1f"
+        made_token: Secret = field(default_factory=lambda: "sentinel-5b1f")
         page: int = 1
         PAGE: int = 2
         made: str = field(init=False, default="")
@@ -102,7 +103,8 @@ def test_a_declaration_that_cannot_be_read_is_one_more_fault(environment):
         read_settings(Wrong)
     assert str(refused.value) == (
         "Wrong.hosts is not str, int, float, bool or Secret; the default of "
-        "Wrong.api_token is not a Secret; PAGE is read by two fields of Wrong"
+        "Wrong.api_token is not a Secret; the default of Wrong.made_token is not a "
+        "Secret; PAGE is read by two fields of Wrong"
     )
     with pytest.raises(SettingsError, match="Plain is not a dataclass"):
         read_settings(Plain)

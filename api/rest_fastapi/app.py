@@ -216,8 +216,12 @@ if (Path(__file__).resolve().parent / "project_api.py").is_file():
         )
 # A newer FastAPI nests an included router, an older one copies its routes in.
 _flat = getattr(routing, "iter_route_contexts", list)
-_own_paths = [getattr(r, "path", "") for r in _flat(own.router.routes)] if own else []
-if "/ready" not in _own_paths:
+_own_gets = [
+    getattr(route, "path", "")
+    for route in (_flat(own.router.routes) if own else ())
+    if "GET" in (getattr(route, "methods", None) or ["GET"])
+]
+if "/ready" not in _own_gets:
     answers: Any = {503: {"model": dict[str, str | list[str]]}}
     app.add_api_route("/ready", ready, responses=answers)
 if own is not None:

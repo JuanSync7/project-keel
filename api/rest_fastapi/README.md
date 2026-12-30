@@ -118,7 +118,7 @@ ready_checks = [greeting_is_set]  # GET /ready runs each
 - `GET /ready` calls each function in `ready_checks` with the app. One fails by raising,
   by returning a false value other than `None`, or by taking over two seconds. The answer
   is 200, or 503 naming those that failed; the log says why. Write a check that blocks as
-  a plain `def`; an `async def` shares the server's event loop. A `/ready` route of your
+  a plain `def`; an `async def` shares the server's event loop. A GET `/ready` of your
   own in this file replaces keel's. `/health` runs no check: it says the process is up.
 - A catch-all route here takes every GET below its mount in `app.py`, not `/health`
   or `/ready`.

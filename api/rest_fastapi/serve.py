@@ -44,6 +44,15 @@ def port_number(text):
     return int(text)
 
 
+def _faults(settings):
+    """What stops *settings* from being read, or None."""
+    try:
+        read_settings(settings)
+    except SettingsError as exc:
+        return str(exc)
+    return None
+
+
 def main(argv=None):
     """Serve api.rest_fastapi.app:app from the root on --host/--port."""
     parser = argparse.ArgumentParser(description="Serve the REST API under uvicorn.")
@@ -116,14 +125,12 @@ def main(argv=None):
                 if not args.reload:
                     raise
                 # The reloader's child says it again, and waits for the repair.
-            try:
-                for settings in getattr(own, "required_settings", ()):
-                    read_settings(settings)
-            except SettingsError as exc:
+            faults = [_faults(each) for each in getattr(own, "required_settings", ())]
+            if any(faults):
                 return report(
                     ExitCode.CONFIG,
                     "the project's settings are refused",
-                    str(exc),
+                    "; ".join(filter(None, faults)),
                     "correct each one the line names, then run again "
                     "(api/rest_fastapi/project_api.py required_settings)",
                 )

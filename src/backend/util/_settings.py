@@ -73,13 +73,15 @@ def read_settings(cls: type[T]) -> T:
         if not field.init:
             continue
         name, kind, default = field.name.upper(), hints[field.name], field.default
-        where = "%s.%s" % (cls.__name__, field.name)
+        where, made = "%s.%s" % (cls.__name__, field.name), default
+        if kind is Secret and field.default_factory is not MISSING:
+            made = field.default_factory()
         text = os.environ.get(name, "")
         if kind not in _TYPES:
             faults.append("%s is not str, int, float, bool or Secret" % where)
         elif name in seen:
             faults.append("%s is read by two fields of %s" % (name, cls.__name__))
-        elif kind is Secret and not (default is MISSING or isinstance(default, Secret)):
+        elif kind is Secret and not (made is MISSING or isinstance(made, Secret)):
             faults.append("the default of %s is not a Secret" % where)
         elif text.strip():
             parse, meaning = _TYPES[kind]

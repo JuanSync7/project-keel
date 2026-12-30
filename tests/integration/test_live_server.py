@@ -394,10 +394,16 @@ def test_a_missing_secret_stops_the_server_as_config_naming_it(own_routes, optio
     text = module.read_text(encoding="utf-8")
     field = "    greeting: str"
     assert field in text
-    module.write_text(text.replace(field, "    page: int = 1\n" + field), "utf-8")
+    text = text.replace(field, "    page: int = 1\n" + field)
+    second = "@dataclass\nclass More:\n    region: str\n\nrequired_settings = [More, "
+    module.write_text(text.replace("required_settings = [", second), "utf-8")
     served = _serve(root, stub, *options, PAGE="sentinel-5b1f")
     assert served.returncode == 14, served.stderr
-    for told in ("API_TOKEN is not set", "PAGE is not a whole number"):
+    for told in (
+        "API_TOKEN is not set",
+        "PAGE is not a whole number",
+        "REGION is not set",
+    ):
         assert told in served.stderr, served.stderr
     assert "sentinel" not in served.stderr and "Traceback" not in served.stderr
     assert "greeting opened" not in served.stdout
@@ -428,6 +434,14 @@ def test_a_project_with_its_own_settings_class_and_ready_route_keeps_both(own_ro
     assert served.returncode == 0, served.stderr
     with live_server.live_server(str(root), str(module.parent)) as server:
         assert server.json("GET", "/ready") == (200, {"mine": True})
+
+
+def test_a_post_only_ready_route_leaves_the_readiness_answer_in_place(own_routes):
+    module = own_routes[0] / "api/rest_fastapi/project_api.py"
+    module.write_text(_NOT_FOR_KEEL.replace("health.get", "health.post"), "utf-8")
+    with live_server.live_server(str(own_routes[0]), str(module.parent)) as server:
+        assert server.json("GET", "/ready") == (200, {"status": "ready"})
+        assert server.json("POST", "/ready") == (200, {"mine": True})
 
 
 def test_the_reloader_starts_over_a_project_module_that_does_not_import(own_routes):
