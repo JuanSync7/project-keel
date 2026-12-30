@@ -45,13 +45,13 @@ def _once(derive, *key):
 
 
 INLINE_CODE = re.compile(r"(`+)(.+?)\1")
-_MD_LINK = re.compile(
+MD_LINK = re.compile(
     r"!?\[[^\]]*\]\(\s*(?:<([^>]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?\s*\)"
 )
-_URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _ATX_HEADING = re.compile(r"^#{1,6}(?:\s+(.*?))?\s*$")
 # CommonMark's full ATX form: up to three spaces of indent, empty heading
-# included (_ATX_HEADING reads the empty one too, at column 0). _markdown_headings
+# included (_ATX_HEADING reads the empty one too, at column 0). markdown_headings
 # and traceability.py read it; check_Z counts depth from column 0 through
 # _ATX_HEADING, so widening that one to indent would give an indented
 # heading depth 0 there.
@@ -333,14 +333,14 @@ def unfenced_lines(text):
     return list(_once(_fence_scan, text)[0])
 
 
-def _prose_lines(text):
+def prose_lines(text):
     """unfenced_lines with inline code spans blanked too — what a renderer
     would treat as prose, so a link written inside backticks is not a link."""
     return list(_once(_read_prose, text))
 
 
 def _read_prose(text):
-    """_prose_lines' answer, from the text."""
+    """prose_lines' answer, from the text."""
     lines = unfenced_lines(text)
     out = []
     at = 0
@@ -620,7 +620,7 @@ def blank_code_spans(text):
     return "".join(blanked)
 
 
-def _heading_slug(heading):
+def heading_slug(heading):
     """GitHub's anchor for a heading: the heading as RENDERED (code spans kept
     verbatim, link markup reduced to its text, emphasis markers dropped),
     lowercased, everything but word characters, spaces and hyphens removed,
@@ -691,7 +691,7 @@ def _reference_definition_lines(lines):
     return definition.count("\n") + 1
 
 
-def _markdown_headings(lines, *, skip_frontmatter=True):
+def markdown_headings(lines, *, skip_frontmatter=True):
     """Yield (line, depth, text) from the shared scanner's visible Markdown lines.
     A caller that holds a body, its frontmatter already cut off, passes
     skip_frontmatter=False: a rule (`---`) that opens a body is prose."""
@@ -858,8 +858,8 @@ def _anchors(text):
     (repeats numbered -1, -2) plus explicit `<a id=...>` / `<a name=...>`."""
     counts, anchors = {}, set()
     lines = unfenced_lines(text)
-    for _line, _depth, heading in _markdown_headings(lines):
-        slug = _heading_slug(heading)
+    for _line, _depth, heading in markdown_headings(lines):
+        slug = heading_slug(heading)
         n = counts.get(slug, 0)
         counts[slug] = n + 1
         anchors.add(slug if n == 0 else "%s-%d" % (slug, n))
@@ -888,7 +888,7 @@ def _numbered_sections(text, relpath="<document>"):
     return found, findings
 
 
-def _resolve_link(base, path):
+def resolve_link(base, path):
     """`path` as written in a doc under directory `base` -> a root-relative path
     ('' is the root), or None when it climbs above the repository."""
     joined = path.lstrip("/") if path.startswith("/") else posixpath.join(base, path)
@@ -898,7 +898,7 @@ def _resolve_link(base, path):
     return "" if resolved == "." else resolved
 
 
-def _link_document(path, documents):
+def link_document(path, documents):
     """The document a link to the root-relative `path` opens: the folder's
     README.md where `path` names a folder ('' is the root) whose README.md is
     in `documents`, else `path` itself."""
