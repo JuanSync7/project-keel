@@ -1141,6 +1141,14 @@ def test_every_line_a_rebuild_would_drop_is_named_up_to_a_bound(project, count, 
     assert [line for line in said if line.endswith(" more")] == [more] * bool(more)
 
 
+def test_a_named_line_is_cut_and_its_control_characters_are_written_out(project):
+    hand = "PERSON \x1b[2J" + "x" * 3000
+    project.write("docs/out.txt", "ONE\nTWO\n%s\n" % hand)
+    said = project.refresh().stderr
+    assert "`PERSON \\x1b[2Jxxx" in said and "xxx...`" in said
+    assert "\x1b" not in said and max(map(len, said.splitlines())) < 400
+
+
 def _stash_a_build(project, builds=1):
     """Build a line, stash it, build other lines, and bring the first one back."""
     project.write("docs/source.txt", "one\ntwo\nstashed\n")
