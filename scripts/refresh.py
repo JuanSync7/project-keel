@@ -46,8 +46,14 @@ _KEYS = (
     ("packaged_child_env", "path"),
     ("agent_surface", "schema"),
 )
-# Where git may hold a line, the other side of a merge or a rebase included.
+# Where git may hold a line, the other side of a merge or a rebase included. `:1` is the
+# text both sides of a conflict started from, which diff3 markers show.
 _COMMITS = ("HEAD", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD")
+_COMMITS += ("REVERT_HEAD^", ":1")
+# How many lines of earlier builds one file keeps. One API route is about 40 lines of
+# openapi.json, so that is over 100 routes, and about 200 kB of state read at each gate.
+# Past it a rebuild stops and asks.
+_EARLIER = 5000
 _STDOUT = ["*"]  # the builder prints each path it wrote
 _FAULTS = (config_loader.ConfigError, OSError, run_date.RunDateError)
 _FAULTS += (git_tree.GitFailedError, git_tree.NoGitError)
@@ -120,11 +126,33 @@ def _changed(before, after):
     return [path for path in paths if before.get(path) != after.get(path)]
 
 
+def _unmarked(path, text):
+    """The lines of *text* without the conflict markers git wrote: only in a file git
+    lists as unmerged, and only whole sets in order, so a stray one is a person's."""
+    lines, whole, found = text.split("\n"), set(), []
+    listed = ("--literal-pathspecs", "ls-files", "-u", "--", path)
+    if "<<<<<<< " not in text or not git_tree.read_only_git(ROOT, *listed):
+        return lines
+    asked = ("config", "--default", "merge", "--get", "merge.conflictStyle")
+    base = ["||||||| "] * ("diff3" in git_tree.read_only_git(ROOT, *asked))
+    order = ["<<<<<<< ", *base, "=======", ">>>>>>> "]
+    for number, line in enumerate(lines):
+        if line[:8] == order[0]:
+            found = [number]
+        elif found and line[:8] == order[len(found)]:
+            found.append(number)
+            if len(found) == len(order):
+                whole.update(found)
+                found = []
+    return [line for number, line in enumerate(lines) if number not in whole]
+
+
 def _lost(path, before, *held):
     """The lines of *before* that every commit and the texts in *held* lack: text a
     person wrote into the generated file."""
     known = set("\n".join(held).split("\n"))
-    lost = [line for line in before.split("\n") if line.strip() and line not in known]
+    lines = _unmarked(path, before)
+    lost = [line for line in lines if line.strip() and line not in known]
     for commit in _COMMITS if lost else ():
         try:
             held = git_tree.read_only_git(ROOT, "show", "%s:./%s" % (commit, path))
@@ -212,6 +240,7 @@ class _Run:
         alone = entry["outputs"] == _STDOUT
         outputs = stamped if alone else entry["outputs"]
         judged, built = "check" in entry and not alone, self.state["built"]
+        earlier = self.state["earlier"]
         try:
             before = _texts(outputs)
             for link in git_tree.through_symlink(ROOT, _paths(outputs)):
@@ -230,12 +259,13 @@ class _Run:
             found = [err.strip() or "its builder exited %d" % status] if status else []
             after = _texts(outputs)
             for path, text in before.items() if judged else ():
-                lost = _lost(path, text, after.get(path, ""), built.get(path, ""))
+                known = [found.get(path, "") for found in (after, built, earlier)]
+                lost = _lost(path, text, *known)
                 if lost:
                     told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds, "
                     told += "the first `%s`; move them to its source or "
-                    told += "delete them, or commit the file if you built it by hand"
-                    found.append(told % (path, len(lost), lost[0]))
+                    told += "drop them with `git checkout HEAD -- %s`"
+                    found.append(told % (path, len(lost), lost[0], path))
             if judged and not status:
                 # Only a passing check proves that nobody else wrote there meanwhile.
                 failed = _run(entry["check"], self.limit)[0]
@@ -257,6 +287,13 @@ class _Run:
             for path, text in before.items() if not judged else ():
                 if built.get(path) not in (text, _digest(text)):
                     self.aside(path, text, after.get(path, ""))
+            # Only a line this build brought is surely a builder's: a check passes over
+            # the ones a builder keeps, and a killed run's text may hold a person's.
+            for path, text in wrote.items():
+                old = set(before.get(path, "").split("\n"))
+                new = [line for line in text.split("\n") if line not in old]
+                held = dict.fromkeys(new + earlier.get(path, "").split("\n"))
+                earlier[path] = "\n".join([*held][:_EARLIER])
             built.update(wrote if judged else {p: _digest(after[p]) for p in after})
             self.keep()
             os.unlink(self.saved)
@@ -347,6 +384,7 @@ def _refresh(before, run):
             unlocked = atomic_write.lock_folder(run.lock, wait=True)
         sys.stderr.write("refresh: %s\n" % unlocked if unlocked else "")
         run.state = _load(run.path, "built") or {"built": {}}
+        run.state["earlier"] = _load(run.path, "earlier").get("earlier", {})
         run.recover()
         owner = resource_limits.shutdown_owner("refresh", run.stop)
         with ThreadPoolExecutor(len(entries) + 1) as pool, owner:
@@ -403,8 +441,8 @@ def main(argv=None):
         return ExitCode.OK
     what, then = "refresh: a derived file is stale", "do what its line above says"
     if not stuck:
-        what = "refresh: the commit stopped once, so you see what it rebuilt"
-        then = "`git add` them and commit again"
+        what = "refresh: the commit stopped, so you see what it rebuilt"
+        then = "`git add` them and commit again; a part-staged source may need it twice"
     return report(ExitCode.FAILED, what, ", ".join(stuck or rebuilt), then)
 
 

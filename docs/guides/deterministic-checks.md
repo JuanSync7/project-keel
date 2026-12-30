@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -1992,12 +1992,12 @@ the check exits 1 when the file is stale, and leaving it out declares a git-igno
 | Where | A git-ignored file | A committed file |
 |-------|--------------------|------------------|
 | a gate you run | rebuilt, one line | rebuilt, one line each; it goes in your commit |
-| `git commit` | left alone | rebuilt from what is staged; the commit stops once, and passes when you add it and commit again |
+| `git commit` | left alone | rebuilt from what is staged; the commit stops, and passes when you add it and commit again, twice at most when you staged a part of the source |
 | `CI` or `RALPH` set (`make_targets.unattended_vars`) | rebuilt | never written; a stale one fails its check |
 
 It builds no git-ignored file that is absent, and nothing when no source changed. Every
 output of an entry is put back and named when a rebuild would drop a line that no commit or
-earlier build holds, fails, runs past `make_targets.refresh_timeout_seconds` or is stopped.
+recorded build holds, fails, runs past `make_targets.refresh_timeout_seconds` or is stopped.
 **After a killed run your hand edit may no longer be in the file, and the gate still passes:
 copy it back from the path the next run prints**, in `keel-refresh-found/` in the git
 directory, where a hand edit to a git-ignored file goes too. You may delete that folder;

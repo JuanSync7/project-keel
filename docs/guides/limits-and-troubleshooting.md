@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -1437,7 +1437,7 @@ for the evidence about the browser runner's settings.
 | the subject history gate refuses an adoption boundary, reports 0 commits judged, or finds an older unstructured subject | `commit_subject.adoption_boundary` does not resolve to an ancestor of HEAD, opens an empty range, or includes history before subject adoption | set `commit_subject.adoption_boundary` in config/project.json to the last commit before subject adoption, with at least one later non-merge commit; use `null` to judge every commit |
 | `copier update` refuses the ref you named | it is older than the project's recorded `_commit` | update to a newer tag ([ADR-K-0009](../adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md)) |
 | `refresh: the corpus` says a rebuild would lose generated text | `wiki/corpus.json` is damaged and holds model-written summaries | repair the file, or delete it to give them up |
-| `refresh: a rebuild of <file> would drop` lines | you edited a generated file by hand, or built it with your own builder and did not commit it | move the lines to its source or delete them; if you built the file, commit it or run its builder again |
+| `refresh: a rebuild of <file> would drop` lines | you edited a generated file by hand, or ran its builder yourself and then changed the source | move the lines you wrote to its source, then drop them from the file with the `git checkout HEAD -- <file>` the line names; the next run rebuilds it |
 | `make verify` fails with `Error 10` though every goal passed | the evidence record is red for a reason no goal's exit reports: zero tests ran, pytest's report counts a failed or errored test that the test recipe ignored, pytest wrote no report, the tree changed during the run, or the checks or the writer crashed | read `reasons` in `.evidence/verify.json` (config/project.json `evidence.dir`) and fix what it names |
 | `make verify` stops before any goal, naming `.gitignore` | git would list the evidence record, so writing it would change the tree | add config/project.json `evidence.dir` (`.evidence`) to `.gitignore` |
 | `make verify` stops before any goal, naming `evidence.dir` and `through a symlink` | the record or a goal's junit report resolves through a symlink, so a write or the delete of a stale report could land outside the project | replace the symlink under config/project.json `evidence.dir` (`.evidence`) with a real directory inside the project |

@@ -984,6 +984,223 @@ def test_a_state_file_of_the_wrong_shape_is_judged_again(project, text):
     assert json.loads(project.read(".git/keel-refresh.json"))["built"]
 
 
+_LINES = ["line %d\n" % number for number in range(20)]
+_HOOK = """\
+repos:
+  - repo: local
+    hooks:
+      - id: derived-files
+        name: derived files
+        entry: '"%s" scripts/refresh.py --before commit'
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+"""
+
+
+def _conflict(project, start, style="merge"):
+    """Bring the branch `side` in by the git command *start*, so that source and
+    output conflict, and write the source as a person who keeps both sides would."""
+    _side(project, source_txt="base\nside\n", out_txt="BASE\nSIDE\n")
+    project.write("docs/source.txt", "main\n")
+    project.write("docs/out.txt", "MAIN\n")
+    project.commit()
+    project.git("config", "merge.conflictStyle", style)
+    done = subprocess.run(["git", *start], cwd=project.root, env=project.env())
+    assert done.returncode, "both sides changed the output"
+    assert "\n>>>>>>> " in project.read("docs/out.txt")
+    project.write("docs/source.txt", "main\nside\n")
+
+
+_STARTS = [["merge", "side"], ["cherry-pick", "side"], ["rebase", "side"]]
+
+
+@pytest.mark.parametrize("style", ["merge", "diff3"])
+@pytest.mark.parametrize("start", _STARTS)
+def test_a_conflicted_output_is_rebuilt_when_its_source_is_resolved(
+    project, start, style
+):
+    _conflict(project, start, style)
+    done = project.refresh("--before", "gate")
+    assert done.returncode == 0, done.stderr
+    assert project.read("docs/out.txt") == "MAIN\nSIDE\n", done.stderr
+
+
+def test_a_reverts_conflict_is_rebuilt_too(project):
+    for text in ("one\nmore\n", "three\n"):
+        project.write("docs/source.txt", text)
+        project.write("docs/out.txt", text.upper())
+        project.commit()
+    revert = ["git", "revert", "HEAD~1"]
+    assert subprocess.run(revert, cwd=project.root, env=project.env()).returncode
+    project.write("docs/source.txt", "four\n")
+    project.refresh("--before", "gate")
+    assert project.read("docs/out.txt") == "FOUR\n"
+
+
+@pytest.mark.parametrize(
+    ("style", "line"),
+    [
+        ("merge", "PERSON"),
+        ("merge", "<<<<<<< mine"),
+        ("merge", "||||||| mine"),
+        ("merge", ">>>>>>> mine"),
+        ("diff3", "||||||| mine"),
+        ("diff3", "======="),
+    ],
+)
+def test_a_line_a_person_wrote_among_conflict_markers_is_kept(project, style, line):
+    """Whatever it looks like, and wherever it stands, a line git did not put there
+    stops the rebuild."""
+    _conflict(project, ["merge", "side"], style)
+    lines = project.read("docs/out.txt").splitlines(keepends=True)
+    for number in range(len(lines) + 1):
+        text = "".join([*lines[:number], line + "\n", *lines[number:]])
+        project.write("docs/out.txt", text)
+        done = project.refresh("--before", "gate")
+        assert "would drop" in done.stderr, text
+        assert project.read("docs/out.txt") == text
+
+
+def test_markers_in_a_file_that_git_does_not_call_unmerged_are_a_persons(project):
+    text = "<<<<<<< a\nONE\n=======\nTWO\n>>>>>>> b\n"
+    project.write("docs/out.txt", text)
+    assert "would drop 3 line(s)" in project.refresh().stderr
+    assert project.read("docs/out.txt") == text
+
+
+def test_a_part_staged_commit_passes_when_you_do_what_it_says(project):
+    """`git add -p`: the hook builds from the staged part, pre-commit rolls that back
+    over the unstaged rebuild, and the file again holds a build of the whole."""
+    project.write(".pre-commit-config.yaml", _HOOK % sys.executable)
+    project.write("docs/source.txt", "".join(_LINES))
+    project.write("docs/out.txt", "".join(_LINES).upper())
+    project.commit()
+    env = project.env(PRE_COMMIT_HOME=project.path("../pre-commit"))
+    tool = [sys.executable, "-m", "pre_commit", "install"]
+    subprocess.run(tool, cwd=project.root, env=env, check=True, capture_output=True)
+    staged = "".join(["staged\n", *_LINES])
+    project.write("docs/source.txt", staged)
+    project.git("add", "docs/source.txt")
+    project.write("docs/source.txt", staged + "unstaged\n")
+    assert project.refresh().returncode == 0
+    commit = ["git", "commit", "-qm", "chore: a part"]
+    said = []
+    for _ in range(3):
+        done = subprocess.run(
+            commit, cwd=project.root, env=env, capture_output=True, text=True
+        )
+        said.append(done.stdout + done.stderr)
+        if not done.returncode:
+            break
+        assert "`git add` them and commit again" in said[-1], said[-1]
+        project.git("add", "docs/out.txt")
+    assert "Rolling back fixes" in said[0], "the case this test is for"
+    assert not done.returncode, said[-1]
+    show = ["git", "show", "HEAD:docs/out.txt"]
+    held = subprocess.run(
+        show, cwd=project.root, env=env, capture_output=True, text=True
+    )
+    assert held.stdout == staged.upper()
+    assert project.read("docs/source.txt") == staged + "unstaged\n"
+
+
+def _stash_a_build(project, builds=1):
+    """Build a line, stash it, build other lines, and bring the first one back."""
+    project.write("docs/source.txt", "one\ntwo\nstashed\n")
+    assert project.refresh().returncode == 0
+    project.git("stash", "-q")
+    for number in range(builds):
+        project.write("docs/source.txt", "other %d\n" % number)
+        assert project.refresh().returncode == 0
+    project.git("checkout", "-q", "--", "docs")
+    project.git("stash", "pop", "-q")
+    assert project.read("docs/out.txt") == "ONE\nTWO\nSTASHED\n"
+
+
+def test_a_build_that_comes_back_from_a_stash_is_no_persons_text(project):
+    _stash_a_build(project, builds=5)
+    project.write("docs/source.txt", "one\ntwo\nrenamed\n")
+    done = project.refresh()
+    assert done.returncode == 0, done.stderr
+    assert project.read("docs/out.txt") == "ONE\nTWO\nRENAMED\n"
+
+
+def test_a_persons_line_in_a_stashed_build_is_still_a_persons(project):
+    _stash_a_build(project)
+    edited = project.read("docs/out.txt") + "PERSON\n"
+    project.write("docs/out.txt", edited)
+    project.write("docs/source.txt", "one\ntwo\nrenamed\n")
+    for _ in range(2):
+        assert "would drop 1 line(s)" in project.refresh().stderr
+        assert project.read("docs/out.txt") == edited
+
+
+def test_a_persons_line_in_a_stash_that_conflicts_is_kept(project):
+    """The stash is the only thing that holds it, and it is dropped next."""
+    project.write("docs/out.txt", "PERSON\n")
+    project.git("stash", "-q")
+    project.write("docs/source.txt", "three\n")
+    assert project.refresh().returncode == 0
+    project.commit()
+    pop = ["git", "stash", "pop"]
+    assert subprocess.run(pop, cwd=project.root, env=project.env()).returncode
+    project.git("stash", "drop", "-q")
+    assert "would drop 1 line(s)" in project.refresh().stderr
+    assert "PERSON\n" in project.read("docs/out.txt")
+
+
+def test_a_line_copied_back_after_a_kill_is_not_taken_for_an_earlier_build(project):
+    """A killed run's text may be dropped once, because it was kept aside; it never
+    joins what builds wrote, so the line a person copies back stays guarded."""
+    project.write("docs/out.txt", "ONE\nTWO\nPERSON\n")
+    _kill(
+        project, body="import time\nopen('.git/wrote', 'w').close()\ntime.sleep(60)\n"
+    )
+    project.write("docs/out.txt", "ONE\nTWO\nPERSON\nMORE\n")
+    project.write("docs/source.txt", "three\n")
+    assert project.refresh().returncode == 0
+    assert "MORE\n" in _found(project)
+    project.write("docs/source.txt", "four\n")
+    project.write("docs/out.txt", "THREE\nPERSON\nMORE\n")
+    assert "would drop 2 line(s)" in project.refresh().stderr
+
+
+def test_a_line_a_builder_only_kept_is_not_taken_for_an_earlier_build(project):
+    project.write("tools/upper.py", _REGION)
+    project.write("docs/out.txt", "ONE\nTWO\n<!-- end -->\nPERSON\n")
+    project.write("docs/source.txt", "three\n")
+    assert project.refresh().returncode == 0
+    for source in ("four\n", "five\n"):
+        project.write("docs/out.txt", "THREE\n<!-- end -->\n")
+        project.write("docs/source.txt", source)
+        assert project.refresh().returncode == 0
+    project.write("docs/out.txt", "FIVE\nPERSON\n<!-- end -->\n")
+    assert "would drop 1 line(s)" in project.refresh().stderr
+
+
+@pytest.mark.parametrize("text", ['{"built": {}}', '{"built": {}, "earlier": [1]}'])
+def test_a_state_without_usable_earlier_builds_only_asks_more(project, text):
+    _stash_a_build(project)
+    project.write(".git/keel-refresh.json", text)
+    project.write("docs/source.txt", "three\n")
+    assert "would drop 1 line(s)" in project.refresh().stderr
+    project.git("checkout", "HEAD", "--", "docs/out.txt")
+    assert project.refresh().returncode == 0
+
+
+def test_the_lines_kept_of_earlier_builds_are_bounded(project):
+    for part in "ab":
+        numbers = range(4000)
+        project.write("docs/source.txt", "".join("%s%d\n" % (part, n) for n in numbers))
+        assert project.refresh().returncode == 0
+    held = json.loads(project.read(".git/keel-refresh.json"))["earlier"]
+    lines = held["docs/out.txt"].split("\n")
+    assert len(lines) == 5000
+    assert {"B0", "B3999", "A0"} <= set(lines), "the newest build is kept whole"
+
+
 def test_an_unreadable_save_stops_and_names_itself(project):
     project.write(".git/keel-refresh-saved.json", "{")
     project.write("docs/source.txt", "three\n")
