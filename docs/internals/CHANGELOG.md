@@ -2439,6 +2439,11 @@ version rather than a bare commit:
 - A saved agent run and its refusal hold only the scheme, host and port of a model's
   address; the whole address is compared as a digest, a trailing slash being the same one.
 - A test that skips through a local name for `pytest.skip` is no proof of a requirement.
+- `scripts/refresh.py` no longer takes three texts for a person's. Conflict markers in a
+  generated file git lists as unmerged: resolve the source, and the file is rebuilt. A
+  build an earlier run made, which a stash or a part-staged commit (`git add -p`) brings
+  back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
+  directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

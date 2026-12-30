@@ -9,7 +9,7 @@ tags: [adr, derived-files, gate, make, pre-commit, idempotency]
 summary: "When a source changes, the files made from it are rebuilt by the tools, never by a person told to run a command. scripts/refresh.py runs before every gate that judges a derived file and in the commit hook; config/project.json `derived_files` adds a project's own. With CI or RALPH set a committed file is only checked. Only a rebuild that would drop authored or model-written text stops and asks."
 id: docs-adr-0035-a-changed-source-rebuilds-its-derived-files
 created: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -39,12 +39,18 @@ named a command, and a person ran it. The command needed no judgement and lost n
   variable set, a stale committed file fails and is not written: keel's own in its gate, a
   project's own in `before-gate`, because no other gate judges it. A git-ignored file is
   still rebuilt. An entry with no `check` whose output git tracks is refused.
-- **A rebuild never drops what it cannot remake.** A line that neither a commit nor the last
-  build holds is a person's, whatever a check says. A git-ignored file is rebuilt all the
+- **A rebuild never drops what it cannot remake.** A line that neither a commit nor a
+  recorded build holds is a person's, whatever a check says. Recorded are the last text of each
+  file and the newest 1,000 lines that builds brought into it, so a build that a stash or a
+  part-staged commit brings back is known. Such a line typed again by hand is taken for a
+  build's. A git-ignored file is rebuilt all the
   same, and a copy kept when its bytes are not the last build's; the corpus keeps model text.
 - **A builder that writes back a file it read fails if the file changed since** (`expected=`
   in `scripts/atomic_write.py`); a project's own builder needs the same. Still lost is a save
   between that comparison and the rename, or into a generated part as its builder starts.
+- **Conflict markers are git's, the rest is not.** In a file git lists as unmerged, a whole
+  set of marker lines in the order git writes is ignored; any other marker, and any text
+  between them that no side holds, stops the rebuild.
 - **An entry is accepted whole or undone whole.** No builder starts before its outputs are
   saved in the git directory. A lost line, a failed builder, a check that still fails, a
   command past `make_targets.refresh_timeout_seconds`, Ctrl-C and SIGTERM put every output
@@ -82,4 +88,6 @@ the one exception: the runner would refuse every gate labelled `[tree]`.
   6.6 s for the first run after an edit). Each rebuilt entry is then checked once more.
 - A generated file whose rebuild needs a model or a person's decision stays outside: a
   recorded eval answer, and the `make gate-baseline` record.
-- A staged change with an unstaged rebuild stops the commit until both are staged.
+- A staged change with an unstaged rebuild by `scripts/refresh.py` can stop the commit twice:
+  pre-commit first rolls the hook's rebuild back over the unstaged one. Where you ran the
+  builder yourself, the next stop also asks you to delete the lines only that build holds.
