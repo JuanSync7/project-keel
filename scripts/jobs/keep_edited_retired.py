@@ -141,29 +141,7 @@ def is_edited(head_bytes, template_bytes):
 
 
 def _git(root, *args):
-    """git's stdout (bytes) at *root*, read-only and with filters off. Raises
-    GuardError on any failure, naming the command."""
-    try:
-        argv = review_docs.git_argv(root, "--literal-pathspecs", *args)
-        env = child_env.build_child_env()
-    except (review_docs.GitConfigError, child_env.ChildEnvError) as e:
-        raise GuardError("git %s: %s" % (args[0], e)) from e
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=root,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-        )
-    except OSError as e:
-        raise GuardError("git %s: %s" % (args[0], e)) from e
-    if proc.returncode != 0:
-        raise GuardError(
-            "git %s: %s"
-            % (" ".join(args), os.fsdecode(proc.stderr).strip() or "failed")
-        )
-    return proc.stdout
+    return review_docs.git_bytes(root, args, GuardError)
 
 
 def _z(out):
