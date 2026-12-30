@@ -1387,6 +1387,7 @@ version rather than a bare commit:
   end with a refusal in a project. One closing line names them; in the template they
   are listed as before.
 - `make gate-baseline` is for a project `copier update` has reached: in one that was never updated it exits 2, and a finding's line says to fix it. A project that adopts keel over older code has no grace before its first update.
+- `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
