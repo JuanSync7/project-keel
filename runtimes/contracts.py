@@ -420,8 +420,9 @@ class Checkpointer(ABC):
 
 
 class ResumeRefused(RuntimeError):
-    """A resume the saved run's request identity does not allow, as the exit
-    helper's three parts: what is wrong, on which snapshot, what to do next."""
+    """A resume the saved run does not allow, for its request identity or because
+    its snapshot cannot be read, as the exit helper's three parts: what is wrong,
+    on which snapshot, what to do next."""
 
     def __init__(self, what: str, on: str, next_step: str) -> None:
         super().__init__("%s: %s; %s" % (what, on, next_step))

@@ -73,6 +73,24 @@ def test_fresh_run_overwrites_corrupt_leftover_before_pause(
     assert calls == ["effect"]
 
 
+@pytest.mark.parametrize("saved", [b"{", b"\xff", b"[]", None])
+def test_an_unreadable_snapshot_is_refused_by_name(
+    tmp_path: Path, saved: bytes | None
+) -> None:
+    """A folder stands in for the file another user owns, which root can read."""
+    store = FileCheckpointer(str(tmp_path))
+    snapshot = Path(store.where("run"))
+    if saved is None:
+        snapshot.mkdir()
+    else:
+        snapshot.write_bytes(saved)
+    with pytest.raises(ResumeRefused) as refused:
+        store.load("run")
+    _what, on, next_step = refused.value.parts
+    assert str(snapshot) in on and "remove" in next_step
+    assert snapshot.exists()
+
+
 @pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
 @pytest.mark.parametrize("routing", [False, True])
 @pytest.mark.parametrize("marker_fails", [False, True])

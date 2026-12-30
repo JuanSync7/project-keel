@@ -30,7 +30,8 @@ __all__ = ["read_report", "require_field", "ToolReportUnreadable"]
 
 
 class ToolReportUnreadable(RuntimeError):
-    """A tool report that cannot be read, as report()'s three message parts."""
+    """A tool report an agent cannot go on from, unreadable or saying the tool
+    stopped, as report()'s three message parts."""
 
     def __init__(self, what: str, on: str, next_step: str) -> None:
         super().__init__("%s: %s; %s" % (what, on, next_step))

@@ -1077,7 +1077,7 @@ nesting or a registry without a `practices` list of objects.
 A deeply nested model reply or a nonzero corpus query raises `WalkRefused`,
 which that script reports at exit 2 (`USAGE`). An unreadable query, baseline or
 apply report, or a missing or mistyped consumed field, raises
-`ToolReportUnreadable`, reported at exit 1 (`FAILED`). A rollback failure or
+`ToolReportUnreadable`, reported at exit 1 (`FAILED`), as every stop below is. A rollback failure or
 unexplained missing `applied` verdict stops with the chunk and a warning that the tree may
 be unrestored; inspect the tree and retained journal before retrying.
 An ordinary refusal after the startup journal check that leaves no edit in the tree carries `applied: false`;

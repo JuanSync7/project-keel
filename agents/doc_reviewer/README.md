@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -116,8 +116,8 @@ apply reports a rollback failure or omits `applied`.
 The agent calls `require_field` for the consumed fields: baseline `ok` and
 apply `applied` are booleans; `recovered` and, on success, `files` are lists of
 strings. Optional `journal_conflict` and `lock_busy` must be booleans and
-`error` a string when present. A missing or mistyped required field raises
-`ToolReportUnreadable`, except the missing `applied` stop described below.
+`error` a string when present. A missing or mistyped required field and
+each stop described below raise `ToolReportUnreadable`.
 `scripts/doc_review.py` reports the error with exit 1 through `report`.
 The executing hook also exits 1; its dry run writes the diagnostic to stderr
 and exits 0. Neither unreadable review output nor unreadable style rules can
