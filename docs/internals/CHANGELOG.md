@@ -1386,7 +1386,7 @@ version rather than a bare commit:
   `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
   end with a refusal in a project. One closing line names them; in the template they
   are listed as before.
-- `make gate-baseline` is for a project `copier update` has reached: in one that was never updated it exits 2, and a finding's line says to fix it. A project that adopts keel over older code has no grace before its first update.
+- Before the first `copier update`, `make gate-baseline` records only findings in files the commit that brought keel already held: it exits 1 for a finding in a newer file, whose line says to fix it. Code older than keel keeps its grace, and so does a project whose history cannot say.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 - A commit prints no warning about a module that declares `effect: writes` and starts a child process, since the write is in the child. The README gives the Node version as a number, and a test holds it to `toolchain.node_major`.
 ### Fixed

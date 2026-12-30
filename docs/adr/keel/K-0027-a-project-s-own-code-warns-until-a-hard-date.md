@@ -9,7 +9,7 @@ tags: [adr, gate, copier, upgrade, policy]
 summary: "A keel gate test that adopts the expiring tier hands its finding lines to scripts/expiring_tier.py under a check id scripts/expiring_tier_data.py CHECKS registers. In the template repository, which holds copier.yml, every finding is red. In a generated project a finding whose identity (its line with the line number dropped) the baseline config/project.json expiring_tier.baseline names still records warns until expiring_tier.expires and is red from that day; an unrecorded finding and an entry no finding matches are red at once. make gate-baseline (scripts/record_gate_baseline.py, [tree,write]) writes the baseline from what the gate tests see, and may add entries only when .copier-answers.yml _commit differs from the commit the file records. expiring_tier.expires may be no later than CEILING, a keel-owned data file copier rewrites on every update. A hand edit is not prevented; review holds it."
 id: docs-adr-0027-a-project-s-own-code-warns-until-a-hard-date
 created: 2026-10-22
-updated: 2026-12-29
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -55,13 +55,14 @@ that keel's own code stays red. A git-ignored tree a project declares in `struct
   left for it is red at once and names `make gate-baseline`. An entry no
   finding matches is red, so the file only shrinks. With no baseline every
   finding is red, so `copier update` stays red until the target runs once.
-- **Only an updated project is offered the baseline.** The grace is for code
-  older than a rule. In a project no `copier update` has reached, a finding is in
-  code written under today's rules, so its line does not name the target and the
-  target refuses. git answers: an update changes the `_commit` line of
-  `.copier-answers.yml`, so an updated project's history holds two commits that
-  wrote it, or its work tree differs from HEAD there. Where git cannot say (no
-  repository, a shallow clone, no answers file), the project keeps its grace.
+- **Before the first update, code newer than keel is not offered the baseline.**
+  The grace is for code older than a rule. An update changes the `_commit` line of
+  `.copier-answers.yml`. Where one commit wrote that line and the work tree agrees,
+  no rule came after a file that commit does not hold: its finding's line does not
+  name the target, and the target refuses to record it. A file that commit holds
+  keeps its grace, whether it came from an adopted repository, a squash or a move
+  into another directory. So does every file where git cannot say (no repository, no
+  commit of the answers file, a shallow clone).
 - **One writer, which grows the file only across an update.**
   `make gate-baseline` runs `scripts/record_gate_baseline.py`. It runs each
   registered gate test under pytest with tests/conftest.py's
@@ -89,8 +90,8 @@ that keel's own code stays red. A git-ignored tree a project declares in `struct
 
 - A project runs `make gate-baseline` once after each `copier update` and
   commits the file. The guide `docs/guides/generate-and-upgrade.md` says so.
-- A project that adopts keel over older code gets no grace before its first
-  update: it fixes the findings, or leaves the code out until it can.
+- A project that adopts keel over older code runs the target once after the
+  commit that brings keel, and that code is graced like code before an update.
 - A project's new finding is red at once, and its existing findings are red
   from the date.
 - A keel file the project edited warns like the project's own code; the

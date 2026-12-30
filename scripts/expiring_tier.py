@@ -8,8 +8,7 @@ effect: read-only
 A finding is its line without the line number, counted, so a second copy of a
 recorded one is red. The record only shrinks: an entry no finding matches is red
 too. With no baseline file every finding is red, and names `make gate-baseline` unless
-`never_updated` says no update has reached the project: its findings are then in code
-written under today's rules. The date is config/project.json `expiring_tier.expires`; a
+`newer_than_keel` holds it: the grace is for code older than a rule. The date is config/project.json `expiring_tier.expires`; a
 project may set it sooner than `CEILING` and never later.
 
 A `WARN_ONLY` check is the exception: its findings warn everywhere, before and after
@@ -24,7 +23,7 @@ import collections
 import datetime
 import os
 import warnings
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set
 
 import config_loader
 import expiring_tier_data
@@ -44,7 +43,7 @@ __all__ = [
     "identity",
     "judge",
     "load_policy",
-    "never_updated",
+    "newer_than_keel",
     "read_baseline",
     "recorded",
     "run_today",
@@ -130,23 +129,29 @@ def _is_template(root: str) -> bool:
     return os.path.isfile(os.path.join(root, TEMPLATE_MARK))
 
 
-def never_updated(root: str) -> bool:
-    """True when git shows that no `copier update` has reached the project at
-    *root*: one commit or none wrote the `_commit` line of its answers file, and
-    the work tree holds that line unchanged. False when an update shows, and when
-    git cannot say (no answers file, no repository, a shallow clone, a git that
-    fails), so an updated project never loses its grace to a missing record."""
+def newer_than_keel(root: str, lines: Sequence[str]) -> Set[str]:
+    """The finding *lines* whose file git shows is newer than the commit that
+    brought keel to the project at *root*, when no `copier update` has reached it:
+    no rule came after that code. Empty when the history or the work tree holds a
+    second `_commit` line, which an update writes, and when git cannot say (no
+    answers file in the history, no repository, a shallow clone, a git that fails),
+    so code older than a rule never loses its grace to a missing record. A squash
+    or a move into another directory counts as the commit that brought keel."""
     moved = ("-G^_commit:", "--", ANSWERS)
     try:
-        if not os.path.isfile(os.path.join(root, ANSWERS)) or git_tree.is_shallow(root):
-            return False
-        if not git_tree.in_head(root, ANSWERS):
-            return True
-        return len(git_tree.log_commits(root, moved)) < 2 and not (
-            git_tree.read_only_git(root, "diff", "--name-only", "HEAD", *moved)
-        )
+        if git_tree.is_shallow(root):
+            return set()
+        brought = git_tree.log_commits(root, moved)
+        if len(brought) != 1 or git_tree.read_only_git(
+            root, "diff", "--name-only", "HEAD", *moved
+        ):
+            return set()
+        held = git_tree.read_only_git(
+            root, "ls-tree", "-r", "-z", "--name-only", brought[0]
+        ).split("\0")
     except (git_tree.NoGitError, git_tree.GitFailedError):  # noqa: DROP001 -- unknown keeps the grace, as documented
-        return False
+        return set()
+    return {ln for ln in lines if identity(ln) and ln.partition(":")[0] not in held}
 
 
 def load_policy(root: str) -> Policy:
@@ -273,7 +278,7 @@ def judge(
     if today is None:
         today = run_today(root)
     # Asked only when the answer is printed: the question costs four git calls.
-    new = baseline is None and bool(lines) and never_updated(root)
+    new = newer_than_keel(root, lines) if baseline is None and lines else set()
     left = collections.Counter(baseline["checks"].get(check, []) if baseline else [])
     red: List[str] = []
     matched: List[str] = []
@@ -284,10 +289,11 @@ def judge(
                 "%s — outside the `<file>:<line>: ` grammar, so no baseline entry "
                 "can hold it; fix it" % line
             )
-        elif new:
+        elif line in new:
             red.append(
-                "%s — fix it; no `copier update` has reached this project, so `make "
-                "%s` does not apply" % (line, RECORD_TARGET)
+                "%s — fix it; the file is newer than the commit that brought keel and "
+                "no `copier update` came since, so `make %s` does not record it"
+                % (line, RECORD_TARGET)
             )
         elif baseline is None:
             red.append(

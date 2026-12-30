@@ -1,1 +1,1 @@
-- `make gate-baseline` is for a project `copier update` has reached: in one that was never updated it exits 2, and a finding's line says to fix it. A project that adopts keel over older code has no grace before its first update.
+- Before the first `copier update`, `make gate-baseline` records only findings in files the commit that brought keel already held: it exits 1 for a finding in a newer file, whose line says to fix it. Code older than keel keeps its grace, and so does a project whose history cannot say.

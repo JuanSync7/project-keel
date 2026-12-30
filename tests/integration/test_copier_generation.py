@@ -4409,8 +4409,8 @@ def test_a_generated_project_reads_config_only_through_the_loader(
     within the ceiling, and keel's own rendered files read config only through
     the loader or an entry there, so a fresh project's gate is green with no
     skip. A script the project adds that opens its manifest directly is red, and
-    no baseline is offered or written for it until an update has reached the
-    project; then the line names `make gate-baseline`, the real writer records it, a second run
+    as it is newer than keel no baseline is offered or written for it until an
+    update has reached the project; then the line names `make gate-baseline`, the real writer records it, a second run
     writes the same bytes, and the gate passes with the finding as a warning; a
     second rogue reader at the same `_commit` is refused and the file is left;
     and once `expiring_tier.expires` has passed the recorded finding is red."""
@@ -4460,9 +4460,11 @@ def test_a_generated_project_reads_config_only_through_the_loader(
     line = rogue("rogue_reader.py")
     red = _reads_gate(dest)
     assert red.returncode == 1, red.stdout[-6000:] + red.stderr[-2000:]
-    assert line in red.stdout and "no `copier update`" in red.stdout, red.stdout[-6000:]
+    assert line in red.stdout and "newer than the commit" in red.stdout, red.stdout[
+        -6000:
+    ]
     early = _record_baseline(dest)
-    assert early.returncode == 2 and not baseline.exists(), early.stderr[-4000:]
+    assert early.returncode == 1 and not baseline.exists(), early.stderr[-4000:]
 
     answers = dest / ".copier-answers.yml"
     text = answers.read_text("utf-8").replace("\n_commit: ", "\n_commit: newer-", 1)
