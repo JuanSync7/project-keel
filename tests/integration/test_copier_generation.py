@@ -1651,6 +1651,71 @@ def test_a_generated_project_passes_its_own_suite(tmp_path, answers, generate):
     )
 
 
+# A project's own scenario: every endpoint needs one, and this one asks for the secret.
+_OWN_E2E = '''"""
+title: E2E - the project's own route
+kind: tests
+layer: n/a
+summary: Drives the project's own route and its readiness check, which fails.
+"""
+
+import pytest
+
+pytestmark = [pytest.mark.e2e]
+
+
+@pytest.mark.endpoint("rest GET /greeting")
+def test_the_route_answers_and_the_check_is_named(rest_server):
+    assert len(rest_server.env["API_TOKEN"]) > 30
+    assert rest_server.json("GET", "/greeting") == (200, {"greeting": "hi"})
+    down = {"status": "not ready", "failed": ["greeting_is_set"]}
+    assert rest_server.json("GET", "/ready") == (503, down)
+'''
+
+
+def test_the_shipped_tests_pass_with_a_projects_required_secret_and_failing_check(
+    tmp_path, generate
+):
+    """The README's project_api.py, its check made to fail: every shipped test that
+    starts or imports the REST app must take the project's settings from config."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj")
+    text = (dest / "api/rest_fastapi/README.md").read_text(encoding="utf-8")
+    module = text.split("```python\n", 1)[1].split("```", 1)[0]
+    failing = module.replace('greeting != ""', 'greeting == ""')
+    assert failing != module and "api_token: Secret  #" in module
+    (dest / "api/rest_fastapi/project_api.py").write_text(failing, encoding="utf-8")
+    (dest / "tests/e2e/test_own_route.py").write_text(_OWN_E2E, encoding="utf-8")
+    config = dest / "config/project.json"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    data["e2e"]["server"].update(env={"GREETING": "hi"}, secret_env=["API_TOKEN"])
+    config.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    structure = _structure_gate(dest)
+    assert structure.returncode == 0, structure.stdout + structure.stderr
+
+    # By content, so a shipped test that starts the app later is run here too.
+    marks = ("rest_fastapi", "rest_server", "live_server")
+    chosen = sorted(
+        str(path.relative_to(dest))
+        for path in (dest / "tests").rglob("test_*.py")
+        if any(mark in path.read_text(encoding="utf-8") for mark in marks)
+    )
+    for tier in ("tests/unit/", "tests/integration/", "tests/e2e/"):
+        assert any(rel.startswith(tier) for rel in chosen), (tier, chosen)
+    env = _on_arrival(dict(os.environ, PYTHONPATH="src:."))
+    for name in ("API_TOKEN", "GREETING"):
+        env.pop(name, None)
+    suite = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *chosen],
+        cwd=str(dest),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert suite.returncode == 0, suite.stdout[-4000:] + suite.stderr[-2000:]
+
+
 def _make_in(project, target):
     """`make <target>` in a generated project, as a newcomer's clean shell runs it.
 

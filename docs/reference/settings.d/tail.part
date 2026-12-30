@@ -2,10 +2,10 @@
 ## Illustrative examples
 
 These files show the shape of a configuration a project may add. No code
-loads them, so they have no rows above: `config/default.example.toml`,
-`config/rag.example.toml`, `models/config/default.example.toml` and
-`config/cdmon/cdmon.example.yaml`. Copy one without the `.example` part of
-its name to start a real file, and add its rows here when code reads it.
+loads them, so they have no rows above: `config/cdmon/cdmon.example.yaml`. Copy
+one without the `.example` part of its name to start a real file, and add its rows
+here when code reads it. The settings of your own service are not rows here
+either: its settings dataclass is their table (CONVENTIONS §8).
 
 ## Conventions
 

@@ -104,7 +104,8 @@
       "K-0032-playbooks-come-from-agent-kit-not-the-vault.md",
       "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md",
       "K-0034-a-project-proves-only-the-targets-it-changed.md",
-      "K-0035-a-changed-source-rebuilds-its-derived-files.md"
+      "K-0035-a-changed-source-rebuilds-its-derived-files.md",
+      "K-0036-a-service-reads-its-settings-into-a-dataclass.md"
     ]
   },
   "refactor": {
@@ -866,6 +867,7 @@
 {%- if false %}
       "tests/doc_stamps.py": {"reason": "saves, sets and restores the run-date variables of a mapping it builds, so the names are keys of that mapping and not spelled at the read", "sites": 4},
 {%- endif %}
+      "src/backend/util/_settings.py": {"reason": "reads one variable for each field of the settings dataclass a service declares, so the names are the project's fields and none is spelled in the code", "sites": 1},
       "tests/hermetic_git.py": {"reason": "builds a git child's environment from the whole parent environment minus the repository context, so it spells no variable name", "sites": 1},
       "tests/isolation_guard.py": {"reason": "resolves the scratch root from a mapping it defaults to os.environ, saves and restores the temporary-directory variables it lists, and points children at a scratch root by diffing the whole environment, so it spells no variable name at the read", "sites": 8}
     }

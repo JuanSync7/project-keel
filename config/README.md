@@ -10,7 +10,7 @@ tags: []
 summary: Committed configuration defaults and examples (no secrets).
 id: config-readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -19,13 +19,12 @@ canonical: true
 
 Committed configuration defaults and examples (no secrets).
 
-Commit runtime defaults (`default.*`, `*.example.*`) and committed governance
-manifests (`project.json`, `practices.json`, generated `*.schema.json`) — never
-secrets, which live in `*.local.*` or `.env` (gitignored). Nothing in the
-template loads a `.env`: export its variables yourself. No loader for the
-example TOMLs ships: they are a pattern for the one your `app/` layer writes,
-and nothing in the template reads them. The checker reads the manifests
-(CONVENTIONS §15).
+Commit the governance manifests (`project.json`, `practices.json`,
+`*.schema.json`) and `*.example.*` files — never secrets, which live in the
+environment or in `*.local.*` and `.env` (gitignored). Nothing in the
+template loads a `.env`: export its variables yourself. The checker reads the
+manifests (CONVENTIONS §15). A setting of your own service is not here: it is a
+field of a settings dataclass (CONVENTIONS §8).
 
 A generated project also holds `shipped-targets.json`, what keel shipped behind each
 make target. Copier writes it on every generation and update; commit it and never edit

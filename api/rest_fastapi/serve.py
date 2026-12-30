@@ -7,12 +7,13 @@ summary: `make run-api`: serves the REST API with uvicorn. Memory is capped, and
 uvicorn raises the signal again once it has stopped; scripts/resource_limits.py
 shutdown_owner takes it, so the process does not die by the signal. Under `--reload`
 uvicorn's supervisor owns the signals and the stop line is not written. A refused
-setting, `transports.rest` included, is CONFIG before anything starts,
-or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
+setting, `transports.rest` and project_api.py `required_settings` included, is CONFIG before
+anything starts, or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
 FAILED.
 """
 
 import argparse
+import importlib
 import os
 import runpy
 import sys
@@ -31,6 +32,7 @@ with project_imports(str(_ROOT)):
     from scripts import config_loader, resource_limits
 
     from backend.shared import IdentityUnreadable, project_identity
+    from backend.util import SettingsError, read_settings
 
 _LIMITS = "config/project.json transports.serve"
 
@@ -40,6 +42,15 @@ def port_number(text):
     if not 0 <= int(text) <= 65535:
         raise argparse.ArgumentTypeError("%s is not from 0 to 65535" % text)
     return int(text)
+
+
+def _faults(settings):
+    """What stops *settings* from being read, or None."""
+    try:
+        read_settings(settings)
+    except SettingsError as exc:
+        return str(exc)
+    return None
 
 
 def main(argv=None):
@@ -104,6 +115,25 @@ def main(argv=None):
         )
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
     with project_imports(_ROOT), resource_limits.shutdown_owner("REST server"):
+        if (Path(_HERE) / "project_api.py").is_file():
+            # Through the app, which uvicorn then finds loaded: a second import of
+            # the project's file would run its top level twice.
+            own = None
+            try:
+                own = importlib.import_module("api.rest_fastapi.app").own
+            except Exception:
+                if not args.reload:
+                    raise
+                # The reloader's child says it again, and waits for the repair.
+            faults = [_faults(each) for each in getattr(own, "required_settings", ())]
+            if any(faults):
+                return report(
+                    ExitCode.CONFIG,
+                    "the project's settings are refused",
+                    "; ".join(filter(None, faults)),
+                    "correct each one the line names, then run again "
+                    "(api/rest_fastapi/project_api.py required_settings)",
+                )
         try:
             uvicorn.run(
                 "api.rest_fastapi.app:app",
