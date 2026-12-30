@@ -2448,7 +2448,7 @@ version rather than a bare commit:
   build an earlier run made, which a stash or a part-staged commit (`git add -p`) brings
   back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
   directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
-- The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario, the test setting and the settings row a new route needs.
+- The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
