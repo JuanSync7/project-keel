@@ -1992,7 +1992,7 @@ the check exits 1 when the file is stale, and leaving it out declares a git-igno
 | Where | A git-ignored file | A committed file |
 |-------|--------------------|------------------|
 | a gate you run | rebuilt, one line | rebuilt, one line each; it goes in your commit |
-| `git commit` | left alone | rebuilt from what is staged; the commit stops, and passes when you add it and commit again, twice at most when you staged a part of the source |
+| `git commit` | left alone | rebuilt from what is staged; the commit stops, and passes when you add it and commit again; when you staged a part of the source it can stop again, so do what each line says |
 | `CI` or `RALPH` set (`make_targets.unattended_vars`) | rebuilt | never written; a stale one fails its check |
 
 It builds no git-ignored file that is absent, and nothing when no source changed. Every

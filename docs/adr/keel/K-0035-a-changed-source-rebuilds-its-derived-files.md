@@ -41,7 +41,7 @@ named a command, and a person ran it. The command needed no judgement and lost n
   still rebuilt. An entry with no `check` whose output git tracks is refused.
 - **A rebuild never drops what it cannot remake.** A line that neither a commit nor a
   recorded build holds is a person's, whatever a check says. Recorded are the last text of each
-  file and the newest 5,000 lines that builds brought into it, so a build that a stash or a
+  file and the newest 1,000 lines that builds brought into it, so a build that a stash or a
   part-staged commit brings back is known. Such a line typed again by hand is taken for a
   build's. A git-ignored file is rebuilt all the
   same, and a copy kept when its bytes are not the last build's; the corpus keeps model text.
@@ -88,5 +88,6 @@ the one exception: the runner would refuse every gate labelled `[tree]`.
   6.6 s for the first run after an edit). Each rebuilt entry is then checked once more.
 - A generated file whose rebuild needs a model or a person's decision stays outside: a
   recorded eval answer, and the `make gate-baseline` record.
-- A staged change with an unstaged rebuild can stop the commit twice: pre-commit first rolls
-  the hook's rebuild back over the unstaged one. The line it prints works both times.
+- A staged change with an unstaged rebuild by `scripts/refresh.py` can stop the commit twice:
+  pre-commit first rolls the hook's rebuild back over the unstaged one. Where you ran the
+  builder yourself, the next stop also asks you to delete the lines only that build holds.

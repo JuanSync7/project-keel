@@ -1070,7 +1070,8 @@ def test_markers_in_a_file_that_git_does_not_call_unmerged_are_a_persons(project
     assert project.read("docs/out.txt") == text
 
 
-def test_a_part_staged_commit_passes_when_you_do_what_it_says(project):
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_part_staged_commit_passes_when_you_do_what_it_says(project, by_hand):
     """`git add -p`: the hook builds from the staged part, pre-commit rolls that back
     over the unstaged rebuild, and the file again holds a build of the whole."""
     project.write(".pre-commit-config.yaml", _HOOK % sys.executable)
@@ -1084,26 +1085,48 @@ def test_a_part_staged_commit_passes_when_you_do_what_it_says(project):
     project.write("docs/source.txt", staged)
     project.git("add", "docs/source.txt")
     project.write("docs/source.txt", staged + "unstaged\n")
-    assert project.refresh().returncode == 0
+    build = ["tools/upper.py"] if by_hand else [_REFRESH]
+    subprocess.run([sys.executable, *build], cwd=project.root, env=env, check=True)
     commit = ["git", "commit", "-qm", "chore: a part"]
     said = []
-    for _ in range(3):
+    for _ in range(4):
         done = subprocess.run(
             commit, cwd=project.root, env=env, capture_output=True, text=True
         )
         said.append(done.stdout + done.stderr)
         if not done.returncode:
             break
-        assert "`git add` them and commit again" in said[-1], said[-1]
+        if "delete them from the file" in said[-1]:
+            assert by_hand and "the first `UNSTAGED`" in said[-1], said[-1]
+            whole = project.read("docs/out.txt")
+            project.write("docs/out.txt", whole.replace("UNSTAGED\n", ""))
+        else:
+            assert "`git add` them and commit again" in said[-1], said[-1]
         project.git("add", "docs/out.txt")
     assert "Rolling back fixes" in said[0], "the case this test is for"
     assert not done.returncode, said[-1]
+    assert by_hand or len(said) == 3
     show = ["git", "show", "HEAD:docs/out.txt"]
     held = subprocess.run(
         show, cwd=project.root, env=env, capture_output=True, text=True
     )
     assert held.stdout == staged.upper()
     assert project.read("docs/source.txt") == staged + "unstaged\n"
+
+
+def test_doing_what_a_stopped_rebuild_says_keeps_the_prose(project):
+    """A guide with one generated part: the advice may cost its generated line only."""
+    project.write("tools/upper.py", _REGION)
+    project.write("docs/out.txt", "ONE\nTWO\n<!-- end -->\nintro\n")
+    project.commit()
+    prose = "<!-- end -->\nintro\nPROSE\n"
+    project.write("docs/out.txt", "ONE\nTWO, edited\n" + prose)
+    said = project.refresh().stderr
+    assert "would drop 1 line(s)" in said and "the first `TWO, edited`" in said
+    assert "or delete them from the file" in said and "git " not in said, said
+    project.write("docs/out.txt", "ONE\n" + prose)
+    assert project.refresh().returncode == 0
+    assert project.read("docs/out.txt") == "ONE\nTWO\n" + prose
 
 
 def _stash_a_build(project, builds=1):
@@ -1192,13 +1215,13 @@ def test_a_state_without_usable_earlier_builds_only_asks_more(project, text):
 
 def test_the_lines_kept_of_earlier_builds_are_bounded(project):
     for part in "ab":
-        numbers = range(4000)
+        numbers = range(800)
         project.write("docs/source.txt", "".join("%s%d\n" % (part, n) for n in numbers))
         assert project.refresh().returncode == 0
     held = json.loads(project.read(".git/keel-refresh.json"))["earlier"]
     lines = held["docs/out.txt"].split("\n")
-    assert len(lines) == 5000
-    assert {"B0", "B3999", "A0"} <= set(lines), "the newest build is kept whole"
+    assert len(lines) == 1000
+    assert {"B0", "B799", "A0"} <= set(lines), "the newest lines are kept"
 
 
 def test_an_unreadable_save_stops_and_names_itself(project):

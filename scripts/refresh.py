@@ -50,10 +50,10 @@ _KEYS = (
 # text both sides of a conflict started from, which diff3 markers show.
 _COMMITS = ("HEAD", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD")
 _COMMITS += ("REVERT_HEAD^", ":1")
-# How many lines of earlier builds one file keeps. One API route is about 40 lines of
-# openapi.json, so that is over 100 routes, and about 200 kB of state read at each gate.
-# Past it a rebuild stops and asks.
-_EARLIER = 5000
+# How many lines of earlier builds each file keeps. One API path is about 30 lines of
+# openapi.json, so a stash may hold some 30 of them. Past it a rebuild stops and asks. More
+# would be worse: a kept line that a person types again is dropped without a word.
+_EARLIER = 1000
 _STDOUT = ["*"]  # the builder prints each path it wrote
 _FAULTS = (config_loader.ConfigError, OSError, run_date.RunDateError)
 _FAULTS += (git_tree.GitFailedError, git_tree.NoGitError)
@@ -259,13 +259,13 @@ class _Run:
             found = [err.strip() or "its builder exited %d" % status] if status else []
             after = _texts(outputs)
             for path, text in before.items() if judged else ():
-                known = [found.get(path, "") for found in (after, built, earlier)]
+                known = [texts.get(path, "") for texts in (after, built, earlier)]
                 lost = _lost(path, text, *known)
                 if lost:
                     told = "a rebuild of %s would drop %d line(s) that no commit or earlier build holds, "
                     told += "the first `%s`; move them to its source or "
-                    told += "drop them with `git checkout HEAD -- %s`"
-                    found.append(told % (path, len(lost), lost[0], path))
+                    told += "delete them from the file"
+                    found.append(told % (path, len(lost), lost[0]))
             if judged and not status:
                 # Only a passing check proves that nobody else wrote there meanwhile.
                 failed = _run(entry["check"], self.limit)[0]
@@ -442,7 +442,7 @@ def main(argv=None):
     what, then = "refresh: a derived file is stale", "do what its line above says"
     if not stuck:
         what = "refresh: the commit stopped, so you see what it rebuilt"
-        then = "`git add` them and commit again; a part-staged source may need it twice"
+        then = "`git add` them and commit again; a part-staged source may need it again"
     return report(ExitCode.FAILED, what, ", ".join(stuck or rebuilt), then)
 
 
