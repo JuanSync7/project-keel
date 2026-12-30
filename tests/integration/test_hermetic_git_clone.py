@@ -66,6 +66,18 @@ def test_an_untracked_file_reaches_the_clone_as_a_commit_would_take_it(
     assert (source / ".git/index").read_bytes() == before
 
 
+def test_an_untracked_file_whose_name_is_not_utf_8_is_carried(source, tmp_path):
+    name = os.fsdecode(b"caf\xe9.txt")
+    try:
+        (source / name).write_text("latin-1\n", encoding="utf-8")
+    except OSError as exc:
+        pytest.skip("this file system takes only UTF-8 names: %s" % exc)
+    dest = tmp_path / "clone"
+    hermetic_git.clone_including_worktree(source, dest, tmp_path)
+    assert (dest / name).read_text(encoding="utf-8") == "latin-1\n"
+    assert _git(dest, "status", "--porcelain") == b""
+
+
 def test_an_untracked_link_is_carried_as_a_link(source, tmp_path):
     (source / "dangling").symlink_to("nowhere")
     dest = tmp_path / "clone"

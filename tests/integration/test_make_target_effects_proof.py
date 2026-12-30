@@ -92,6 +92,24 @@ def test_a_poisoned_local_target_fails_the_sweep(tmp_path, monkeypatch):
     assert _home_snapshot(str(caller_home)) == caller_before
 
 
+def test_a_target_that_writes_its_own_leftover_again_fails(tmp_path):
+    """git sees no change when the bytes are the same; only the file's own stamp
+    says it was written."""
+    repo = _fixture_repo(
+        tmp_path,
+        "writer: ## [local] Writes a file\n\t@echo same > left.txt\n"
+        "reader: ## [local] Reads it\n\t@cat left.txt\n",
+    )
+    (repo / "left.txt").write_text("same\n", encoding="utf-8")
+    _git(repo, "add", "left.txt")
+    _git(repo, "commit", "-qm", "the clone's copy of an untracked leftover")
+    ran, failures, _ = _sweep(
+        repo, sys.executable, tmp_path / "homes-base", carried=["left.txt"]
+    )
+    assert ran == ["reader", "writer"]
+    assert [(f["target"], f["rewrote"]) for f in failures] == [("writer", ["left.txt"])]
+
+
 def test_a_fifo_or_socket_left_in_home_fails_the_target_and_never_hangs(tmp_path):
     """The snapshot reads only regular files: opening a FIFO blocks until a
     writer comes and a socket cannot be opened at all, so either would stall or

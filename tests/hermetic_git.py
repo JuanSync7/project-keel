@@ -141,6 +141,22 @@ def git_env(work_dir):
     return env
 
 
+def untracked_files(src):
+    """The root-relative paths at *src* git neither knows nor ignores; a nested
+    repository ends in a slash."""
+    _scripts_on_path(_REPO_ROOT)
+    from child_env import build_child_env
+
+    listed = subprocess.run(
+        ("git", "ls-files", "--others", "--exclude-standard", "-z"),
+        cwd=str(src),
+        capture_output=True,
+        env=build_child_env(),
+    )
+    assert listed.returncode == 0, listed.stderr.decode("utf-8", "replace")
+    return os.fsdecode(listed.stdout).split("\0")[:-1]
+
+
 def clone_including_worktree(src, dest, work):
     """Clone the repo at *src* into *dest* INCLUDING its uncommitted working tree.
 
@@ -192,7 +208,7 @@ def clone_including_worktree(src, dest, work):
         )
         return r.stdout
 
-    untracked = _git("ls-files", "--others", "--exclude-standard", "-z", cwd=src)
+    untracked = untracked_files(src)
     _git("clone", "--quiet", "--no-hardlinks", str(src), str(dest), cwd=work)
     patch = subprocess.run(
         ("git", "diff-index", "-p", "--binary", "--find-renames", "HEAD"),
@@ -213,7 +229,7 @@ def clone_including_worktree(src, dest, work):
             "could not replay the working tree onto its clone:\n"
             + applied.stderr.decode("utf-8", "replace")
         )
-    for rel in untracked.split("\0")[:-1]:
+    for rel in untracked:
         source, copied = os.path.join(str(src), rel), os.path.join(str(dest), rel)
         os.makedirs(os.path.dirname(copied), exist_ok=True)
         if not rel.endswith("/"):
