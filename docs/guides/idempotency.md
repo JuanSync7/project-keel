@@ -103,11 +103,11 @@ another API, is invisible to it. Calls to the writer names exported by
 `import scripts.atomic_write`, `import atomic_write` or
 `from scripts import atomic_write`. An alias or wildcard import of that writer
 API is a cannot-judge error; the detector does not follow assignments or call
-flow. A module that declares `effect: writes`, with no write the check
-can see and no child process it starts, gets a WARN that reads *unverified*, never
-an error, because the honest declaration must not be the one that fails the build.
-A module that starts a child process gets none: its write is in the child, and
-review judges it.
+flow. A module that declares `effect: writes` with no write the check
+can see gets a WARN that reads *unverified*, never an error, because the honest
+declaration must not be the one that fails the build. Where a child process does
+the writing, end the warning with this sentence in the docstring, which review
+judges: `The write is in the child process it starts.`
 
 **A shell script declares the same three fields** in the comment block that
 opens it, the header CONVENTIONS §1 gives a shell file:
@@ -312,7 +312,7 @@ the agent working in it is told the rule before it writes the tenth doer.
 | The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py`, the template's `test_idempotence_keel.py` | gate |
 | Generating twice, and re-generating over a project, changes nothing | the template's `tests/integration/test_copier_generation.py` | gate |
 | Updating a project already on the template revision changes nothing | `tests/integration/test_copier_update.py` | gate |
-| A write reached through `subprocess` is declared | — | judged (the detector cannot see it, and `check_V` says nothing of a module that starts a child process) |
+| A write reached through `subprocess` is declared | — | judged (the detector cannot see it, and `check_V` says *unverified* until the docstring says a child writes) |
 | `append-only` or `unsafe` is the honest value, not a dodge | — | judged |
 | A procedure lands the same state from any starting point | — | judged |
 | A Makefile recipe that writes has a read-only check riding the gate | `make fmt` ← `fmt-check` | gate, per recipe |

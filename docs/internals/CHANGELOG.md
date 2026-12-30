@@ -1388,7 +1388,7 @@ version rather than a bare commit:
   are listed as before.
 - Before the first `copier update`, `make gate-baseline` records only findings in files the commit that brought keel already held: it exits 1 for a finding in a newer file, whose line says to fix it. Code older than keel keeps its grace, and so does a project whose history cannot say.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
-- A commit prints no warning about a module that declares `effect: writes` and starts a child process, since the write is in the child. The README gives the Node version as a number, and a test holds it to `toolchain.node_major`.
+- A commit prints no warning about keel's own `changed_tests.py` and `shell_gate.py`: each says that the write is in the child process it starts, a sentence that ends check_V's *unverified* warning for a module of yours too. The README gives the Node version as a number.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

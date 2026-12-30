@@ -142,8 +142,8 @@ Checks:
      a `rerun_proof:` in check_T's grammar. The detector resolves the base of
      each call (`os.replace`, never `str.replace`), so it under-reports rather
      than over-reports: a write behind a child process is invisible to it. A
-     declared write with neither a visible write nor a visible child process is
-     a stated WARN ('unverified'), never a pass.
+     declared write it cannot see is a stated WARN ('unverified'), unless the
+     docstring says that a child process does the writing.
      A shell script under the same roots states `effect:` in its opening
      comment block every time, since no detector reads shell
   W. Make targets declare their effect (ERR): every `## `-annotated target
@@ -6896,9 +6896,8 @@ def check_U():
 #
 # What it cannot see, it says so about: `effect: writes` with no visible write is
 # a WARN that reads 'unverified' -- never an error, because the honest declaration
-# must not be the one that fails the build. A module that starts a child process
-# is spared it: the child is where such a write is, no edit to a correct module
-# would end the warning, and one that never ends is one nobody reads.
+# must not be the one that fails the build. A docstring that holds _WRITES_IN_CHILD
+# ends it: the author says where the write is, and review judges the sentence.
 
 # The effect words and the rerun words are the module header owner file's
 # (config/module_header/module-header.schema.json, `module_header.schema`),
@@ -6909,6 +6908,7 @@ def check_U():
 # honest author toward the flattering word. Which word needs the proof is this
 # check's rule, not the file's.
 _RERUN_NEEDING_PROOF = "fixed-point"
+_WRITES_IN_CHILD = "The write is in the child process it starts."
 # Filesystem mutation reached through a module: `os.rename`, never `str.replace`.
 _OS_WRITES = frozenset(
     (
@@ -7121,24 +7121,8 @@ def _atomic_writer_calls(tree):
     return calls
 
 
-def _starts_a_child(tree):
-    """Whether *tree* calls something that runs another program: a process call
-    check_X judges, or `pytest.main`, which runs the project's tests in place."""
-    return any(
-        isinstance(node.func, ast.Attribute)
-        and node.func.attr
-        in (
-            *_SPAWN_NEEDS_ENV.get(_call_base(node.func), ()),
-            *_SPAWN_ENV_POSITION.get(_call_base(node.func), ()),
-            *_SPAWN_NO_ENV.get(_call_base(node.func), ()),
-            *(("main",) if _call_base(node.func) == "pytest" else ()),
-        )
-        for node in nodes(tree, ast.Call)
-    )
-
-
 def _declaration_findings(
-    relpath, meta, sites, mechanism_reason, policy, *, starts_a_child=False
+    relpath, meta, sites, mechanism_reason, policy, *, writes_in_child=False
 ):
     """(errors, warnings) for one file's `effect:`/`rerun:`/`rerun_proof:`
     fields *meta*. *sites* is the sorted (lineno, what) writes a detector
@@ -7147,7 +7131,7 @@ def _declaration_findings(
     and a declared write is never warned unverified, because nothing could
     verify it. *mechanism_reason* maps a proof to why it does not resolve,
     or to "" when it does. *policy* holds the effect and rerun words.
-    *starts_a_child* says where a declared write nobody sees can be."""
+    *writes_in_child* says the docstring holds _WRITES_IN_CHILD."""
     errs, warns_ = [], []
     effect = meta.get("effect", "")
     rerun = meta.get("rerun", "")
@@ -7189,12 +7173,12 @@ def _declaration_findings(
                 "claims to write the first time" % relpath
             )
         return errs, warns_
-    if sites is not None and not sites and not starts_a_child:
+    if sites is not None and not sites and not writes_in_child:
         warns_.append(
-            "%s: declares `effect: writes`, and neither a write nor a child "
-            "process is visible in its source -- unverified, not disproven (a "
-            "header left behind by a removed write reads this way; so does a write "
-            "in a module it imports)" % relpath
+            "%s: declares `effect: writes`, and no write is visible in its "
+            "source -- unverified, not disproven (a header left behind by a removed "
+            "write reads this way). Where a child process does the writing, say so "
+            "in the docstring: `%s`" % (relpath, _WRITES_IN_CHILD)
         )
     if not rerun:
         errs.append(
@@ -7259,7 +7243,7 @@ def _effect_declaration_findings(
             sites,
             reason,
             policy,
-            starts_a_child=_starts_a_child(parsed),
+            writes_in_child=_WRITES_IN_CHILD in " ".join(doc.split()),
         )
         errs += e_
         warns_ += w_
@@ -7292,7 +7276,7 @@ def check_V():
     """ERROR when a module that writes to the filesystem does not declare it
     (`effect: writes`), does not say what a second run does (`rerun:`), or claims
     `rerun: fixed-point` without naming a proof that resolves. WARN when a module
-    declares a write this check cannot see and starts no child process. A shell script (scripts/shell_gate.py
+    declares a write this check cannot see and does not say a child does it. A shell script (scripts/shell_gate.py
     `kind`) is held to the same fields in its opening comment block, and must
     state its `effect:`, because no detector reads shell. Silent over `tests/`
     and over shell tests. The effect and rerun words come from the module header

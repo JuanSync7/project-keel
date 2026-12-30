@@ -318,7 +318,8 @@ def test_the_other_rerun_values_need_no_proof():
 
 
 def test_a_declared_writer_with_no_visible_write_warns_unverified():
-    """The write may have been removed and the header left behind. Either way the claim is unproven, and an unproven claim is never a
+    """It may shell out, or the write may have been removed and the header left
+    behind. Either way the claim is unproven, and an unproven claim is never a
     silent pass."""
     src = _header(effect="writes", rerun="fixed-point", rerun_proof=_PROOF)
     src += "print('hello')\n"
@@ -327,27 +328,16 @@ def test_a_declared_writer_with_no_visible_write_warns_unverified():
     assert len(warns) == 1 and "unverified" in warns[0], warns
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        "subprocess.run(['fmt'], env=e)",
-        "os.execve(a, b, c)",
-        "pytest.main([])",
-        "asyncio.create_subprocess_exec('fmt', env=e)",
-    ],
-)
-def test_a_declared_writer_that_starts_a_child_process_is_not_warned_about(call):
-    """The write is in the child, so nothing its author can change would end the
-    warning; a warning that never ends hides the ones that mean something."""
+def test_a_declared_writer_that_says_its_child_writes_is_not_warned_about():
+    """The author says where the write is; the call alone does not, or a header left
+    behind in any module that runs git would pass unread."""
+    run = "import subprocess\nsubprocess.run(['fmt'], env=e)\n"
     src = _header(effect="writes", rerun="unsafe")
-    src += "import asyncio, os, subprocess\nimport pytest\n%s\n" % call
-    assert _find({"scripts/w.py": src}) == ([], [])
-
-
-def test_a_child_process_does_not_excuse_a_write_nobody_declared():
-    src = _header() + "subprocess.run(['x'], env=e)\nopen(p, 'w')\n"
-    errs, warns = _find({"scripts/w.py": src})
-    assert len(errs) == 1 and warns == [], (errs, warns)
+    errs, warns = _find({"scripts/w.py": src + run})
+    assert errs == [] and len(warns) == 1, (errs, warns)
+    end = src.rindex('"""')
+    said = src[:end] + "\nThe write is in the\nchild process it starts.\n" + src[end:]
+    assert _find({"scripts/w.py": said + run}) == ([], [])
 
 
 def test_a_rerun_key_without_a_writes_effect_errors():

@@ -535,8 +535,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   base of every call, so `text.replace(...)` is not `os.replace(...)`; measured
   over this repo it found 10 writers and no false positives, which is what makes
   this a gate rather than an advisory. It under-reports by design — a write
-  behind `subprocess` is invisible to an AST — so a declared write it cannot see,
-  in a module that starts no child process, is a WARN reading *unverified* and never an error, since
+  behind `subprocess` is invisible to an AST — so a declared write it cannot see
+  is a WARN reading *unverified* unless the docstring says "The write is in the
+  child process it starts.", and never an error, since
   the honest declaration must not be the one that fails the build. `check_V`
   proves the claim was made; `tests/integration/test_idempotence.py` re-runs the
   doers that claim it. A shell script outside `tests/` declares the same
