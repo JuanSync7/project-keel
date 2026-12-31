@@ -154,6 +154,18 @@ def _child_timeout():
     )[key]
 
 
+def _pytest(root, *args, addopts=""):
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider"] + list(args),
+        cwd=str(root),
+        env=build_child_env(extra={"PYTHONPATH": "src:.", "PYTEST_ADDOPTS": addopts}),
+        capture_output=True,
+        text=True,
+        timeout=_child_timeout(),
+    )
+    return r.returncode, r.stdout + r.stderr
+
+
 def test_every_tier_target_fails_over_an_empty_selection(tmp_path):
     tiers = _tiers()
     # A pass over zero derived targets proves nothing: the whole suite and at
@@ -167,3 +179,33 @@ def test_every_tier_target_fails_over_an_empty_selection(tmp_path):
         code, out = _make(root, target)
         assert code != 0, (target, out[-2000:])
         assert "make_targets.empty_test_selections" in out, (target, out[-2000:])
+
+
+@pytest.mark.parametrize(
+    "addopts",
+    [
+        "-k test_passes",
+        "-xk test_passes",
+        "-qktest_passes",
+        "-munit",
+        "--deselect=tests/test_unit.py::test_other",
+        "tests/test_unit.py::test_passes",
+        "-k 'unterminated",
+    ],
+)
+def test_full_gate_refuses_addopts_but_tiers_and_direct_pytest_can_narrow(
+    tmp_path, addopts
+):
+    root = _scratch(tmp_path)
+    _add_test(root, "unit", "unit", _PASS + "\ndef test_other():\n    assert True\n")
+    code, out = _make(root, "test", addopts=addopts)
+    assert code != 0, out[-2000:]
+    assert "full gate" in out and "PYTEST_ADDOPTS" in out, out[-2000:]
+    assert "Error 2" in out, out[-2000:]
+    if "unterminated" not in addopts:
+        code, out = _make(root, "unit", addopts=addopts)
+        assert code == 0 and ("1 passed" in out or "2 passed" in out), out[-2000:]
+        code, out = _pytest(root, addopts=addopts)
+        assert code == 0 and ("1 passed" in out or "2 passed" in out), out[-2000:]
+        code, out = _pytest(root, "--keel-full-gate", addopts=addopts)
+        assert code != 0 and "full gate" in out and "PYTEST_ADDOPTS" in out, out[-2000:]

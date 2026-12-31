@@ -178,6 +178,3 @@ def test_every_shipped_case_can_fail():
         if SCORERS[c.scorer_name].score(reply, c.params)[0]
     ]
     assert vacuous == []
-
-
-# --- three answers from git: not installed, no repository, ran and failed ------

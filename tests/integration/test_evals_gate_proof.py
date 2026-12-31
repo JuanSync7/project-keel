@@ -278,6 +278,9 @@ def test_a_report_file_that_is_a_symlink_is_not_written_through(tmp_path):
     assert target.read_text("utf-8") == "precious\n"
 
 
+# --- three answers from git: not installed, no repository, ran and failed ------
+
+
 def _run_apart(repo, env, mode="replay"):
     """run_cli with stderr kept apart, so the helper's one line can be read."""
     return subprocess.run(
