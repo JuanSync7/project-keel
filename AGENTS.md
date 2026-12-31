@@ -8,7 +8,7 @@ owner: TBD
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -96,7 +96,9 @@ of truth for labeling and the directory taxonomy. Each directory's own
   through it: `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT`
   for a failure, `exit_passthrough "$status"` for a wrapped tool's status;
   the same test fails a bare `exit 3` or `exit $?` with its file and line.
-- **Read a configured value through the loader.** Read `config/project.json`,
+- **Read a configured value through its owner's reader** (CONVENTIONS §8). A setting or
+  secret of the project's own service is a field `backend.util.read_settings` reads.
+  Read `config/project.json`,
   `config/practices.json` or a variable they declare through
   `scripts/config_loader.py` (`read`, `resolve`, `env`), and give a key its
   type and default in a `KEYS` row, never in a `.get(key, default)`; a config
@@ -219,7 +221,7 @@ of truth for labeling and the directory taxonomy. Each directory's own
 - Open a config file or read a declared variable outside
   `scripts/config_loader.py`, or bury a default in the code that reads it.
 - Commit secrets to `config/` — only defaults and `*.example.*`. A new
-  credential variable gets a `secret=True` row in `scripts/config_loader.py`
+  model credential variable gets a `secret=True` row in `scripts/config_loader.py`
   `KEYS`; `tests/integration/test_committed_secrets_gate.py` fails a
   `models.credential_env` name with no such row, and a file a commit could
   carry that gives a secret name a value.

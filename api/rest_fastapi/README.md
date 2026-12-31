@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-30
 visibility: internal
 canonical: true
 ---
@@ -60,15 +60,30 @@ template ships no file of that name, so `copier update` never touches yours. The
 router's `lifespan` runs when the server starts, and an error in it stops the start.
 
 ```python
-import os
+"""
+title: This service's own routes
+layer: backend
+public_api: no
+summary: The routes, settings and readiness checks of this service.
+"""
+
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from fastapi import APIRouter, Request
+
+from backend.util import Secret, read_settings
+
+
+@dataclass(frozen=True)
+class Settings:
+    api_token: Secret  # no default, so API_TOKEN must be set
+    greeting: str = "hello"  # GREETING overrides it
 
 
 @asynccontextmanager
 async def startup(app):
-    app.state.greeting = os.environ["GREETING"]
+    app.state.settings = read_settings(Settings)
     yield  # the server runs here; below, close what you opened
 
 
@@ -77,15 +92,36 @@ router = APIRouter(lifespan=startup)
 
 @router.get("/greeting")
 def greeting(request: Request):
-    return {"greeting": request.app.state.greeting}
+    return {"greeting": request.app.state.settings.greeting}
+
+
+def greeting_is_set(app):
+    return app.state.settings.greeting != ""
+
+
+required_settings = [Settings]  # serve.py reads each before the server starts
+ready_checks = [greeting_is_set]  # GET /ready runs each
 ```
 
+- `Settings` holds one field for each setting (CONVENTIONS §8). `serve.py` reads each
+  class in `required_settings` before anything starts: every missing or wrong variable
+  is named in one line, and the exit is 14. A class not listed there is yours alone.
+- The variable is the field's upper-case name, so `path`, `home` or `user` reads the
+  system's own: call it `data_path`. Raise `SettingsError` in `__post_init__` for a rule
+  of your own.
 - Read a setting in the startup, not at import: `make check-openapi` imports this
-  file with none set. Add a row for it to `docs/reference/settings.md`.
+  file with none set. Read a secret with `settings.api_token.reveal()`.
 - Name what a test server needs in config/project.json `e2e.server.env`, or
-  `e2e.server.secret_env` for a secret.
+  `e2e.server.secret_env` for a secret. No gate knows a secret you leave out, so a
+  committed value of it goes unseen.
 - Declare each status a GET route answers, such as `responses={401: {}}`.
-- A catch-all route here takes every GET below its mount in `app.py`, not `/health`.
+- `GET /ready` calls each function in `ready_checks` with the app. One fails by raising,
+  by returning a false value other than `None`, or by taking over two seconds. The answer
+  is 200, or 503 naming those that failed; the log says why. Write a check that blocks as
+  a plain `def`; an `async def` shares the server's event loop. A GET `/ready` of your
+  own in this file replaces keel's. `/health` runs no check: it says the process is up.
+- A catch-all route here takes every GET below its mount in `app.py`, not `/health`
+  or `/ready`.
 - Import a second file beside this one as `api.rest_fastapi.<name>`.
 - Serve the app through `serve.py`: started as `app:app` from this directory, it
   takes the name of the `src/app` package.
