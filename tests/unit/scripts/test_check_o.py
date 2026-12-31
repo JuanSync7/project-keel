@@ -128,6 +128,9 @@ def test_a_module_with_no_docstring_is_given_the_whole_header(path, title):
         ),
         ("\ntitle: Mine\n", ["summary: " + _TODO]),
         ("\ntitle:\nsummary: Counts.\n", ["title: Tally counter"]),
+        ("Splits on \\\\x.", ["title: Tally counter", "summary: " + _TODO]),
+        ('Reads \\"\\"\\" marks.', ["title: Tally counter", "summary: " + _TODO]),
+        ("Reads ''' marks.", ["title: Tally counter", "summary: " + _TODO]),
         ("w" * 301, ["title: Tally counter", "summary: " + _TODO]),
     ],
 )

@@ -2127,7 +2127,8 @@ def _own_fix(root: str) -> Callable[[str], str]:
         return str
 
     def say(line: str) -> str:
-        if not line.startswith("src/"):
+        path = line.split(":", 1)[0]
+        if not (path.startswith("src/") and path.endswith(".py")):
             return line
         defect = line.split(" -- ", 1)[0].split("; return to ", 1)[0]
         return (

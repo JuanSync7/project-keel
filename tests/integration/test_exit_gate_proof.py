@@ -369,6 +369,11 @@ def test_a_shared_src_module_is_told_the_same_fix(tmp_path):
     assert "never end the process -- " in line and "call finish" not in line
 
 
+def test_a_shell_script_under_src_keeps_the_shell_fix(tmp_path):
+    line = "src/tool/go.sh:2: `exit 3` -- end through the shell helper"
+    assert _own_fix(str(tmp_path))(line) == line
+
+
 @pytest.mark.parametrize("usage", [1, None])
 @pytest.mark.parametrize(
     "source",

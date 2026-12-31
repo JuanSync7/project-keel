@@ -4924,7 +4924,9 @@ def _header_lines(relpath, doc, missing):
     names = [p for p in parts[1:] or parts if p != "__init__"]
     named = " ".join("entry point" if p == "__main__" else p for p in names)
     prose = " ".join(doc.split("\n\n")[0].split())
-    if not prose or ":" in prose or len(prose) > SUMMARY_MAX:
+    # A backslash or a triple quote was escaped in the source and is not here.
+    unsafe = any(mark in prose for mark in (":", "\\", '"""', "'''"))
+    if not prose or unsafe or len(prose) > SUMMARY_MAX:
         prose = _SUMMARY_TO_WRITE
     title = " ".join(named.replace("_", " ").split()).capitalize() or relpath
     lines = {"title": "title: " + title, "summary": "summary: " + prose}
