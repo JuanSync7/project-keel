@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "src"))
-sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
+sys.path.append(str(_ROOT / "api" / "rest_fastapi"))  # last: it holds an app.py
 
 _imports = runpy.run_path(str(_ROOT / "scripts" / "import_paths.py"))
 app = _imports["load_module"](
@@ -343,8 +343,17 @@ def test_llms_txt_response_declares_plain_text() -> None:
 
 
 def test_every_get_route_answers_a_media_type_its_contract_declares():
-    """The published OpenAPI document names the content type a client gets."""
-    paths = {p: ops["get"] for p, ops in app.openapi()["paths"].items() if "get" in ops}
+    """The published OpenAPI document names the content type a client gets. These
+    are the showcase's own routes, which need no token; tests/e2e/
+    test_rest_over_socket.py holds every GET route the project serves."""
+    from showcase_api import build_showcase_router
+
+    routes = {r.path for r in build_showcase_router(str(_ROOT)).routes}
+    paths = {
+        p: ops["get"]
+        for p, ops in app.openapi()["paths"].items()
+        if "get" in ops and p in routes
+    }
     assert {"/llms.txt", "/llms-full.txt", "/api/wiki/node"} <= set(paths)
     wrong = []
     for path, operation in sorted(paths.items()):

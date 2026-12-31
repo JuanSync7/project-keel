@@ -556,6 +556,8 @@
     "server": {
       "host": "127.0.0.1",
       "app": "app:app",
+      "env": {},
+      "secret_env": [],
       "probe_path": "/health",
       "ready_timeout_s": 30,
       "probe_interval_s": 0.1,
@@ -825,7 +827,7 @@
     "_comment": "The order imports may flow in: a file never imports from a higher layer. See `import_layers.*` in docs/reference/settings.md.",
 
     "bare_name_collisions": {
-      "src/app | api/rest_fastapi/app.py": "Both public names are retained: the composition package and the documented REST app:app entry. REST sibling imports and exporters load by file under unique names; imported REST entries restore sys.path. The generic tests/live_server.py route walker uses the configured bare name in its child."
+      "src/app | api/rest_fastapi/app.py": "Both public names are retained: the composition package and the REST entry. The REST app is served as api.rest_fastapi.app:app, so `app` stays the composition package. REST sibling imports and exporters load by file under unique names; imported REST entries restore sys.path."
     },
     "search_roots": ["", "src/", "tests/", "scripts/", "scripts/jobs/", "scripts/hooks/", "scripts/agent_surface/", "mcp/", "api/rest_fastapi/", "tests/integration/"],
     "order": [

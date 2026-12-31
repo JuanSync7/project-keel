@@ -1267,6 +1267,8 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "dependency_audit",
         "doc_drift.check_name_guide",
         "e2e.apps",
+        "e2e.server.env",
+        "e2e.server.secret_env",
         "evals.spend_basis",
         "evidence.run_date",
         "expiring_tier",

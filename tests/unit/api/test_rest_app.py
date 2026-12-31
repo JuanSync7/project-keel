@@ -1,5 +1,5 @@
 """
-title: Unit — the REST app: cross-origin rule and failed loads
+title: Unit — the REST app: cross-origin rule
 kind: tests
 layer: backend
 summary: Tests which web pages may call the REST API from a browser: only an origin listed in config/project.json `transports.rest.cors_origins`, and only with GET. With an empty list, no page from elsewhere can read it.
@@ -7,14 +7,11 @@ summary: Tests which web pages may call the REST API from a browser: only an ori
 The app is copied beside a scratch config, so the project's own list decides nothing
 here. In the template, the shipped list admits the Astro dev server, whose pages call
 the API across origins, and no other host.
-
-A load that fails leaves each private module name in sys.modules as it found it.
 """
 
 import json
 import runpy
 import sys
-import types
 from collections import Counter
 from pathlib import Path
 from unittest.mock import Mock
@@ -22,7 +19,7 @@ from unittest.mock import Mock
 import pytest
 
 import optional_deps
-from script_copy import copy_with_imports
+from script_copy import copy_transport
 
 optional_deps.importorskip("fastapi", extra="transport")
 optional_deps.importorskip("httpx", extra="dev")
@@ -37,16 +34,8 @@ from backend.agent_surface import AgentCard, AgentSurface  # noqa: E402
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[3]
-# app.py loads the last two by path, which the helper does not follow.
-_COPIED = [
-    "api/rest_fastapi/app.py",
-    "api/rest_fastapi/schemas.py",
-    "scripts/import_paths.py",
-]
 _DEV = "http://localhost:4321"
 _ALLOW = "access-control-allow-origin"
-_REST = _ROOT / "api" / "rest_fastapi"
-_PRIVATE = ("_keel_rest_schemas", "_keel_rest_showcase")
 
 
 @pytest.fixture
@@ -59,7 +48,7 @@ def client(tmp_path, monkeypatch):
 
     def build(transports):
         api = tmp_path / "api" / "rest_fastapi"
-        copy_with_imports(tmp_path, _ROOT, _COPIED)
+        copy_transport(tmp_path, _ROOT)
         (tmp_path / "config").mkdir()
         (tmp_path / config_loader.CONFIG_FILE).write_text(
             json.dumps({"name": "cors-test", "transports": transports}),
@@ -154,60 +143,6 @@ def test_the_shipped_list_admits_the_docs_dev_server_and_no_other_host():
     if not (_ROOT / "copier.yml").is_file():
         pytest.skip("a generated project: the list is the project's own")
     assert config_loader.cors_origins(str(_ROOT)) == (_DEV, "http://127.0.0.1:4321")
-
-
-def _broken_copy(root, manifest, showcase):
-    """A checkout under *root* whose app.py loads its schemas and then raises."""
-    rest = root / "api" / "rest_fastapi"
-    rest.mkdir(parents=True)
-    for name in ("app.py", "schemas.py"):
-        (rest / name).write_bytes((_REST / name).read_bytes())
-    if showcase is not None:
-        (rest / "showcase_api.py").write_text(showcase, encoding="utf-8")
-    copy_with_imports(root, _ROOT, ["scripts/import_paths.py"])
-    (root / "config").mkdir()
-    (root / "config/project.json").write_text(manifest, encoding="utf-8")
-    return rest / "app.py"
-
-
-@pytest.mark.parametrize(
-    ("manifest", "showcase", "message"),
-    [
-        pytest.param("[]", None, "must be an object", id="identity"),
-        pytest.param(
-            '{"name": "broken"}',
-            "raise RuntimeError('showcase fault')\n",
-            "showcase fault",
-            id="showcase",
-        ),
-        pytest.param(
-            '{"name": "broken"}',
-            "def build_showcase_router(root):\n    raise RuntimeError('router fault')\n",
-            "router fault",
-            id="router",
-        ),
-    ],
-)
-@pytest.mark.parametrize("state", ["absent", "cached", "negative"])
-def test_a_failed_load_leaves_the_private_modules_as_it_found_them(
-    tmp_path, monkeypatch, manifest, showcase, message, state
-):
-    app = _broken_copy(tmp_path, manifest, showcase)
-    monkeypatch.setattr(sys, "path", sys.path.copy())
-    for name in _PRIVATE:
-        # setitem first, so the worker's own entry comes back after the test.
-        # A None entry is Python's record of an import that must fail.
-        module = types.ModuleType(name) if state == "cached" else None
-        monkeypatch.setitem(sys.modules, name, module)
-        if state == "absent":
-            del sys.modules[name]
-    before = {name: sys.modules[name] for name in _PRIVATE if name in sys.modules}
-
-    with pytest.raises(Exception, match=message):
-        runpy.run_path(str(app))
-
-    after = {name: sys.modules[name] for name in _PRIVATE if name in sys.modules}
-    assert after == before
 
 
 def _repeated(app):

@@ -479,7 +479,7 @@ run-api: check-python ## [local] Serve the showcase REST API on config/project.j
 # un-chosen stack, so a literal `src/frontend/astro` here was ENOENT in every
 # project that did not answer "astro" — including the default one. Pinned by
 # tests/integration/test_copier_generation.py.
-run-web: ## [local] Serve the showcase frontend (dev server); proxies /api to the backend
+run-web: ## [local] Serve the first frontend app (dev server); only the Astro app proxies /api to the backend
 	@test -n "$(strip $(FE_APPS))" || { echo "no frontend app under src/frontend (backend-only project)"; exit 2; }
 	@port="$$($(PY) scripts/config_get.py transports.rest.port)" || exit $$?; \
 	cd $(firstword $(FE_APPS)) && API_PROXY_TARGET=$${API_PROXY_TARGET:-http://localhost:$$port} npm run dev

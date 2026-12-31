@@ -893,8 +893,10 @@ def test_node_carries_how_its_owner_was_resolved():
     assert _sc().node("guide").owner_source is None
 
 
-def test_search_and_the_corpus_read_words_of_any_script():
+def test_search_and_the_corpus_read_words_of_any_script(monkeypatch):
     """tests/unit/scripts/test_query_corpus.py reads the same text."""
+    # build_corpus imports its siblings by bare name, as a script does.
+    monkeypatch.syspath_prepend(str(_ROOT / "scripts" / "jobs"))
     from scripts.jobs import build_corpus
 
     shown = "résumé Документация दस्तावेज़ snake_case a1b 2nd"

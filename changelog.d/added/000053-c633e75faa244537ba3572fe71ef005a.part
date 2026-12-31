@@ -1,0 +1,6 @@
+- **A project's own routes and startup have a file no update touches.**
+  `api/rest_fastapi/app.py` mounts the `router` of `project_api.py` when a project
+  writes that file, and the router's `lifespan` runs at startup. The template ships
+  no `project_api.py`, so `copier update` leaves it alone while it updates `app.py`.
+  `/health` stays above that router, so a catch-all route in it cannot hide the probe.
+  A project that added its routes to `app.py` changes nothing.

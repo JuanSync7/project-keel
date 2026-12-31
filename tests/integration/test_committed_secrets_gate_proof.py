@@ -190,6 +190,28 @@ def test_a_planted_dotenv_value_is_red_naming_file_and_key_never_the_value(proje
     assert planted not in text and ".env.production:1: %s" % _ONE in text
 
 
+def test_a_server_secret_needs_no_keys_row_to_be_judged(project):
+    path = project / "config" / "project.json"
+    manifest = json.loads(path.read_text("utf-8"))
+    server = {"env": {}, "secret_env": ["API_TOKEN"]}
+    manifest["e2e"] = {"server": server}
+    path.write_text(json.dumps(manifest), "utf-8")
+    assert findings(project) == []
+    server["env"]["API_TOKEN"] = _planted(37)
+    path.write_text(json.dumps(manifest), "utf-8")
+    assert [f.key for f in findings(project)] == ["e2e.server.env.API_TOKEN"]
+    server["env"].clear()
+    path.write_text(json.dumps(manifest), "utf-8")
+    with open(str(project / ".env.example"), "a", encoding="utf-8") as fh:
+        fh.write("API_TOKEN=%s\n" % _planted(31))
+    assert [(f.file, f.key) for f in findings(project)] == [
+        (".env.example", "API_TOKEN")
+    ]
+    rules = dict(policy(project), allowlist=["API_TOKEN"])
+    reds = rule_findings(rules, config_loader.KEYS)
+    assert "child_env.names API_TOKEN" in [f.key for f in reds]
+
+
 def test_an_ignored_file_is_not_judged_and_a_force_added_one_is(project):
     planted = _planted(13)
     (project / ".env").write_text("%s=%s\n" % (_OTHER, planted), encoding="utf-8")

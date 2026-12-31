@@ -687,6 +687,18 @@ version rather than a bare commit:
   `requires-python`'s floor (issue #52), through `scripts/check_toolchain.py versions
   --python floor`. The job is in the keel-only `.github/workflows/canary.yml`, so no
   project receives it.
+- **A service that needs a secret to start passes the shipped tests.**
+  config/project.json `e2e.server.env` gives each REST server a test starts its
+  plain variables, and `e2e.server.secret_env` names the ones whose value the
+  harness makes at random for each server. A scenario reads them from
+  `rest_server.env` and sends a header with `request(..., headers=...)`. The
+  committed-secret gate judges each of those names, so a value for one is red.
+- **A project's own routes and startup have a file no update touches.**
+  `api/rest_fastapi/app.py` mounts the `router` of `project_api.py` when a project
+  writes that file, and the router's `lifespan` runs at startup. The template ships
+  no `project_api.py`, so `copier update` leaves it alone while it updates `app.py`.
+  `/health` stays above that router, so a catch-all route in it cannot hide the probe.
+  A project that added its routes to `app.py` changes nothing.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -2257,9 +2269,8 @@ version rather than a bare commit:
   read links a line at a time, so a link whose text, address or title wrapped
   was checked by check_Q and left no edge. It now reads paragraphs, as check_Q
   does; the next `make site-data` adds the missing edges.
-- A failed load of the REST app leaves its private modules in `sys.modules` as it
-  found them, and a test fails an nginx edge that forwards to a port other than
-  the one `config/project.json` configures.
+- A test fails an nginx edge that forwards to a port other than the one
+  `config/project.json` configures.
 - **The Quickstart generates a project that has the commands it lists.** The
   `copier copy` commands in the README and the generate guide rendered the
   newest release, v0.3.0, which has no `make setup`. They now carry
@@ -2487,6 +2498,14 @@ version rather than a bare commit:
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
 - A question to git about a project never starts the file watcher that project's own git config names (`core.fsmonitor`). `scripts/git_tree.py` turned it off for some commands only.
+- **A project's own GET route may ask for a token.** The showcase's contract test
+  judged every route of the app and failed one that answers 401. It judges the
+  showcase's routes, still at 200 alone, and `tests/e2e/test_rest_over_socket.py`
+  holds every GET route to a status and media type its contract declares, whatever
+  they are; it follows no redirect and reads no body, so a stream does not hold it. The
+  tests that run the REST app from a scratch directory copy its whole folder, so
+  a module beside `app.py` no longer breaks them, and
+  `tests/unit/backend/test_showcase.py` passes when it runs alone.
 - The `openai-compatible` adapter says a model is absent (`ModelUnavailable`, which the
   doc-review, refactor and on-stop tools skip with exit 0) only when no server is there:
   unknown host, no route, connection refused, or a lookup or connect that does not end in
@@ -2504,6 +2523,17 @@ version rather than a bare commit:
   `except (A, B):`, so 42 files keel ships were reported as unformatted. `make fmt`,
   `make fmt-check` and the commit hook name `py310`, keel's own floor. Both
   spellings pass, so a project that already reformatted its files changes nothing.
+- **A transport can import `src/app`.** `from app import X` in a transport found
+  `api/rest_fastapi/app.py` when an editable install listed `src/` after the entry
+  script's folder, and always under the end-to-end server. `project_imports` puts
+  the checkout, `scripts/` and `src/` ahead of the checkout's other folders, and the
+  tests start the app under the name and the import path `serve.py` gives it, `api.rest_fastapi.app:app`, so an import inside a
+  startup or a handler finds the package too. Shipped tests put the transport's
+  folder last on the import path, so a test of `src/app` run after them finds the
+  package. A server started as `app:app` from the transport's folder still takes
+  the name. `serve.py` no longer blames the port alone for a failed startup, `make
+  help` says which frontend proxies `/api`, and the README lists each file that
+  replacing the example touches.
 - Keel's own checks no longer pass or flag code wrongly in several cases: a `pytestmark` change whose order cannot be read now counts as not running, gate scope follows every import form and ignores a hook's trailing comment, aliased `closing` and `dataclass` imports are recognised, only the compared fields of a dictionary case count as expected answers, a FIFO at the refactor journal lock path is refused without blocking, and the generate-and-upgrade guide in a new project states which Python `scripts/` is held to.
 - `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
   `models.IncompleteReply` instead of returning it as an answer. In the evals, a recorded

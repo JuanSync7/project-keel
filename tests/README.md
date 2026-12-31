@@ -261,7 +261,10 @@ its end, resolved against the importer's own directory,
 then `scripts/`, then the repo root, so `from scripts import x` and
 `from scripts.x import y` are followed too. When a script starts importing a
 new sibling, every copy then still starts; a hand-kept list stops with
-`ModuleNotFoundError` in each fixture that copies the script. A listed file
+`ModuleNotFoundError` in each fixture that copies the script. A test that runs
+the REST app copies the transport's whole folder with
+`script_copy.copy_transport`, so a module the project put beside `app.py` comes
+too. A listed file
 that does not exist raises, naming it. An import of the project that no file
 holds raises, naming the importer and the module, instead of being skipped. An
 import made through `importlib` or `__import__`, or found through a `sys.path`

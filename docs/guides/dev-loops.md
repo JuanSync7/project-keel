@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-29
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -470,7 +470,8 @@ key and two runs never collide. It is ready when `e2e.server.probe_path`
 every `e2e.server.probe_interval_s` (`0.1`); each request is bounded by
 `e2e.server.request_timeout_s` (`30`); and its process group gets SIGTERM, then
 SIGKILL after `e2e.server.stop_timeout_s` (`10`), even when the scenario
-fails, and when SIGTERM or SIGHUP ends the test run itself. An MCP scenario takes `mcp_session`, which speaks JSON-RPC to the real
+fails, and when SIGTERM or SIGHUP ends the test run itself. The app starts with
+the variables `e2e.server.env` and `e2e.server.secret_env` give it. An MCP scenario takes `mcp_session`, which speaks JSON-RPC to the real
 server over its stdio with `e2e.mcp_env` added to its environment. A marker
 counts only on a test pytest collects or in a `pytestmark`; one anywhere
 else is red. An endpoint

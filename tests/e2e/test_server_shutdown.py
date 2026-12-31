@@ -172,7 +172,7 @@ def test_pipe_closed_before_watcher_start_still_stops_the_server(tmp_path):
     os.close(parent_write)
     try:
         proc = subprocess.Popen(
-            [sys.executable, "-", str(parent_read)],
+            [sys.executable, "-", str(parent_read), "0"],
             stdin=subprocess.PIPE,
             cwd=str(tmp_path),
             env=build_child_env(root=str(_ROOT)),
@@ -219,7 +219,9 @@ def test_the_rest_server_exits_zero_on_sigterm():
         proc = subprocess.Popen(
             [sys.executable, str(serve), "--host", host, "--port", str(port)],
             cwd=str(_ROOT),
-            env=build_child_env(root=str(_ROOT)),
+            env=build_child_env(
+                root=str(_ROOT), extra=live_server.server_env(str(_ROOT))
+            ),
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,

@@ -113,6 +113,17 @@ def test_a_sibling_import_is_carried_and_an_unimported_one_is_not(tmp_path):
     assert not (dest / "scripts" / "unused.py").exists()
 
 
+def test_a_transport_copy_carries_a_module_the_project_put_beside_the_app(tmp_path):
+    src, dest = tmp_path / "src", tmp_path / "dest"
+    _tree(src, {"api/rest_fastapi/app.py": "", "api/rest_fastapi/mine/own.py": ""})
+    (src / "src").mkdir()
+    (src / "scripts").mkdir()
+    script_copy.copy_transport(dest, src)
+    assert (dest / "api/rest_fastapi/mine/own.py").is_file()
+    assert (dest / "src").resolve() == src / "src"
+    assert (dest / "scripts").resolve() == src / "scripts"
+
+
 def test_the_copy_starts_where_a_copy_of_the_list_alone_does_not(tmp_path):
     src, dest, bare = tmp_path / "src", tmp_path / "dest", tmp_path / "bare"
     _tree(src, _SIBLINGS)
@@ -482,26 +493,6 @@ _COPY_EXEMPTIONS = {
         "_project",
         "str(_CASES / ('case_%s.py' % case))",
     ): "Fault-injection test cases are copied verbatim; the harness imports use the helper.",
-    (
-        "integration/test_transport_imports_gate.py",
-        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
-        "_ROOT / name",
-    ): "The scratch app reads the real src and scripts through links; the documented wiring under test names modules the copied files do not import.",
-    (
-        "integration/test_transport_imports_gate.py",
-        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
-        "_ROOT / 'api/rest_fastapi/schemas.py'",
-    ): "The path-loaded app reads its schemas beside itself; everything it imports comes through the src and scripts links.",
-    (
-        "integration/test_transport_imports_gate.py",
-        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
-        "_ROOT / 'api/rest_fastapi/aad'",
-    ): "The documented wiring imports the adapter package from its place beside the scratch app; the case tests that path, not a copy of it.",
-    (
-        "unit/api/test_rest_serve.py",
-        "_run_symlinked_entry",
-        "_SERVE.parent / name",
-    ): "API transport files form a minimal symlinked entry fixture with malformed config.",
     (
         "integration/test_copier_job_conflict_refusal.py",
         "test_the_completeness_check_goes_red_when_a_declaration_is_removed",

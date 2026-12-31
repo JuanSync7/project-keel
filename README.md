@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -181,8 +181,15 @@ Decline `containers` there to remove template-owned container files and their
 documentation rows; project files and their directory labels stay. When the
 directory stays, restore its line in the layout tree above and its rows in
 `docs/README.md`: the update removes both.
-Rename `src/backend/example_feature/` to your first real package, with its test
-and the import in `src/backend/__init__.py`.
+Add your own routes and startup code in `api/rest_fastapi/project_api.py`, which
+`app.py` mounts and no update touches
+([how](api/rest_fastapi/README.md#your-own-routes-and-startup)).
+Replacing the example, `src/backend/example_feature/`, also touches
+`src/backend/__init__.py`, `src/app/__main__.py`, `demo/run_demo.py`,
+`api/grpc/server.py`, the `/things` route in `api/rest_fastapi/app.py` with its
+`schemas.py`, `docs/specs/example-feature.md` with its link in `docs/README.md`,
+and the tests that name them: `tests/unit/backend/test_example_feature.py`,
+`tests/unit/api/test_rest_app.py` and `tests/e2e/test_rest_over_socket.py`.
 
 Keep `models/` even if you call no model: `agents/`, `evals/`, `mcp/` and
 `scripts/` import it, so without it `make typecheck` and the tests fail.

@@ -129,7 +129,7 @@ def build_aad_router(
         operation_id="ask",
         dependencies=[Depends(auth_dependency)] if auth_dependency is not None else [],
     )
-    def ask(body: _AskBody) -> dict:
+    def ask(body: _AskBody) -> dict[str, Any]:
         reply = surface.ask(body.question)
         return {
             "answer": reply.answer,
@@ -139,7 +139,7 @@ def build_aad_router(
         }
 
     @router.get(health_path)
-    def health() -> dict:
+    def health() -> dict[str, Any]:
         return surface.health()
 
     return router

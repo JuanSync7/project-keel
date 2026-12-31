@@ -1,0 +1,6 @@
+- **A service that needs a secret to start passes the shipped tests.**
+  config/project.json `e2e.server.env` gives each REST server a test starts its
+  plain variables, and `e2e.server.secret_env` names the ones whose value the
+  harness makes at random for each server. A scenario reads them from
+  `rest_server.env` and sends a header with `request(..., headers=...)`. The
+  committed-secret gate judges each of those names, so a value for one is red.
