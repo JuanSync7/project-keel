@@ -907,6 +907,7 @@ def test_the_readme_tree_names_only_the_ci_files_that_ship(answer: str) -> None:
         .render(
             ci_pipeline=answer,
             optional_surfaces=[],
+            transports=[],
             project_name="p",
             project_slug="p",
             project_title="P",
