@@ -7143,6 +7143,8 @@ def _write_call(module, node, spelled):
     def is_one_of(names):
         return spelled in names or bool(origins) and all(o in names for o in origins)
 
+    if is_one_of(("os.open", "open", "io.open")) and _opens_null_device(module, node):
+        return None
     if is_one_of(("os.open",)):
         flags = node.args[1:2] + [k.value for k in node.keywords if k.arg == "flags"]
         named = {
@@ -7170,6 +7172,22 @@ def _write_call(module, node, spelled):
         what = _open_write(node, 0)
         return "Path()." + what if what else None
     return "Path().%s" % func.attr if func.attr in _PATH_WRITES else None
+
+
+def _opens_null_device(module, node):
+    """True when the file the open call *node* names is the null device, which
+    keeps nothing: `os.devnull` as any import binds it, or its literal path."""
+    named = node.args[:1] or [
+        k.value for k in node.keywords if k.arg in ("file", "path")
+    ]
+    if not named:
+        return False
+    if _literal_str(named[0]) == "/dev/null":
+        return True
+    origins = _imported_as(module, named[0])
+    return bool(origins) and all(
+        o in ("os.devnull", "os.path.devnull") for o in origins
+    )
 
 
 def _imported_as(module, node):

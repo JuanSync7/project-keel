@@ -2689,6 +2689,10 @@ version rather than a bare commit:
   module again. Within one reading a document is scanned once and a module
   parsed once, and a node's neighbours are found without indexing the corpus
   again for every node.
+- **Opening the null device is not a write (`check_V`).** A script that states
+  `effect: read-only` and opens `os.devnull` or `/dev/null` through `open`,
+  `io.open` or `os.open`, as Python's own advice for a closed pipe does, passes
+  the gate.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
