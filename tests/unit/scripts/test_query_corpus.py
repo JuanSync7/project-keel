@@ -649,7 +649,7 @@ def _zebra(**fields):
         (_zebra(parent=[]), "node 0 `parent` is not a string or null"),
         (_zebra(links=[5]), "node 0 `links` is not a list of objects"),
         (_zebra(children=[{}]), "node 0 `children` is not a list of strings"),
-        (b"[" * 100000, "nested too deeply to parse"),
+        (b"[" * 100000 + b"]" * 100000, "nested too deeply to parse"),
     ],
     ids=[
         "nodes-missing",

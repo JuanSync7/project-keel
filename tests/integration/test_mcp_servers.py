@@ -214,7 +214,7 @@ def test_qa_retrieval_refusals_name_the_checkout_without_a_host_path(
                 "json": b"{bad json",
                 "utf8": b"\xff",
                 "shape": b'{"nodes": false}',
-                "depth": b"[" * 100000,
+                "depth": b"[" * 100000 + b"]" * 100000,
             }[fault]
         )
     monkeypatch.setitem(registry._REGISTRY, "fake", _Counted)
