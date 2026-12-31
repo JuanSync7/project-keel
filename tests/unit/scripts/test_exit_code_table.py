@@ -470,6 +470,12 @@ def test_an_entry_function_is_a_status_even_when_its_return_is_invalid():
             {"OK"},
             False,
         ),
+        (
+            "import exit_codes\n\ndef main():\n"
+            "    return exit_codes.refused_arguments(stop, 'c')\n",
+            {"OK", "USAGE"},
+            False,
+        ),
     ],
 )
 def test_read_script_follows_the_grammar_to_members(tmp_path, body, names, passes):
@@ -707,6 +713,8 @@ def test_passthrough_cycles_add_no_script_chosen_status(
         "def _run():\n    rc: int = subprocess.call(['x'])\n"
         "    rc |= 1\n    other = rc\n    return other\n",
         "def _run():\n    return max(subprocess.call(['x']), default=1)\n",
+        "import exit_codes\n\ndef _run():\n"
+        "    return exit_codes.refused_arguments(stop, 'c')\n",
         "def _run(n):\n    if n:\n        return _run(0)\n"
         "    if bad:\n        return 1\n    return subprocess.call(['x'])\n",
     ],
@@ -728,6 +736,7 @@ def test_passthrough_cycles_add_no_script_chosen_status(
         "augmented-addition",
         "augmented-indirect",
         "builtin-keyword",
+        "refused-arguments",
         "recursive-mix",
     ],
 )

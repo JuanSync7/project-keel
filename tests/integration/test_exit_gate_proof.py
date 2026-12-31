@@ -1590,6 +1590,16 @@ def test_a_blank_part_of_fail_is_a_finding(tmp_path):
     assert len(findings) == 1 and "`fail` has a blank `next_step`" in findings[0]
 
 
+def test_a_blank_next_step_after_refused_arguments_is_a_finding(tmp_path):
+    source = (
+        "import exit_codes\n\ndef answer(stop):\n"
+        "    return exit_codes.refused_arguments(stop, ' ')\n"
+    )
+    root = _tree(tmp_path, extra={"scripts/lib.py": source})
+    (finding,) = helper_findings(root)["findings"]
+    assert "`refused_arguments` has a blank `next_step`" in finding
+
+
 @pytest.mark.parametrize(
     "call",
     [

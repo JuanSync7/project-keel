@@ -72,7 +72,7 @@ import config_loader  # the one reader of config/project.json
 import git_tree  # the one definition of what git lists
 import run_date  # the one date a whole run calls today
 from child_env_entry import child_env_errors
-from exit_codes import ExitCode, finish, passthrough, report
+from exit_codes import ExitCode, finish, passthrough, refused_arguments, report
 
 resource_limits = importlib.import_module("scripts.resource_limits")
 
@@ -647,10 +647,11 @@ def _shown(text):
     return config_loader.shown(text, bare=True)
 
 
+_REFUSED = "gate_evidence: refused before any goal ran"
+
+
 def _refuse(message, next_step):
-    return report(
-        ExitCode.USAGE, "gate_evidence: refused before any goal ran", message, next_step
-    )
+    return report(ExitCode.USAGE, _REFUSED, message, next_step)
 
 
 def _git_refusal(policy, exc):
@@ -671,11 +672,9 @@ def main(argv=None, runner=None, clock=None):
     try:
         args, command = _parse(sys.argv[1:] if argv is None else argv)
     except SystemExit as exc:
-        # argparse ends the process itself: status 0 after --help, and a
-        # usage error it has already written to stderr otherwise.
-        if not exc.code:
-            return ExitCode.OK
-        return _refuse("argparse refused the arguments above", usage)
+        return refused_arguments(
+            exc, usage, _REFUSED, "argparse refused the arguments above"
+        )
     root = os.getcwd()
     if not _GATE.fullmatch(args.gate):
         return _refuse(

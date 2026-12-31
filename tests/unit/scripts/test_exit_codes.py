@@ -12,6 +12,7 @@ The module must parse on the oldest Python a commit hook uses, and runs there wh
 host has one.
 """
 
+import argparse
 import ast
 import io
 import json
@@ -101,7 +102,7 @@ def test_the_enum_is_closed_unique_and_every_member_says_what_it_means_and_what_
         ExitCode(4)
     assert sorted(exit_codes.__all__) == sorted(
         ["BlankMessagePart", "ExitCode", "PassedThrough", "fail", "finish"]
-        + ["passthrough", "path_argument", "report"]
+        + ["passthrough", "path_argument", "refused_arguments", "report"]
     )
 
 
@@ -460,3 +461,18 @@ def test_the_helper_runs_on_an_old_host_interpreter_when_there_is_one():
     assert done.returncode == member, done.stderr
     ending = exit_line.read(done.stderr.decode("utf-8"))
     assert (ending.before, ending.meaning) == ("", "a: b; c") and done.stdout == b""
+
+
+def test_an_argparse_exit_is_ok_after_help_and_usage_with_the_next_step(capsys):
+    """argparse ends the process itself; `main` answers with a status instead."""
+    parser = argparse.ArgumentParser(prog="tool")
+    codes = []
+    for argv in (["--help"], ["three"]):
+        with pytest.raises(SystemExit) as stop:
+            parser.parse_args(argv)
+        capsys.readouterr()
+        codes.append(exit_codes.refused_arguments(stop.value, "call it as `tool`"))
+    assert codes == [exit_codes.ExitCode.OK, exit_codes.ExitCode.USAGE]
+    assert capsys.readouterr().err == (
+        "argparse refused the arguments above: the command line; call it as `tool`\n"
+    )
