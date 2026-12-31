@@ -877,7 +877,10 @@ _INVENTORY = {
         "the one counted listing globs the ADR directory of a temporary copy to pick a file to rewrite; the copy itself is a shutil.copytree the scan does not count, which leaves out what the one reader returns for the real checkout (left_out_trees) and is made a git work tree so a declared entry is honoured",
     ),
     "tests/integration/test_ci_pipeline_gate_proof.py": (
-        (("_unbounded_jobs", "folder.glob('*.yml')"),),
+        (
+            ("_kept_credentials", "folder.glob('*.yml')"),
+            ("_unbounded_jobs", "folder.glob('*.yml')"),
+        ),
         "not-source",
         "lists the named workflows folder and a scratch directory the test made",
     ),

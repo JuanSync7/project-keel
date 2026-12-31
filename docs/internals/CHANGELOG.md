@@ -3026,6 +3026,15 @@ version rather than a bare commit:
   as the bytes that arrived pass the limit. `api/edge_nginx/nginx.conf` now
   states the same number. A project whose clients send larger bodies raises
   both, or gets 413 after the update.
+- **Every action in keel's workflows is pinned to a commit.** The workflows a
+  project receives (`ci.yml`, `pages.yml`, `scheduled.yml`) and keel's own
+  named `actions/*` by a major tag, which can be moved to other code. Each now
+  names the full commit id with its version in a comment, and no checkout
+  keeps the run's token for later steps (`persist-credentials: false`).
+  Dependabot raises the ids in keel, and `copier update` carries them to a
+  project. **Action:** a step you added that pushes from one of these
+  workflows needs a token of its own. A project's own workflows may still name
+  a platform action by tag.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

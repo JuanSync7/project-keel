@@ -57,6 +57,41 @@ def test_every_job_of_every_github_workflow_keel_ships_has_a_timeout(tmp_path):
     assert _unbounded_jobs(tmp_path) == (["w.yml a", "w.yml b"], ["w.yml b"])
 
 
+def _kept_credentials(folder):
+    """(checkouts read, `<file> <job>` for each that leaves the run's token in
+    the checkout's git config) over every workflow file in *folder*."""
+    yaml = optional_deps.importorskip("yaml", extra="dev")
+    read, kept = 0, []
+    for path in sorted(folder.glob("*.yml")):
+        for job_id, job in yaml.safe_load(path.read_text("utf-8"))["jobs"].items():
+            for step in job["steps"]:
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    read += 1
+                    if step.get("with", {}).get("persist-credentials") is not False:
+                        kept.append("%s %s" % (path.name, job_id))
+    return read, kept
+
+
+def test_every_github_workflow_keel_has_pins_each_action_and_keeps_no_token(tmp_path):
+    """A tag can be moved to other code; a commit id cannot. No workflow here
+    pushes, so none needs the token a checkout stores for later steps. Judged in
+    the template only, over the files a project receives and keel's own."""
+    if not (_ROOT / "copier.yml").is_file():
+        pytest.skip("a generated project: keel's workflows are judged in keel")
+    assert ci_adapters.workflow_faults(_ROOT, platform_tags=False) == []
+    read, kept = _kept_credentials(_ROOT / ".github/workflows")
+    assert read and kept == []
+
+    folder = tmp_path / ".github/workflows"
+    folder.mkdir(parents=True)
+    (folder / "w.yml").write_text(
+        "permissions: {}\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n"
+    )
+    (fault,) = ci_adapters.workflow_faults(tmp_path, platform_tags=False)
+    assert "w.yml" in fault and "actions/checkout@v7" in fault
+    assert _kept_credentials(folder) == (1, ["w.yml a"])
+
+
 def test_read_only_project_pages_job_needs_no_keel_job_names(
     tmp_path: Path,
 ) -> None:
@@ -455,8 +490,8 @@ _GITHUB_SHAPE_FAULTS = [
     ),
     (
         "extra setup step",
-        "      - uses: actions/setup-python@v6\n",
-        "      - run: echo bypass\n      - uses: actions/setup-python@v6\n",
+        "      - uses: actions/setup-python@",
+        "      - run: echo bypass\n      - uses: actions/setup-python@",
         "jobs.test.steps.2",
     ),
     (
