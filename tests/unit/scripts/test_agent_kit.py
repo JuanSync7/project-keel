@@ -26,11 +26,13 @@ import changed_cache  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
+import script_copy  # noqa: E402
 import source_tree  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
 _LOCK = ".agent-kit-lock.json"
+_TOOL = ".agents/agent-kit-sync"
 _PAGE = agent_kit.SKILLS + "/probe/SKILL.md"
 
 
@@ -71,8 +73,7 @@ def source(tmp_path):
 @pytest.fixture
 def project(tmp_path):
     root = tmp_path / "project"
-    (root / ".agents").mkdir(parents=True)
-    shutil.copy2(_ROOT / agent_kit.TOOL, root / agent_kit.TOOL)
+    script_copy.copy_with_imports(root, _ROOT, [_TOOL])
     _git(root, "init", "-q")
     return root
 

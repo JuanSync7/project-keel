@@ -55,7 +55,9 @@ does.
 
 While a copy is as the lock records, no other gate about how this repository writes its
 own files reads it: `scripts/changed_cache.py` `left_out_trees` leaves its folder out. The
-committed-secret gate and the secret scanner read it like any other file.
+committed-secret gate and the secret scanner read it like any other file. ruff leaves out
+all of `.agents/skills/`, edited or not, by `extend-exclude` in `pyproject.toml`, so its
+commit hook does not rewrite a copy.
 
 ## Take a newer version
 
