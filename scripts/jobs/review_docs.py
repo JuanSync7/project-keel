@@ -48,7 +48,12 @@ import git_tree  # noqa: E402
 import run_date  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from markdown_reader import INLINE_CODE, unfenced_lines  # noqa: E402
+from markdown_reader import (  # noqa: E402
+    INLINE_CODE,
+    _row_cells,
+    _text_tables,
+    unfenced_lines,
+)
 
 ROOT = os.path.dirname(_SCRIPTS)
 # Every file this judge reads is found at run time (the Markdown walk); the
@@ -96,6 +101,9 @@ def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today
     stands in for datetime.date.today. With no mapping, SOURCE_DATE_EPOCH
     comes from the process and `run_date.today` reads its declared variable
     through the config loader."""
+    if root is not None and not os.fspath(root).strip():
+        raise DateSourceError("the root directory is empty")
+    checkout = ROOT if root is None else root
     if argv_today is not None:
         if not config_loader.is_iso_date(argv_today):
             raise DateSourceError(
@@ -121,9 +129,7 @@ def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today
             ) from exc
         return moment.date()
     try:
-        return run_date.today(
-            environ, run_date.load(root or ROOT), clock, root=root or ROOT
-        )
+        return run_date.today(environ, run_date.load(checkout), clock, root=checkout)
     except run_date.RunDateConfigError as exc:
         raise DateSourceError(str(exc), exc.remedy) from exc
     except run_date.RunDateError as exc:
@@ -142,7 +148,8 @@ def git_argv(root, *args, filter_drivers=None):
     except git_tree.NoGitError as exc:
         raise FileNotFoundError(errno.ENOENT, "git is not installed", "git") from exc
     except git_tree.GitFailedError as exc:
-        if exc.returncode is not None:
+        # A GitConfigError carries no status either, and its callers catch it.
+        if exc.returncode is not None or isinstance(exc, GitConfigError):
             raise
         # The spawn failed for another reason; its message says which.
         raise OSError("git could not be started: %s" % exc.stderr) from exc
@@ -188,9 +195,12 @@ def git_output(root, *args, filter_drivers=None):
 
 
 def printable(path):
-    """*path* for a line of output: a byte that is not UTF-8 is written as an
-    escape, since stdout refuses the surrogate os.fsdecode holds it as."""
-    return path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    """*path* for a line of stdout: a byte that is not UTF-8, and a character
+    stdout's encoding lacks (an ASCII locale), are written as escapes, since
+    stdout would raise UnicodeEncodeError for either."""
+    text = path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return text.encode(encoding, "backslashreplace").decode(encoding)
 
 
 def updated_fault(text):
@@ -250,12 +260,16 @@ def updated_span(text):
 
 def _frontmatter_updated(path):
     """The frontmatter `updated:` value of a Markdown file, or None when it is
-    not stamped (see `updated_span`), or an UpdatedFault when the block is
-    malformed."""
+    deleted or not stamped (see `updated_span`), or an UpdatedFault when the
+    block is malformed or the file cannot be opened."""
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
-    except (OSError, ValueError):  # noqa: DROP001 -- None when there is no readable stamp, as documented
+    except (FileNotFoundError, NotADirectoryError):  # noqa: DROP001 -- a deleted document carries no stamp, as documented
+        return None
+    except OSError as exc:
+        return UpdatedFault("the file cannot be read: %s" % (exc.strerror or exc))
+    except ValueError:  # noqa: DROP001 -- text that is not UTF-8 has no readable stamp, as documented
         return None
     fault = updated_fault(text)
     if fault:
@@ -535,9 +549,6 @@ _BLOCK_MARK = re.compile(r"^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|#{1,6}\s+
 _SENTENCE_END = re.compile(r"[.!?][*_)\"'\u201d]*$")
 # The same stop inside a line, with the blanks before the next sentence.
 _SENTENCE_BREAK = re.compile(r"[.!?][*_)\"'\u201d]*\s+")
-# A table row's cell border: a pipe that an odd run of backslashes does not
-# escape, as GitHub's table grammar reads it.
-_CELL_BORDER = re.compile(r"(?<!\\)(?:\\\\)*\|")
 # A step's number quoted or parenthesised in prose ("2. Now run X") is not a
 # sentence end: on this tree every reported opener was the "Now" after one,
 # measured. Only that shape: a sentence that ends in a number ("added in
@@ -562,16 +573,27 @@ def thought_openers(text):
     are left out; a code span is read as one word."""
     out = []
     previous = None
+    rows = {
+        at: (row, len(_row_cells(table[0][1])[1]))
+        for table in _text_tables(text)
+        for at, row in table
+    }
     for i, raw in enumerate(unfenced_lines(text), 1):
         line = INLINE_CODE.sub(_SPAN_WORD, raw)
         if not line.strip():
             previous = None
             continue
-        if line.lstrip().startswith("|"):
-            for cell in table_cells(line):
-                out.extend(
-                    (i, s) for s in _sentences(_OWN_NUMBER.sub("", cell.strip()))
-                )
+        if i in rows or line.lstrip().startswith("|"):
+            # Split a table row as written (a pipe inside a code span splits
+            # it) and drop the cells past its header's width, as GitHub does.
+            # A pipe-led line in no table keeps every cell, and so does a row
+            # a template tag opens: the tag is no cell of the rendered row.
+            row, width = rows.get(i, (line, None))
+            if row.lstrip().startswith("{%"):
+                width = None
+            for cell in _row_cells(row)[1][:width]:
+                segment = INLINE_CODE.sub(_SPAN_WORD, cell).strip()
+                out.extend((i, s) for s in _sentences(_OWN_NUMBER.sub("", segment)))
             previous = None
             continue
         mark = _BLOCK_MARK.match(line)
@@ -582,22 +604,6 @@ def thought_openers(text):
         out.extend((i, s) for s in sentences[1:])
         previous = line.rstrip()
     return out
-
-
-def table_cells(row):
-    """The cells of the table *row*, split at each unescaped pipe, the outer
-    border's empty ends left out."""
-    text = row.strip()
-    cells, last = [], 0
-    for border in _CELL_BORDER.finditer(text):
-        cells.append(text[last : border.end() - 1])
-        last = border.end()
-    cells.append(text[last:])
-    if text.startswith("|"):
-        cells = cells[1:]
-    if cells and not cells[-1].strip() and len(cells) > 1:
-        cells = cells[:-1]
-    return cells
 
 
 def _sentences(text):
@@ -699,7 +705,7 @@ _ROSTER_HEADING = "## What ships here"
 def roster_rows(root):
     """[{path, member, line, not_for}] for every row of every `## What ships here`
     table: the facts the doc reviewer judges (is the `Not for` cell true?). The
-    table is the first pipe table under the heading, before the next `## `."""
+    table is the first GFM table under the heading, before the next `## `."""
     out = []
     for dirpath, _dirnames, filenames in _walked(root):
         if "README.md" not in filenames:
@@ -707,35 +713,33 @@ def roster_rows(root):
         full = os.path.join(dirpath, "README.md")
         try:
             with open(full, encoding="utf-8") as fh:
-                lines = fh.read().split("\n")
+                text = fh.read()
         except (OSError, ValueError):  # noqa: DROP001 -- an advisory review: a README it cannot read gives it nothing to judge
             continue
         relpath = os.path.relpath(full, root).replace(os.sep, "/")
+        lines = unfenced_lines(text)
         if _ROSTER_HEADING not in lines:
             continue
-        start = lines.index(_ROSTER_HEADING)
-        header, not_for = None, None
-        for i in range(start + 1, len(lines)):
-            line = lines[i]
-            if line.startswith("## "):
+        start = lines.index(_ROSTER_HEADING) + 1
+        end = next(
+            (i for i in range(start, len(lines)) if lines[i].startswith("## ")),
+            len(lines),
+        )
+        for table in _text_tables(text):
+            if start < table[0][0] <= end:
                 break
-            if not line.startswith("|"):
-                if header is not None and line.strip() == "":
-                    break
-                continue
-            cells = [c.strip() for c in table_cells(line)]
-            if header is None:
-                header = [c.lower() for c in cells]
-                not_for = header.index("not for") if "not for" in header else None
-                continue
-            if set(line.replace("|", "").strip()) <= set("-: "):
-                continue  # the rule line
+        else:
+            continue
+        header = [c.strip().lower() for c in _row_cells(table[0][1])[1]]
+        not_for = header.index("not for") if "not for" in header else None
+        for at, row in table[2:]:
+            cells = [c.strip() for c in _row_cells(row)[1]]
             member = cells[0].strip("`").rstrip("/") if cells else ""
             out.append(
                 {
                     "path": relpath,
                     "member": member,
-                    "line": i + 1,
+                    "line": at,
                     "not_for": cells[not_for]
                     if not_for is not None and len(cells) > not_for
                     else "",
@@ -846,7 +850,7 @@ def _main(argv=None):
         for p, n, m in () if args.strict else mentions:
             print(
                 "MENTION %s:%d: `%s` resolves to nothing (advisory)"
-                % (printable(p), n, m)
+                % (printable(p), n, printable(m))
             )
         for p, n, ph in openers or ():
             print(

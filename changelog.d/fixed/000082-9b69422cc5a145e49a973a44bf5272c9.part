@@ -1,0 +1,1 @@
+- `make trace` and the end-to-end coverage gate read markers added to `pytestmark` by `.append`, `.extend` or `.insert`.

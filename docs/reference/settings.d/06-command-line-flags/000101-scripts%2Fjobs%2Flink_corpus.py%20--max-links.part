@@ -1,1 +1,1 @@
-| `scripts/jobs/link_corpus.py --max-links` | integer | `8` | a whole number | `scripts/jobs/link_corpus.py` | Max edges per node. | building nodes: `scripts/jobs/build_corpus.py` | always |
+| `scripts/jobs/link_corpus.py --max-links` | integer | `8` | a whole number, 0 or more | `scripts/jobs/link_corpus.py` | Max edges per node. | building nodes: `scripts/jobs/build_corpus.py` | always |

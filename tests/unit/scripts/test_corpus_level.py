@@ -31,6 +31,25 @@ import corpus_level  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("directory", ["", "sub"])
+def test_markdown_walk_refuses_an_unlistable_directory(
+    tmp_path, monkeypatch, directory
+):
+    blocked = tmp_path / directory
+    blocked.mkdir(exist_ok=True)
+    (tmp_path / "top.md").write_text("top", encoding="utf-8")
+    scandir = os.scandir
+
+    def list_directory(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(13, "directory cannot be listed", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", list_directory)
+    with pytest.raises(PermissionError, match="directory cannot be listed"):
+        corpus_level.walk_markdown(str(tmp_path))
+
+
 @pytest.mark.parametrize("fault", [FileNotFoundError, NotADirectoryError])
 def test_vanished_directory_is_absent_from_the_walk(tmp_path, monkeypatch, fault):
     gone = tmp_path / "gone"
@@ -865,3 +884,28 @@ def test_raw_template_content_cannot_reset_an_enclosing_branch():
     assert corpus_level.duplicate_frontmatter_keys(text, template=True) == [
         (6, "owner")
     ]
+
+
+def test_markdown_walk_of_a_missing_root_lists_nothing(tmp_path):
+    assert corpus_level.walk_markdown(str(tmp_path / "absent")) == []
+
+
+def test_markdown_walk_of_a_file_as_the_root_is_refused(tmp_path):
+    _write(tmp_path, "doc.md", "body")
+    with pytest.raises(NotADirectoryError):
+        corpus_level.walk_markdown(str(tmp_path / "doc.md"))
+
+
+def test_markdown_walk_skips_a_directory_removed_during_the_walk(tmp_path, monkeypatch):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    _write(tmp_path, "kept/doc.md", "body")
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(gone):
+            raise FileNotFoundError(2, "directory disappeared", str(gone))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+    assert corpus_level.walk_markdown(str(tmp_path)) == ["kept/doc.md"]

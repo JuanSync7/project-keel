@@ -1,0 +1,1 @@
+- Refuse an ordinary step result that is neither a dict nor `None` with a `TypeError` naming the step and the type, through one validator on both engines.

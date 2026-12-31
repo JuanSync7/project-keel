@@ -1,11 +1,8 @@
 """
-title: Integration — the gate against shadowed project imports reads each sys.path form
+title: Integration — the test-package import gate catches each planted fault
 kind: tests
 layer: n/a
-summary: Proves which sys.path roots the gate against shadowed project imports resolves, and that it refuses every other form by its source location and expression.
-
-The gate itself, test_test_package_imports.py, ships to projects; its proof stays in the
-template (ADR K-0033).
+summary: Proves that the gate test_test_package_imports.py can fail: each way a test package can shadow a project import is reported. The gate itself, test_test_package_imports.py, ships to projects; its proof stays in the template (ADR K-0033).
 """
 
 import pytest

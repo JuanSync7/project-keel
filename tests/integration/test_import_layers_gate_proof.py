@@ -63,6 +63,9 @@ _BLOCK = st.LAYERS_BLOCK
 # --- fixtures: each rule can fail ---------------------------------------------------
 
 
+_NESTED_ROOTS = ["", "scripts/", "scripts/jobs/"]
+
+
 def _project(
     tmp_path: Path,
     files: dict[str, str],
@@ -262,6 +265,43 @@ def test_dual_import_gate_requires_a_module_scope_call(
     )
     findings = dual_import_findings(root)
     assert len(findings) == 1 and findings[0].startswith("scripts/fresh.py:"), findings
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("fresh", "scripts.jobs.fresh"), ("fresh", "jobs.fresh")],
+)
+def test_dual_import_gate_pairs_a_nested_script(
+    tmp_path: Path, first: str, second: str
+) -> None:
+    root = _project(
+        tmp_path,
+        {
+            "scripts/jobs/fresh.py": "class Value: pass\n",
+            "caller.py": f"import {first}\nimport {second}\n",
+        },
+        roots=_NESTED_ROOTS,
+    )
+    assert dual_import_findings(root) == [
+        "scripts/jobs/fresh.py: call module_identity.register_module(__name__, "
+        f"__file__); {first} imported at caller.py:1; "
+        f"{second} imported at caller.py:2"
+    ]
+
+
+def test_a_bare_name_an_earlier_root_holds_is_not_the_nested_script(
+    tmp_path: Path,
+) -> None:
+    root = _project(
+        tmp_path,
+        {
+            "scripts/fresh.py": "",
+            "scripts/jobs/fresh.py": "",
+            "caller.py": "import fresh\nimport scripts.jobs.fresh\n",
+        },
+        roots=_NESTED_ROOTS,
+    )
+    assert dual_import_findings(root) == []
 
 
 _UPWARD = {

@@ -18,8 +18,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from test_pattern_allowlist_gate import (  # noqa: E402
     _FILE_CEILING,
     _SITE_CEILING,
@@ -27,6 +29,7 @@ from test_pattern_allowlist_gate import (  # noqa: E402
     reference_sites,
 )
 
+import script_copy  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -447,3 +450,60 @@ def test_wildcard_reexports_retain_regex_provenance(
     sources = {"src/bridge.py": "from re import *\n", "src/use.py": consumer}
     root = _project(tmp_path, sources)
     assert reference_sites(root, sorted(sources), ["", "src/"])["src/use.py"] == [2]
+
+
+def _copied_project(tmp_path):
+    """The three helpers, the live manifest declaring a packaged copy, and the
+    copy the writer made of them."""
+    root = tmp_path / "copied"
+    (root / "scripts").mkdir(parents=True)
+    (root / "config").mkdir()
+    script_copy.copy_with_imports(
+        root,
+        _ROOT,
+        [
+            "scripts/child_env.py",
+            "scripts/config_loader.py",
+            "scripts/module_identity.py",
+        ],
+    )
+    manifest = json.loads((_ROOT / "config/project.json").read_text("utf-8"))
+    manifest["packaged_child_env"]["path"] = "src/prod/kce"
+    (root / "config/project.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert child_env_copy.main([], root=str(root)) == ExitCode.OK
+    return root, manifest
+
+
+def _spoil(root, how):
+    """Break the copy's standing: edit it, leave it behind its source, or place
+    another file in its folder."""
+    if how == "extra":
+        (root / "src/prod/kce/scripts/placed.py").write_text(_PLACED, encoding="utf-8")
+    else:
+        base = "src/prod/kce/" if how == "edited" else ""
+        with open(root / (base + "scripts/child_env.py"), "ab") as fh:
+            fh.write(b"# one more line\n")
+
+
+_PLACED = "import re\nre.search('x', 'y')\n"
+
+
+@pytest.mark.parametrize("how", [None, "edited", "stale", "extra"])
+def test_a_packaged_copy_takes_its_sources_allowance_only_while_current(
+    tmp_path: Path, how: str | None
+) -> None:
+    root, _manifest = _copied_project(tmp_path)
+    if how:
+        _spoil(root, how)
+    additional, stale = _pattern_inventory(root)
+    in_copy = {line.split(":")[0] for line in additional if line.startswith("src/")}
+    want = set()
+    if how:
+        want = {
+            "src/prod/kce/scripts/child_env.py",
+            "src/prod/kce/scripts/config_loader.py",
+        }
+    if how == "extra":
+        want.add("src/prod/kce/scripts/placed.py")
+    assert in_copy == want, additional
+    assert not [line for line in stale if line.startswith("src/prod/")], stale

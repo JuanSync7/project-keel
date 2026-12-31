@@ -24,7 +24,9 @@ Exit 0 when nothing is owed and 1 when a check or `retired` error is. Exit 2 is 
 usage error, a refusal, a git failure or a failed update, with a partial report that
 is never an accepted one. Exit 13 means no file was seen or the conflict
 combinations exceed `audit.max_judged_trees`. Exit 14 is a refused audit setting.
-The "not checked" section names every proof the audit does not run.
+The "not checked" section names every proof the audit does not run. It also names
+the ignored inputs (top-most paths, at most 50 rows and a count of the rest) and the
+.jinja sources; these rows change no check and no exit code.
 
 No make target, hook or module of DEST runs in this process. Paths are checked when
 they are used; a link swapped just before a write is not caught. Keel-only: a
@@ -45,7 +47,7 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
+import stat
 import sys
 import tempfile
 from collections import Counter, namedtuple
@@ -100,6 +102,11 @@ SCRATCH_PREFIX = "keel-audit-"
 # The scratch tree's own name in a message, in place of its real path: the
 # path differs every run, and the report must not.
 SCRATCH_MASK = "<scratch>"
+IGNORED_INPUT_REASON = "git ignores this input: not copied; not judged"
+IGNORED_OVERFLOW_REASON = "git ignores additional inputs: not copied; not judged"
+# Rows of ignored inputs a report names before it counts the rest: a project can
+# ignore thousands, and the other not-checked rows must stay readable.
+IGNORED_ROWS_CAP = 50
 
 # What the audit does not prove, always printed: a cap or a skip that is not
 # named here is a silent one. (item, reason).
@@ -200,16 +207,38 @@ def _git(cwd, *args, binary=False):
         argv = review_docs.git_argv(cwd, *args)
     except review_docs.GitConfigError as exc:
         return 128, b"" if binary else "", "cannot list filter drivers: %s" % exc
-    proc = subprocess.run(
-        argv,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=not binary,
-        env=child_env.build_child_env(),
-    )
-    err = proc.stderr.decode("utf-8", "replace") if binary else proc.stderr
-    return proc.returncode, proc.stdout, err
+    # A NUL-separated listing carries file names, which must round-trip to the
+    # file system: replacing an undecodable byte would name another file.
+    paths = "-z" in args and not binary
+    text = not (binary or paths)
+    proc = _supervised(argv, cwd, None, " ".join(("git",) + args[:1]))
+    err = _as_text(proc.stderr)
+    if binary:
+        out = _raw(proc.stdout)
+    elif text:
+        out = _as_text(proc.stdout)
+    else:
+        out = os.fsdecode(_raw(proc.stdout))
+    return proc.returncode, out, err
+
+
+def _supervised(argv, cwd, extra, what):
+    """template_snapshot.run_child for the audit: a child past a limit is an
+    AuditError. Both streams keep every byte (surrogateescape)."""
+    try:
+        return template_snapshot.run_child(argv, cwd, extra, what, "surrogateescape")
+    except template_snapshot.SnapshotError as exc:
+        raise AuditError(str(exc)) from exc
+
+
+def _raw(stream):
+    return stream.encode("utf-8", "surrogateescape")
+
+
+def _as_text(stream):
+    """*stream* as text: a byte that is not UTF-8 replaced, newlines universal."""
+    text = _raw(stream).decode("utf-8", "replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def resolve_commit(commit):
@@ -535,7 +564,7 @@ def classify(base, ours, predicted, _prefix=""):
         base_json = json.dumps(b, sort_keys=True) if b is not _ABSENT else _ABSENT
         if predicted_json == ours_json:
             continue
-        if base is not None and ours_json != base_json and predicted_json != base_json:
+        if b is not _ABSENT and ours_json != base_json and predicted_json != base_json:
             changes.append(_change(key, "merges", b, o, p))
         else:
             changes.append(_change(key, "updates", b, o, p))
@@ -818,8 +847,8 @@ def update_refusal(dest):
 # retains the intersection and report examples, never every run's findings.
 Prediction = namedtuple(
     "Prediction",
-    "root before judged conflicts configs refused carried",
-    defaults=((),),
+    "root before judged conflicts configs refused carried uncopied",
+    defaults=((), frozenset()),
 )
 
 
@@ -903,14 +932,12 @@ def _failure(what, proc, scratch):
 
 
 def _run_child(argv, cwd, extra):
-    return subprocess.run(
-        argv,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=True,
-        env=child_env.build_child_env(extra=extra),
-    )
+    # A NUL-separated listing carries file names, kept byte for byte as in _git.
+    paths = "-z" in argv
+    proc = _supervised(argv, cwd, extra, os.path.basename(argv[0]))
+    proc.stdout = os.fsdecode(_raw(proc.stdout)) if paths else _as_text(proc.stdout)
+    proc.stderr = _as_text(proc.stderr)
+    return proc
 
 
 def _child(argv, cwd, extra, scratch, what):
@@ -1106,9 +1133,88 @@ def _copy_path(root, rel):
         raise AuditError(str(exc)) from exc
 
 
+def _unjudged_paths(dest: str, not_checked: list[dict[str, str]]) -> None:
+    """Append ignored input and template source names without changing a verdict."""
+    ignored = []
+    if _git_refusal(dest) is None:
+        code, out, err = _git(
+            dest,
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+            binary=True,
+        )
+        if code != 0:
+            raise _git_failed(dest, "listing ignored DEST inputs", err.strip())
+        ignored = sorted(
+            os.fsdecode(path)
+            for path in out.split(b"\0")
+            if path
+            and not any(
+                part in check_structure.IGNORE_DIRS
+                for part in os.fsdecode(path).split("/")[:-1]
+            )
+        )
+        not_checked.extend(
+            {
+                "item": path.encode("utf-8", "backslashreplace").decode("utf-8"),
+                "reason": IGNORED_INPUT_REASON,
+            }
+            for path in ignored[:IGNORED_ROWS_CAP]
+        )
+        if len(ignored) > IGNORED_ROWS_CAP:
+            not_checked.append(
+                {
+                    "item": "and %d more" % (len(ignored) - IGNORED_ROWS_CAP),
+                    "reason": IGNORED_OVERFLOW_REASON,
+                }
+            )
+    _template_sources(dest, not_checked, ignored=frozenset(ignored))
+
+
+def _template_sources(
+    dest: str,
+    not_checked: list[dict[str, str]],
+    *,
+    ignored: frozenset[str] = frozenset(),
+) -> None:
+    """Name template sources present before or after the predicted update."""
+    for directory, dirs, files in os.walk(dest):
+        dirs[:] = sorted(
+            name
+            for name in dirs
+            if name not in check_structure.IGNORE_DIRS
+            and not os.path.lexists(os.path.join(directory, name, ".git"))
+            and os.path.relpath(os.path.join(directory, name), dest) + "/"
+            not in ignored
+        )
+        for name in sorted(files):
+            if name.endswith(".jinja"):
+                path = os.path.relpath(os.path.join(directory, name), dest)
+                if path in ignored:
+                    continue
+                row = {
+                    "item": path.encode("utf-8", "backslashreplace").decode("utf-8"),
+                    "reason": "template source (.jinja): not judged as a rendered file",
+                }
+                if row not in not_checked:
+                    not_checked.append(row)
+
+
+def _uncopied_unreadable(rel, exc):
+    return {
+        "item": rel,
+        "reason": "unreadable (%s): not copied, so no audit run judges it"
+        % exc.strerror,
+    }
+
+
 def _copy_entry(dest, rel, copy_root, not_checked):
     """Copy DEST's *rel* into *copy_root*, naming in *not_checked* what it
-    leaves out.
+    leaves out. False when DEST holds *rel* and the copy does not.
     A symlink stays a link only when it resolves inside DEST (an absolute
     target made relative, so it points into the copy): copier writes through
     a link, so one leaving DEST is copied as its target's bytes, or not at all
@@ -1117,12 +1223,17 @@ def _copy_entry(dest, rel, copy_root, not_checked):
         not_checked.append(
             {"item": rel.rstrip("/"), "reason": "a nested git repository: not copied"}
         )
-        return
+        return False
     src, dst = os.path.join(dest, rel), _copy_path(copy_root, rel)
-    if not os.path.lexists(src):
-        return  # tracked, deleted in the working tree: DEST lacks it
+    try:
+        mode = os.lstat(src).st_mode
+    except (FileNotFoundError, NotADirectoryError):  # noqa: DROP001 -- absent from DEST is the answer: a tracked file deleted in the working tree
+        return True
+    except OSError as exc:
+        not_checked.append(_uncopied_unreadable(rel, exc))
+        return False
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    if os.path.islink(src):
+    if stat.S_ISLNK(mode):
         target = os.readlink(src)
         resolved = os.path.realpath(src)
         if resolved == dest or resolved.startswith(dest + os.sep):
@@ -1131,8 +1242,9 @@ def _copy_entry(dest, rel, copy_root, not_checked):
                     os.path.relpath(resolved, dest), os.path.dirname(rel) or "."
                 )
             os.symlink(target, dst)
-            return
-        if os.path.isfile(resolved):
+            return True
+        held = os.path.isfile(resolved)
+        if held:
             shutil.copyfile(resolved, dst)
             reason = (
                 "a symlink to a file outside DEST: the copy holds the target's "
@@ -1144,27 +1256,30 @@ def _copy_entry(dest, rel, copy_root, not_checked):
                 "so no audit run judges it"
             )
         not_checked.append({"item": rel, "reason": reason})
-        return
-    if os.path.isdir(src):
+        return held
+    if stat.S_ISDIR(mode):
         not_checked.append(
             {
                 "item": rel,
                 "reason": "a submodule: not copied, so no audit run judges it",
             }
         )
-        return
-    if not os.path.isfile(src):
-        return
-    try:
-        shutil.copy2(src, dst)
-    except OSError as exc:
+        return False
+    if not stat.S_ISREG(mode):
         not_checked.append(
             {
                 "item": rel,
-                "reason": "unreadable (%s): not copied, so no audit run judges it"
-                % exc.strerror,
+                "reason": "not a regular file (a pipe, socket or device): not "
+                "copied, so no audit run judges it",
             }
         )
+        return False
+    try:
+        shutil.copy2(src, dst)
+    except OSError as exc:
+        not_checked.append(_uncopied_unreadable(rel, exc))
+        return False
+    return True
 
 
 def _leaks(found, scratch):
@@ -1320,8 +1435,9 @@ def predict(dest, yaml, scratch, today, not_checked):
             raise AuditError(_mask(str(exc), scratch)) from exc
         not_checked.extend(left_out)
         os.mkdir(root)
-        for rel in rels:
-            _copy_entry(dest, rel, root, not_checked)
+        uncopied = frozenset(
+            rel for rel in rels if not _copy_entry(dest, rel, root, not_checked)
+        )
         answers_path = _copy_path(root, ANSWERS)
         try:
             with open(answers_path, encoding="utf-8") as fh:
@@ -1391,6 +1507,7 @@ def predict(dest, yaml, scratch, today, not_checked):
         # other files: a check that reads it and reports against another file
         # (W reads the Makefile, reports the manifest) would judge a mix again.
         step = "judging the updated tree"
+        _template_sources(root, not_checked)
         try:
             judged = _judge_resolutions(
                 root, conflicts, stderr=update.stderr, scratch=scratch
@@ -1423,7 +1540,9 @@ def predict(dest, yaml, scratch, today, not_checked):
             rel.replace(os.sep, "/"): _read_dest_json(root, rel)
             for rel in check_structure.JSON_CONFIGS
         }
-        return Prediction(root, before, judged, conflicts, configs, refused, carried)
+        return Prediction(
+            root, before, judged, conflicts, configs, refused, carried, uncopied
+        )
 
     except (AuditError, OSError) as exc:
         error = (
@@ -1493,10 +1612,68 @@ def _judged_as_it_stands(dest, manifest, theirs, commit, groups, not_checked):
         groups["config"].extend(_config_changes(rel, None, ours, t))
 
 
+def _ends_in_words(text: str, words: str) -> bool:
+    """Whether *text* ends in *words* standing alone, not as the end of a word."""
+    if not text.endswith(words):
+        return False
+    before = text[: -len(words)]
+    return not before or before[-1].isspace() or before[-1] == "("
+
+
+def _location_number(message: str, start: int, end: int) -> bool:
+    """Whether a digit run occupies a diagnostic source-location position."""
+    if end < len(message):
+        following = message[end]
+        if not (following.isspace() or following in ":;,.)]}'\"`"):
+            return False
+        # A dotted version is one value, even beside location-like words.
+        if following == "." and end + 1 < len(message) and message[end + 1].isalnum():
+            return False
+    prefix = message[:start]
+    if prefix.endswith("(line ") or prefix == "line ":
+        return True
+    if _ends_in_words(prefix, "at line "):
+        return True
+    if not prefix.endswith(":"):
+        return False
+    path_end = len(prefix) - 1
+    path_start = path_end
+    while path_start and not (
+        message[path_start - 1].isspace()
+        or message[path_start - 1] in "()[]{}<>`'\",;:"
+    ):
+        path_start -= 1
+    path = message[path_start:path_end]
+    if not path:
+        return False
+    # Bare words such as value:3 are data; extensionless paths are locations
+    # at the diagnostic's start or following the checker's explicit 'at'.
+    return (
+        (path_start == 0 and end < len(message) and message[end] == ":")
+        or _ends_in_words(message[:path_start], "at ")
+        or "/" in path
+        or "." in path
+    )
+
+
 def _finding_key(item: tuple[str, str, str]) -> tuple[str, str, str]:
-    """A check finding's identity without its leading source line number."""
+    """A finding's identity with source-location numbers discounted."""
     letter, tier, message = item
-    return letter, tier, re.sub(r"^([^:\n]+):[0-9]+(?=:)", r"\1", message, count=1)
+    parts = []
+    copied = 0
+    pos = 0
+    while pos < len(message):
+        if message[pos] not in "0123456789":
+            pos += 1
+            continue
+        start = pos
+        while pos < len(message) and message[pos] in "0123456789":
+            pos += 1
+        if _location_number(message, start, pos):
+            parts.extend((message[copied:start], "<line>"))
+            copied = pos
+    parts.append(message[copied:])
+    return letter, tier, "".join(parts)
 
 
 def _report_conflicts(groups, conflicts, *, partial=False):
@@ -1581,8 +1758,8 @@ def _judged_after_update(
                 f["unjudged"] = UNJUDGED_CONFLICT
             return f
 
-        # Repeated diagnostics are separate debts even when their leading
-        # source lines normalize to the same identity.
+        # Repeated diagnostics are separate debts even when their source
+        # locations normalize to the same identity.
         exact_after: Counter[tuple[str, str, str]] = Counter()
         for record in pred.judged.findings:
             item = record.item
@@ -1638,10 +1815,20 @@ def _judged_after_update(
                 )
                 continue
             groups["config"].extend(
+                # {} is a file the base lacks; None is an unknown base.
                 _config_changes(rel, bases.get(rel) or {}, ours, predicted)
             )
         groups["retired"].extend(
-            _retired(dest, base_sha, tree, pred.root, pred.carried, answers)
+            _retired(
+                dest,
+                base_sha,
+                tree,
+                pred.root,
+                pred.carried,
+                answers,
+                not_checked,
+                pred.uncopied,
+            )
         )
         if pred.refused is None:
             return []
@@ -1687,7 +1874,16 @@ def _twin_render(base_sha, rel, answers):
     return keep_edited_retired.twin_render(TEMPLATE, base_sha, twin, answers)
 
 
-def _retired(dest, base_sha, tree, after_root, moved=(), answers=None):
+def _retired(
+    dest,
+    base_sha,
+    tree,
+    after_root,
+    moved=(),
+    answers=None,
+    not_checked=None,
+    uncopied=frozenset(),
+):
     """A finding per DEST file the predicted update takes away that the
     project edited: an `info` for one it carried to a new name (*moved*), and
     any other judged by the guard migration's own rule
@@ -1695,21 +1891,37 @@ def _retired(dest, base_sha, tree, after_root, moved=(), answers=None):
     or its twin rendered with *answers*; one that will not render is a warning.
     The prediction runs the same update, guard included, so a file still
     deleted after it is one the real update deletes: a later `rm` migration
-    removed it, or copier ran no migration."""
+    removed it, or copier ran no migration.
+    Entries in *uncopied*, which the prediction never held, are skipped; a
+    failed DEST read appends an unknown-input row to *not_checked* instead of
+    claiming a deletion."""
     found = [_carried_finding(*entry) for entry in moved]
     carried = {old for old, _new, _held in moved} | {ANSWERS}
     for rel in _dest_paths(dest):
-        if rel in carried or os.path.lexists(os.path.join(after_root, rel)):
+        if (
+            rel in carried
+            or rel in uncopied
+            or os.path.lexists(os.path.join(after_root, rel))
+        ):
             continue
-        ours = _dest_bytes(dest, rel)
+        twin = tree.get(rel + check_structure._TWIN_SUFFIX) == "blob"
+        if not twin and tree.get(rel) != "blob":
+            continue
+        try:
+            ours = _dest_bytes(dest, rel)
+        except OSError:  # noqa: DROP001 -- unknown bytes cannot prove that the update deletes project edits; the report records the unreadable input
+            if not_checked is not None:
+                not_checked.append(
+                    {
+                        "item": rel,
+                        "reason": "unreadable: retired-file edits were not judged",
+                    }
+                )
+            continue
         if ours is None:
             continue
-        twinned = tree.get(rel + check_structure._TWIN_SUFFIX) == "blob"
-        if twinned:
-            base = _twin_render(base_sha, rel, answers)
-        else:
-            base = _blob(base_sha, rel) if tree.get(rel) == "blob" else None
-        if twinned and base is None:
+        base = _twin_render(base_sha, rel, answers) if twin else _blob(base_sha, rel)
+        if twin and base is None:
             found.append(
                 {
                     "tier": "warning",
@@ -1815,6 +2027,7 @@ def audit(dest, today):
     yaml, _jinja2 = _extras()
     answers, manifest = _load_dest(dest, yaml)
     not_checked = [{"item": item, "reason": reason} for item, reason in NOT_CHECKED]
+    _unjudged_paths(dest, not_checked)
     groups = {g: [] for g in GROUPS}
 
     src = answers["_src_path"]
@@ -1934,7 +2147,14 @@ def audit(dest, today):
         "base": {"commit": commit, "resolved": base_sha},
         "today": today.isoformat(),
         "groups": groups,
-        "not_checked": sorted(not_checked, key=lambda i: (i["item"], i["reason"])),
+        "not_checked": sorted(
+            not_checked,
+            key=lambda i: (
+                i["reason"] == IGNORED_OVERFLOW_REASON,
+                i["item"],
+                i["reason"],
+            ),
+        ),
         "summary": {
             "checks_run": list(LETTERS) if failure is None else [],
             "files_seen": files_seen,
@@ -2171,6 +2391,11 @@ project's restamp step there, as the project's own update would.
 Without a base (DEST's _commit does not resolve here) nothing is predicted:
 DEST is judged as it stands, and the not-checked section says so.
 
+Ignored inputs are named in the not-checked section, as top-most directories
+or files from git, excluding directory names the structural walk prunes.
+At most 50 ignored inputs are named, followed by an overflow count.
+Template sources (.jinja) are also named. These rows change no checks or exits.
+
 An `after` migration that refuses over the conflicts the update leaves, or
 stops over an error the audit reports as owed, is what the real update will
 do too: it is named under not checked with the command to rerun, and the tree
@@ -2197,7 +2422,10 @@ def _main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument(
-        "dest", metavar="DEST", help="the keel project to audit (read only)"
+        "dest",
+        metavar="DEST",
+        type=exit_codes.path_argument,
+        help="the keel project to audit (read only)",
     )
     ap.add_argument(
         "--json", action="store_true", help="canonical JSON (sort_keys) on stdout"
@@ -2270,7 +2498,9 @@ def _main(argv=None):
             str(exc),
             "fix what it names and run the audit again",
         )
-    sys.stdout.write(render_json(report) if args.json else render_text(report))
+    text = render_json(report) if args.json else render_text(report)
+    # A file name byte that is not UTF-8 is a surrogate here; stdout takes its escape.
+    sys.stdout.write(text.encode("utf-8", "backslashreplace").decode("utf-8"))
     if report.get("status") == "partial":
         return exit_codes.report(
             exit_codes.ExitCode.NOTHING_JUDGED

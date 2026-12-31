@@ -5,6 +5,8 @@ layer: n/a
 summary: Fails a CI workflow that sets up Python without caching pip downloads, or whose cache key misses a file that decides what gets installed. An install must also follow every setup, not only when the cache is empty.
 
 Finding no workflow or no setup step fails.
+
+test_pip_cache_gate_proof.py plants each fault and stays in the template.
 """
 
 from pathlib import Path

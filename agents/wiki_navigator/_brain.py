@@ -6,8 +6,9 @@ summary: The wiki navigator's plan: search the corpus for the files that bear on
 
 A file is retrieved, sent and cited only when it may be served at the level it
 states on disk now. An execute run with nothing to show the model raises
-ContextRefused before a backend is built. Model calls are counted against the
-approved number.
+ContextRefused before a backend is built. `synthesize` refuses empty context too,
+and raises models.IncompleteReply for a blank reply. Model calls are counted against
+the approved number.
 """
 
 from __future__ import annotations
@@ -172,8 +173,8 @@ def synthesize(
     """The agent's one model call: answer *question* from the visible members of
     *nodes* (retrieved corpus nodes) on *backend*, citing each by node_id, and
     return the reply stripped. Raises ContextRefused with three diagnostic parts
-    when no visible node remains, before calling the backend, and IncompleteReply
-    for a blank reply. A node at a level outside *served* (None reads
+    when no visible node remains, before calling the backend, and
+    models.IncompleteReply when the stripped reply is blank. A node at a level outside *served* (None reads
     ``corpus.served_visibilities``) is dropped here as well as at retrieval, so
     no caller can send one. The plan's synthesize step and the eval harness
     (evals/_doers.py) both call it."""
@@ -181,7 +182,7 @@ def synthesize(
     _require_context(visible, "the visible corpus nodes supplied to synthesize")
     reply = backend.run(_answer_prompt(question, visible)).strip()
     if not reply:
-        raise IncompleteReply("the model returned a blank reply")
+        raise IncompleteReply("answer reply is blank")  # practice-ok: models' own type
     return reply
 
 
@@ -224,6 +225,7 @@ def answer(
     runtime=None,
     max_model_calls=None,
     backend_factory=None,
+    backend_factory_wrapper=None,
     limits_root=None,
     root=None,
 ):
@@ -232,17 +234,21 @@ def answer(
     on a ``Runtime`` (default the stdlib ``inprocess`` engine; ``runtime``
     selects another). Retrieval always runs, so ``citations`` is populated even
     in dry-run; only the model call is gated by ``execute``. Honors node
-    ``visibility``. Model via ``models.get_model(model)`` -- never a provider name.
+    ``visibility``. The default model factory binds ``models.get_model`` to
+    ``limits_root`` when given, otherwise to the resolved checkout root.
 
     An execute run needs ``max_model_calls``, the approved count, or raises
     ValueError; the answer's one call goes through a ``models.CountedModel``
     of that count, so a count of 0 raises ``models.CallCapReached`` with no
     call made. ``backend_factory`` builds that backend from the model name
-    (``None`` = ``models.get_model``); a caller that counts calls across
-    answers, such as ``models.SessionBudget.counted``, passes its own.
+    (``None`` = the root-bound ``models.get_model`` factory).
+    ``backend_factory_wrapper`` decorates the selected factory; a caller that
+    counts calls across answers passes ``models.SessionBudget.counted`` here
+    to preserve the default root binding.
     ``limits_root`` is the checkout whose config/project.json
     ``agents.tool_timeout_seconds`` and ``agents.tool_max_output_bytes`` bound
-    the retrieval child (``None`` = this one). ``root`` or ``corpus`` names
+    the retrieval child (``None`` = this one), and also selects the model's
+    limits when using the default factory. ``root`` or ``corpus`` names
     the checkout to answer from, never both (scripts/corpus_level.py
     checkout): ``root`` is the checkout (``None`` = this one), ``corpus`` its
     ``wiki/corpus.json``, a relative one taken from the caller's directory.
@@ -276,7 +282,14 @@ def answer(
         "limits_root": limits_root,
         "root": root,
     }
-    meter = ModelMeter(model, max_model_calls or 0, backend_factory or get_model)
+    factory = backend_factory or (
+        lambda name: get_model(
+            name, root=limits_root if limits_root is not None else root
+        )
+    )
+    if backend_factory_wrapper is not None:
+        factory = backend_factory_wrapper(factory)
+    meter = ModelMeter(model, max_model_calls or 0, factory)
     try:
         engine = runtime_for(runtime, root)
     except config_loader.ConfigUnreadable:

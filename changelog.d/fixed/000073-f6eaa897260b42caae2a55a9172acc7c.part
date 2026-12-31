@@ -1,0 +1,4 @@
+- **The child-environment and dual-import gates judge more entry and import
+  forms.** Entries are judged in the folders check_X scans, `tests/` apart, and a
+  nested script imported under two names must register itself;
+  `scripts/module_identity.py` shares a nested script under each of them.

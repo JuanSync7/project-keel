@@ -226,7 +226,16 @@ def _files(root):
     (root / "config" / "project.json").write_text(
         json.dumps({"corpus": {"served_visibilities": ["public", "internal"]}})
     )
-    (root / "config" / "practices.json").write_text('{"practices": []}')
+    (root / "config" / "practices.json").write_text(
+        json.dumps(
+            {
+                "practices": [
+                    {"id": name}
+                    for name in ("p", "precise-container-types", "narrow-optional")
+                ]
+            }
+        )
+    )
     for node in _NODES:
         f = root / node["path"]
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -247,6 +256,56 @@ def _checkpointer(tmp_path):
     # The default checkpointer writes under the checkout's wiki/.runtime, and
     # would resume a snapshot an earlier crashed run left there.
     return FileCheckpointer(str(tmp_path / "checkpoints"))
+
+
+@pytest.mark.parametrize(
+    "practice", ["mistyped-practice", "", "precise-container-type"]
+)
+def test_unknown_practice_refused_before_tools_or_model(
+    tmp_path, monkeypatch, practice
+):
+    runner, model = _Runner(), _Model()
+    _patch(monkeypatch, runner, model)
+    root = _files(tmp_path)
+    with pytest.raises(WalkRefused) as raised:
+        refactor(practice, root=root, execute=True, max_model_calls=8)
+    assert practice in str(raised.value)
+    assert "config/practices.json" in str(raised.value)
+    assert "id" in raised.value.parts[2]
+    assert runner.calls == [] and model.n == 0
+    assert not (tmp_path / "wiki/.runtime").exists()
+
+
+def test_unknown_practice_dry_run_warns_and_keeps_read_only_contract(
+    tmp_path, monkeypatch, caplog
+):
+    runner, model = _Runner(), _Model()
+    _patch(monkeypatch, runner, model)
+    report = refactor("mistyped-practice", root=_files(tmp_path))
+    assert report.dry_run and report.baseline_green
+    assert "mistyped-practice" in caplog.text
+    assert "config/practices.json" in caplog.text
+    assert "id" in caplog.text
+    assert "query_corpus" in runner.calls and "run_make_target" in runner.calls
+    assert model.n == 0
+
+
+def test_cli_unknown_practice_reports_usage_without_tools_or_model(
+    tmp_path, monkeypatch, capsys
+):
+    import refactor_practice as cli
+
+    runner, model = _Runner(), _Model()
+    _patch(monkeypatch, runner, model)
+    root = _files(tmp_path)
+    (tmp_path / "config/project.json").write_text('{"agents": {"max_model_calls": 8}}')
+    assert (
+        cli.main(["mistyped-practice", "--execute", "--root", root])
+        == cli.exit_codes.ExitCode.USAGE
+    )
+    message = capsys.readouterr().err
+    assert "mistyped-practice" in message and "config/practices.json" in message
+    assert runner.calls == [] and model.n == 0
 
 
 def _deep_report():
@@ -968,10 +1027,10 @@ def test_a_saved_run_is_not_resumed_under_another_definition_of_its_practice(
     "broken",
     ["missing", "directory", "json", "utf8", "duplicate", "constant"],
 )
-def test_broken_registry_cannot_resume_an_unregistered_practice(
+def test_broken_registry_cannot_resume_a_registered_practice(
     engine, broken, tmp_path, monkeypatch, capsys
 ):
-    """A failed registry read never hashes as a valid registry's absent row."""
+    """A failed registry read refuses a resume before tools or model calls."""
     import refactor_practice as cli
     from scripts import config_loader
 
@@ -979,7 +1038,7 @@ def test_broken_registry_cannot_resume_an_unregistered_practice(
         optional_deps.importorskip("langgraph", extra="langgraph")
     _files(tmp_path)
     registry = tmp_path / "config/practices.json"
-    registry.write_text('{"practices": []}')
+    registry.write_text('{"practices": [{"id": "registered-practice"}]}')
     (tmp_path / "config/project.json").write_text('{"agents": {"max_model_calls": 8}}')
     runner, calls = _Runner(), []
 
@@ -994,7 +1053,7 @@ def test_broken_registry_cannot_resume_an_unregistered_practice(
 
     _patch(monkeypatch, runner, Interrupted())
     asked = {
-        "practice": "unregistered-practice",
+        "practice": "registered-practice",
         "execute": True,
         "max_model_calls": 8,
         "root": str(tmp_path),
@@ -1023,7 +1082,7 @@ def test_broken_registry_cannot_resume_an_unregistered_practice(
     assert (
         cli.main(
             [
-                "unregistered-practice",
+                "registered-practice",
                 "--execute",
                 "--root",
                 str(tmp_path),
@@ -1099,7 +1158,9 @@ def test_a_doc_reclassified_after_the_build_never_reaches_a_prompt(
     a chunk a saved run queued before the change is declined at propose with
     no model call."""
     nodes = reclassify.public_project(tmp_path, _CODEWORD)
-    (tmp_path / "config/practices.json").write_text('{"practices": []}')
+    (tmp_path / "config/practices.json").write_text(
+        '{"practices": [{"id": "precise-container-types"}]}'
+    )
     runner, model = _Runner(nodes=nodes), _Recording()
     _patch(monkeypatch, runner, model)
 

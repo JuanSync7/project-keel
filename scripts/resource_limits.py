@@ -70,6 +70,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    Mapping,
     NoReturn,
     Optional,
     Sequence,
@@ -99,7 +100,9 @@ __all__ = [
     "ShutdownOwner",
     "ShutdownRequested",
     "cap_memory",
+    "paused_with_caller",
     "pipe_holders",
+    "program_name",
     "run_bounded",
     "run_tool",
     "serve_limits",
@@ -140,7 +143,9 @@ _CHUNK = 65536
 # its limit plus this window and the settle. A constant, not a config key: it
 # bounds a read of output already written, which no project has a reason to
 # tune, and a caller with a policy of its own (the make runner's stop grace)
-# passes its own wait to PipeReader.finish.
+# passes its own wait to PipeReader.finish. Bootstrap diagnostics use the same
+# window after bytes follow the exec marker: interpreter startup and exec can
+# take longer on a loaded host, so only the caller's deadline bounds that wait.
 _DRAIN_S = 2.0
 
 # How often a wait looks again: for a pipe thread, at its stop flag, so the
@@ -171,9 +176,13 @@ _UNWINDLESS = tuple(
 # The watcher: a second process per child session that blocks reading a pipe
 # only this process holds the write end of. The runner ends it before a
 # normal end, so end of file means the runner died without unwinding (SIGKILL,
-# os._exit), and the watcher then sends SIGKILL to the child's group and to
-# every other group listed in its session. 3.6-safe and stdlib-only, as it
-# runs under this interpreter with -I -S.
+# os._exit), and the watcher then sends SIGKILL to the child's group, whatever
+# the listing says, and to every other group listed in its session. 3.6-safe
+# and stdlib-only, as it runs under this interpreter with -I -S. /proc is read
+# as bytes: a process's name need not be text.
+# The most listings one signalling takes to find groups made while it signals,
+# so a session that keeps making them cannot hold it.
+_RELIST_ROUNDS = 8
 _WATCHER = r"""
 import os, signal, sys
 sid = int(sys.argv[1])
@@ -183,27 +192,42 @@ except OSError:
     told = b""
 if told:
     sys.exit(0)
-groups = set([sid])
-try:
-    names = os.listdir("/proc")
-except OSError:
-    names = []
-for name in names:
-    if not name.isdigit():
-        continue
+def listed():
     try:
-        with open("/proc/%s/stat" % name) as fh:
-            fields = fh.read().rsplit(")", 1)[1].split()
-        if int(fields[3]) == sid:
-            groups.add(int(fields[2]))
-    except (OSError, IndexError, ValueError):
-        continue
-for group in sorted(groups):
+        names = os.listdir("/proc")
+    except OSError:
+        return None
+    groups = set()
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % name, "rb") as fh:
+                fields = fh.read().rsplit(b")", 1)[1].split()
+            if int(fields[3]) == sid:
+                groups.add(int(fields[2]))
+        except (OSError, IndexError, ValueError):
+            continue
+    return groups
+def kill(group):
     try:
         os.killpg(group, signal.SIGKILL)
     except OSError:
         pass
-"""
+kill(sid)
+seen = set([sid])
+for _ in range(RELIST_ROUNDS):
+    unseen = (listed() or set()) - seen
+    if not unseen:
+        break
+    for group in sorted(unseen):
+        # A group listed earlier may have ended and its id been reused, so look
+        # again. This narrows the window and does not close it.
+        now = listed()
+        if now is None or group in now:
+            kill(group)
+    seen |= unseen
+""".replace("RELIST_ROUNDS", str(_RELIST_ROUNDS))
 
 # Popen returns before a watcher can be started. The target must not execute
 # in that interval: only the runner holds the gate's write end, so its death
@@ -279,12 +303,12 @@ def session_members(sid: int) -> Optional[List[Tuple[int, int, str]]]:
         if not name.isdigit():
             continue
         try:
-            with open("/proc/%s/stat" % name) as fh:
+            with open("/proc/%s/stat" % name, "rb") as fh:
                 # The command name in parentheses may hold spaces or `)`, so
                 # the fields are counted after the last `)`: state, ppid,
                 # pgrp, session (stat fields 3 to 6).
-                fields = fh.read().rsplit(")", 1)[1].split()
-            if int(fields[3]) != sid or fields[0] == "Z":
+                fields = fh.read().rsplit(b")", 1)[1].split()
+            if int(fields[3]) != sid or fields[0] == b"Z":
                 continue
             pgrp = int(fields[2])
             command = _command(int(name))
@@ -295,11 +319,13 @@ def session_members(sid: int) -> Optional[List[Tuple[int, int, str]]]:
 
 
 def _command(pid: int) -> str:
-    """*pid*'s argv joined by spaces, `?` when it has none. Raises OSError
-    once the process has gone."""
+    """*pid*'s argv joined by spaces, its empty arguments left out; `?` stands
+    for an empty or absent first one, so no argument reads as the program.
+    Raises OSError once the process has gone."""
     with open("/proc/%d/cmdline" % pid, "rb") as fh:
-        argv = fh.read().split(b"\0")
-    return " ".join(a.decode("utf-8", "replace") for a in argv if a) or "?"
+        first, *rest = fh.read().split(b"\0")
+    words = [a.decode("utf-8", "replace") for a in rest if a]
+    return " ".join([first.decode("utf-8", "replace") or "?"] + words)
 
 
 def pipe_holders(inode: int) -> Optional[List[Tuple[int, str]]]:
@@ -337,7 +363,8 @@ def _signal_group(pgid: int, sig: int) -> None:
         os.killpg(pgid, sig)
 
 
-def _program(command: str) -> str:
+def program_name(command: str) -> str:
+    """*command*'s program by its file name, to name a process in a message."""
     # The file name only: the arguments may carry a prompt or a credential.
     return os.path.basename(command.split(" ", 1)[0]) or "?"
 
@@ -405,6 +432,21 @@ class ChildSession:
             time.sleep(_POLL_S)
             status = self.exit_status()
         return status
+
+    def let_exit(self, deadline: float) -> None:
+        """Wait up to the monotonic *deadline* for a child just signalled to
+        stop, leaving it unreaped so that end can still signal what outlives
+        it. Without os.waitid, exit_status would reap it, so the wait is for
+        the session to empty; without /proc too, the exited leader keeps the
+        group and the whole time passes."""
+        if hasattr(os, "waitid"):
+            self.wait_exit(deadline)
+        else:
+            self._let_empty(deadline)
+
+    def _let_empty(self, deadline: float) -> None:
+        while self.members()[0] is not False and time.monotonic() < deadline:
+            time.sleep(_POLL_S)
 
     def held(self) -> bool:
         """True while the child is unreaped. Its pid is the session and group
@@ -475,24 +517,35 @@ class ChildSession:
 
     def signal(self, sig: int) -> None:
         """*sig* to the child's group, then to each other group a session
-        member was listed in. A group id stays taken while any member holds
-        it, so a listed group cannot pass to an unrelated process unless all
-        of it exits and the id is handed out again before the signal is sent.
+        member is listed in, listing again until no unseen group remains, at
+        most _RELIST_ROUNDS times. A group id stays taken
+        while any member holds it, so a listed group cannot pass to an
+        unrelated process unless all of it exits and the id is handed out
+        again before the signal is sent.
         Nothing is sent once the child has been reaped, by its runner or
         another waiter (held is false): its id, the one the session listing
         is keyed on, is then free to pass to a process the runner did not
-        start, so no listing by it can be trusted. Off POSIX there are no
+        start, so no listing by it can be trusted; held is asked again before
+        each signal. Off POSIX there are no
         groups, and *sig* goes to the child alone."""
         if self.proc is None or not self.held():
             return
         if not hasattr(os, "killpg"):
             self.proc.send_signal(sig)
             return
-        groups = {g for _p, g, _c in self._listed() or ()}
         _signal_group(self.proc.pid, sig)
-        groups.discard(self.proc.pid)
-        for pgid in sorted(groups):
-            _signal_group(pgid, sig)
+        seen = {self.proc.pid}
+        for _ in range(_RELIST_ROUNDS):
+            unseen = {g for _p, g, _c in self._listed() or ()} - seen
+            if not unseen:
+                return
+            for pgid in sorted(unseen):
+                # A listed group may have ended and its id been reused, so look
+                # again. This narrows the window and does not close it.
+                again = self._listed() or ()
+                if any(group == pgid for _p, group, _c in again) and self.held():
+                    _signal_group(pgid, sig)
+            seen |= unseen
 
     def kill(self) -> None:
         """SIGKILL to every group in the session (see signal)."""
@@ -512,9 +565,7 @@ class ChildSession:
         try:
             if self.grace > 0:
                 self.signal(signal.SIGTERM)
-                deadline = time.monotonic() + self.grace
-                while self.members()[0] is not False and time.monotonic() < deadline:
-                    time.sleep(_POLL_S)
+                self._let_empty(time.monotonic() + self.grace)
         finally:
             if self.members()[0] is not False:
                 self.kill()
@@ -691,7 +742,8 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
     """While inside, a stop signal is kept in *session*'s deferred list
     instead of acting, and on leaving each is sent again to this process, now
     that session.proc names the child. SIGINT gets a recording handler for the
-    window (unless the caller ignores it); SIGTERM and SIGHUP are recorded by
+    window (unless the caller ignores it), and so does a SIGTSTP the caller
+    handles (see paused_with_caller); SIGTERM and SIGHUP are recorded by
     _ended_on_termination's handler, which checks session.starting. Blocking
     the signals instead (pthread_sigmask) is not an option: the blocked mask
     passes through fork and exec, so the child would start with them blocked.
@@ -703,6 +755,10 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
     old_int = signal.getsignal(signal.SIGINT)
     if old_int is not signal.SIG_IGN:
         signal.signal(signal.SIGINT, lambda signum, _f: session.deferred.append(signum))
+    tstp = getattr(signal, "SIGTSTP", None)
+    old_tstp = None if tstp is None else signal.getsignal(tstp)
+    if tstp is not None and callable(old_tstp):
+        signal.signal(tstp, lambda signum, _f: session.deferred.append(signum))
     session.starting = True
     try:
         yield
@@ -710,9 +766,44 @@ def _deferred_while_starting(session: ChildSession) -> Iterator[None]:
         session.starting = False
         if old_int is not signal.SIG_IGN:
             signal.signal(signal.SIGINT, signal.SIG_DFL if old_int is None else old_int)
+        if tstp is not None and callable(old_tstp):
+            signal.signal(tstp, old_tstp)
         pending, session.deferred = session.deferred, []
         for signum in dict.fromkeys(pending):
             os.kill(os.getpid(), signum)
+
+
+@contextlib.contextmanager
+def paused_with_caller() -> Iterator[None]:
+    """While inside, a SIGTSTP (Ctrl-Z) stops every running child session with
+    this process, and continuing this process continues them: a terminal sends
+    the signal to its foreground group alone, and each child leads a session of
+    its own. A SIGTSTP the caller ignores or handles is left as it is, as is
+    one off the main thread, where no handler can be installed."""
+    tstp = getattr(signal, "SIGTSTP", None)
+    if (
+        tstp is None
+        or threading.current_thread() is not threading.main_thread()
+        or signal.getsignal(tstp) != signal.SIG_DFL
+    ):
+        yield
+        return
+
+    def pause(signum: int, _frame: object) -> None:
+        paused = list(_RUNNING.values())
+        for session in paused:
+            session.signal(signal.SIGSTOP)
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)  # returns once this process is continued
+        signal.signal(signum, pause)
+        for session in paused:
+            session.signal(signal.SIGCONT)
+
+    signal.signal(tstp, pause)
+    try:
+        yield
+    finally:
+        signal.signal(tstp, signal.SIG_DFL)
 
 
 @contextlib.contextmanager
@@ -742,15 +833,17 @@ def _sigchld_default() -> Iterator[None]:
         signal.signal(sigchld, signal.SIG_IGN)
 
 
-def _watch(pid: int) -> "subprocess.Popen[bytes]":
+def _watch(pid: int, root: Optional[str] = None) -> "subprocess.Popen[bytes]":
     """The watcher for session *pid* (see _WATCHER), its stdin the pipe only
     this process writes to. In a session of its own, so a signal to the
-    caller's group (a terminal's Ctrl-C) does not end it first."""
+    caller's group (a terminal's Ctrl-C) does not end it first. Its
+    environment comes from the child_env policy of the project at *root*, the
+    one the session's child got."""
     return subprocess.Popen(  # noqa: S603 — argv list, never a shell string
         [sys.executable, "-I", "-S", "-c", _WATCHER, str(pid)],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
-        env=build_child_env(),
+        env=build_child_env(root=root),
         start_new_session=True,
     )
 
@@ -770,6 +863,72 @@ def _control_pipe(stack: contextlib.ExitStack) -> Tuple[IO[bytes], IO[bytes]]:
     return streams[0], streams[1]
 
 
+def _send_bootstrap(
+    stream: IO[bytes], payload: bytes, deadline: Optional[float]
+) -> None:
+    """Deliver the bootstrap payload under the caller's absolute deadline."""
+    descriptor = stream.fileno()
+    # Readiness promises room for some bytes, not the entire argv and env.
+    # A nonblocking write keeps a full pipe inside the caller's time limit.
+    os.set_blocking(descriptor, False)
+    pending = memoryview(payload)
+    while pending:
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise ChildTimedOut("child bootstrap passed the caller's deadline")
+        wait = _POLL_S if deadline is None else min(_POLL_S, deadline - now)
+        if not _ready(descriptor, for_write=True, wait=wait):
+            continue
+        try:
+            pending = pending[os.write(descriptor, pending) :]
+        except BlockingIOError:  # noqa: DROP001 -- readiness can change before the write; retry under the same deadline
+            continue
+
+
+def _exec_error(stream: IO[bytes], deadline: Optional[float] = None) -> bytes:
+    """Wait for exec under the caller deadline, then bound diagnostic draining.
+
+    Diagnostic bytes after the marker start one drain window. A held or flooding
+    diagnostic is refused with its prefix and truncation reason. The caller's
+    deadline takes precedence and raises ChildTimedOut, even during draining.
+    """
+    drain_by = None  # type: Optional[float]
+    error = bytearray()
+    descriptor = stream.fileno()
+    while True:
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise ChildTimedOut("child bootstrap passed the caller's deadline")
+        wait = _POLL_S
+        if deadline is not None:
+            wait = min(wait, deadline - now)
+        if drain_by is not None:
+            if now >= drain_by:
+                reason = "after %s seconds" % _DRAIN_S
+                break
+            wait = min(wait, drain_by - now)
+        if not _ready(descriptor, for_write=False, wait=wait):
+            continue
+        # One extra byte distinguishes an exact-cap message from truncation;
+        # the deadline is checked even when a writer keeps the pipe ready.
+        chunk = os.read(descriptor, min(_CHUNK, _CHUNK + 1 - len(error)))
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise ChildTimedOut("child bootstrap passed the caller's deadline")
+        if not chunk:
+            return bytes(error)
+        error.extend(chunk)
+        if drain_by is None and error.startswith(b"exec\n") and len(error) > 5:
+            drain_by = now + _DRAIN_S
+        if len(error) > _CHUNK:
+            reason = "at %d bytes" % _CHUNK
+            break
+    raise RuntimeError(
+        "child bootstrap exec-error channel truncated %s: %s"
+        % (reason, error[:_CHUNK].decode("utf-8", "replace"))
+    )
+
+
 def start_child(
     session: ChildSession,
     argv: Sequence[str],
@@ -778,15 +937,18 @@ def start_child(
     stderr: Any,
     credentials_for: Optional[str] = None,
     root: Optional[str] = None,
+    stdout: Any = subprocess.PIPE,
+    deadline: Optional[float] = None,
+    extra: Optional[Mapping[str, str]] = None,
     pass_fds: Sequence[int] = (),
 ) -> "subprocess.Popen[bytes]":
     """Start *argv* as *session*'s child, inside supervised(session): with the
     allowlisted environment (plus *credentials_for*'s credential names, read
-    from *root*'s config), stdout a pipe, *stdin* and *stderr* as Popen takes
-    them, in a session of its own. A stop signal while it starts is deferred
-    until session.proc is set. On POSIX the child waits on a pipe before exec;
-    only after its watcher starts does the runner release it. Runner death
-    before that release closes the pipe and the child exits without exec.
+    from *root*'s config, with *extra* set on top), *stdin*, *stdout* (a pipe unless given) and
+    *stderr* as Popen takes them, in a session of its own. A stop signal while
+    it starts is deferred until session.proc is set. On POSIX the child waits
+    on a pipe before exec; only after its watcher starts does the runner
+    release it. Runner death before that release closes the pipe and the child exits without exec.
     Afterwards the watcher ends the session on runner death. The session is
     registered for a server's stop until supervised(session) ends. Whatever
     the spawn raises (FileNotFoundError, ChildEnvError) propagates; a watcher
@@ -794,7 +956,13 @@ def start_child(
     by the caller's teardown. EOF on the exec-error channel before the
     about-to-exec marker, or a caught non-OSError at exec, raises RuntimeError,
     rather than returning a bootstrap failure as the target's status; EOF after
-    the marker acknowledges exec (the header names its uncatchable-death gap)."""
+    the marker acknowledges exec (the header names its uncatchable-death gap).
+    The error channel gets at most _CHUNK bytes. Diagnostic bytes after the
+    marker start a _DRAIN_S window; truncation raises RuntimeError retaining
+    the diagnostic's start. The optional absolute monotonic *deadline* bounds
+    payload delivery and the wait for exec and diagnostics, raising
+    ChildTimedOut on expiry.
+    Without it, startup and exec have no time limit."""
     with _deferred_while_starting(session):
         command = list(argv)
         if not command:
@@ -821,13 +989,15 @@ def start_child(
                     str(gate_read),
                     str(errors_write),
                 ]
-            environment = build_child_env(credentials_for=credentials_for, root=root)
+            environment = build_child_env(
+                credentials_for=credentials_for, extra=extra, root=root
+            )
             try:
                 session.proc = subprocess.Popen(  # noqa: S603 — argv list, never a shell string
                     command,
                     cwd=cwd,
                     stdin=stdin,
-                    stdout=subprocess.PIPE,
+                    stdout=stdout,
                     stderr=stderr,
                     env=environment,
                     # Its own session and group, so an end reaches what the child
@@ -844,12 +1014,13 @@ def start_child(
             if os.name == "posix":
                 gate_reader.close()
                 error_writer.close()
-                session.watcher = _watch(session.proc.pid)
+                session.watcher = _watch(session.proc.pid, root=root)
                 assert gate_writer is not None and error_reader is not None
                 # The isolated bootstrap can have a different filesystem codec.
                 # Latin-1 wraps bytes losslessly; exec never re-encodes text.
                 try:
-                    gate_writer.write(
+                    _send_bootstrap(
+                        gate_writer,
                         json.dumps(
                             [
                                 [os.fsencode(arg).decode("latin-1") for arg in argv],
@@ -860,12 +1031,13 @@ def start_child(
                                     for key, value in environment.items()
                                 },
                             ]
-                        ).encode("ascii")
+                        ).encode("ascii"),
+                        deadline,
                     )
                     gate_writer.close()
                 except BrokenPipeError:
                     raise RuntimeError("child bootstrap died before exec") from None
-                error = error_reader.read()
+                error = _exec_error(error_reader, deadline)
                 if not error.startswith(b"exec\n") or error[5:] == b"bootstrap\n":
                     raise RuntimeError("child bootstrap died before exec")
                 if error[5:]:
@@ -988,7 +1160,7 @@ def _byte_cap(value: object) -> None:
 
 
 def _named(found: Sequence[Tuple[int, str]]) -> str:
-    return ", ".join("%d (%s)" % (pid, _program(command)) for pid, command in found)
+    return ", ".join("%d (%s)" % (pid, program_name(command)) for pid, command in found)
 
 
 def run_bounded(
@@ -1001,15 +1173,18 @@ def run_bounded(
     root: Optional[str] = None,
     timeout_source: Optional[str] = None,
     output_source: Optional[str] = None,
+    extra: Optional[Mapping[str, str]] = None,
+    decode_errors: str = "replace",
     pass_fds: Sequence[int] = (),
 ) -> "subprocess.CompletedProcess[str]":
     """Run *argv* with the allowlisted environment (plus *credentials_for*'s
     credential names, read from *root*'s config) for at most *timeout* seconds,
     keeping at most *max_output_bytes* of each stream; *timeout_source* and
     *output_source* name where the caller configures each limit, for the
-    refusal. The child inherits *pass_fds*. A character of *stdin_text* that UTF-8
-    cannot hold is sent as its backslash escape. The child runs supervised (see
-    supervised): the call waits on its
+    refusal. *extra* is set on top of the child's environment, which inherits
+    *pass_fds*, and *decode_errors* is the UTF-8 error handler both streams are
+    decoded with. A character of *stdin_text* that UTF-8 cannot hold is sent as its
+    backslash escape. The child runs supervised (see supervised): the call waits on its
     exit and, with /proc and os.waitid, sends SIGKILL to what it left in its
     session after a short settle. Without either capability, leftovers may
     be reported but left running because their session identity is no longer
@@ -1024,6 +1199,10 @@ def run_bounded(
     _byte_cap(max_output_bytes)
     program = os.path.basename(argv[0]) if argv else "?"
     deadline = time.monotonic() + timeout
+    timeout_message = (
+        "%s did not finish within %s seconds, so its session was ended%s"
+        % (program, timeout, _set_by(timeout_source))
+    )
     # Grace 0: the limit has already passed when an end is called for, and a
     # child that traps SIGTERM would keep the caller waiting past it.
     session = ChildSession(0)
@@ -1040,6 +1219,8 @@ def run_bounded(
                 subprocess.PIPE,
                 credentials_for=credentials_for,
                 root=root,
+                deadline=deadline,
+                extra=extra,
                 pass_fds=pass_fds,
             )
             # Both are pipes: PIPE was asked for each, so neither is None.
@@ -1084,6 +1265,9 @@ def run_bounded(
                         name,
                         _named(reader.holders) or "a process /proc could not list",
                     )
+        except ChildTimedOut as exc:
+            session.kill()
+            raise ChildTimedOut(timeout_message) from exc
         except BaseException:
             session.kill()
             raise
@@ -1100,18 +1284,15 @@ def run_bounded(
                 % (program, max_output_bytes, name, _set_by(output_source))
             )
     if timed_out:
-        raise ChildTimedOut(
-            "%s did not finish within %s seconds, so its session was ended%s"
-            % (program, timeout, _set_by(timeout_source))
-        )
+        raise ChildTimedOut(timeout_message)
     if writer is not None and writer.error is not None:
         raise writer.error
     assert session.proc is not None
     return subprocess.CompletedProcess(
         list(argv),
         session.proc.returncode,
-        readers[0].finish(0).decode("utf-8", "replace"),
-        readers[1].finish(0).decode("utf-8", "replace"),
+        readers[0].finish(0).decode("utf-8", decode_errors),
+        readers[1].finish(0).decode("utf-8", decode_errors),
     )
 
 
@@ -1235,7 +1416,8 @@ def serve_limits(root: Optional[str] = None) -> Tuple[Optional[int], float]:
 
 def cap_memory(megabytes: Optional[int]) -> str:
     """Cap this process's address space at *megabytes* mebibytes (MiB,
-    RLIMIT_AS) and return the line that says what was set; None sets nothing.
+    RLIMIT_AS), preserving a tighter inherited soft limit, and return the line
+    that says what was set; None sets nothing.
     ValueError for a cap that is not a whole number of mebibytes above 0."""
     if megabytes is None:
         return (
@@ -1258,6 +1440,10 @@ def cap_memory(megabytes: Optional[int]) -> str:
         # An unprivileged process may lower its limit, never raise it past hard.
         wanted = hard
         clamped = ", lowered to the hard limit"
+    if soft != resource.RLIM_INFINITY and wanted > soft:
+        # A configured ceiling must preserve a tighter limit the launcher set.
+        wanted = soft
+        clamped = ", kept the inherited soft limit"
     try:
         resource.setrlimit(resource.RLIMIT_AS, (wanted, hard))
     except (ValueError, OSError) as exc:

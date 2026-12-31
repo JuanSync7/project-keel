@@ -91,6 +91,9 @@ HTML_BLOCK_TYPE_6_TAGS = (
     "ul",
 )
 
+# What ast.parse raises for a text that is not a module.
+_UNPARSEABLE = (SyntaxError, ValueError)
+
 
 def _fence_scan(
     text: str,
@@ -691,7 +694,7 @@ def module_docstring(text: str) -> str:
     """Return a Python module's docstring, or ''."""
     try:
         return ast.get_docstring(ast.parse(text)) or ""
-    except (SyntaxError, ValueError):  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
+    except _UNPARSEABLE:  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
         return ""
 
 
@@ -699,7 +702,7 @@ def symbol_docstring(text: str, name: str) -> str:
     """Return the last documented definition for ``name``, falling back to stubs."""
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
+    except _UNPARSEABLE:  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
         return ""
     for node in reversed(tree.body):
         if (

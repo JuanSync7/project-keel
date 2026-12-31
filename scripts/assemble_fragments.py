@@ -3,7 +3,7 @@
 title: Fragment assembly — independent reference rows and changelog entries
 kind: script
 layer: n/a
-summary: Assembles references and Unreleased entries in sorted filename order; --check never writes, release rotates and consumes entries, and invalid sources or outputs overlapping fragment inputs fail closed.
+summary: Assembles references and Unreleased entries in sorted filename order; --check never writes, release rotates and consumes entries, and invalid sources or outputs overlapping fragment inputs, and reference outputs naming the changelog or project configuration, fail closed.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-fragments
@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import os
 import re
 import sys
 from pathlib import Path
@@ -61,7 +62,7 @@ if __name__ == "__main__":
 import config_loader
 import corpus_level
 from atomic_write import write_if_changed
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, path_argument, report
 
 _KEY = ("reference_fragments",)
 _PREFIX = re.compile(r"\d{6}-")
@@ -259,20 +260,39 @@ def assemble(root: Path) -> list[tuple[Path, str, str | None]]:
     for spec in sets:
         if not isinstance(spec, dict) or set(spec) != {"output", "head", "folder"}:
             raise FragmentError("each set needs exactly output, head and folder")
-    folders = [_path(root, spec["folder"]) for spec in sets]
-    outputs = [_path(root, spec["output"]) for spec in sets]
-    protected = list(folders)
     declared = config_loader.resolve(
         config_loader.read(str(root)),
         config_loader.rows(_CHANGELOG_KEYS[0], _CHANGELOG_PATH),
         config_loader.CONFIG_FILE,
     )
+    # A set must not name a file the project writes by hand. realpath, not
+    # resolve: Python before 3.13 raises on a link loop there.
+    reserved = {
+        os.path.realpath(root / name): name
+        for name in (
+            declared[_CHANGELOG_PATH],
+            config_loader.CONFIG_FILE,
+            config_loader.PRACTICES_FILE,
+        )
+    }
+    # Refused before the path-shape and frontmatter checks, which would hide
+    # which file is at risk.
+    for spec in sets:
+        value = spec["output"]
+        if isinstance(value, str):
+            name = reserved.get(os.path.realpath(root / value))
+            if name is not None:
+                raise FragmentError(
+                    f"{value}: output would overwrite protected file {name}"
+                )
+    folders = [_path(root, spec["folder"]) for spec in sets]
+    outputs = [_path(root, spec["output"]) for spec in sets]
+    protected = list(folders)
     changelog_folder = declared[_CHANGELOG_KEYS[0]]
     if changelog_folder is not None:
         protected.append(_path(root, changelog_folder))
         outputs.append(_path(root, declared[_CHANGELOG_PATH]))
-    # The changelog counts as an output here: a set that names it too would
-    # replace every released section with its own table on the next run. Links
+    # The changelog's own output must also stay outside fragment inputs. Links
     # are followed because two names for one file overwrite it just the same.
     resolved = {output: output.resolve() for output in outputs}
     targets = set(resolved.values())
@@ -496,7 +516,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
     )
     parser.add_argument(
         "--root",
-        type=Path,
+        type=path_argument,
         default=Path(__file__).resolve().parents[1],
         help="Project root (default: this script's checkout).",
     )
@@ -513,6 +533,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
     )
     try:
         args = parser.parse_args(argv)
+        args.root = Path(args.root)
         if not args.root.is_dir():
             return report(
                 ExitCode.USAGE,

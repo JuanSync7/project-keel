@@ -581,6 +581,8 @@ def test_preflight_passes_when_every_required_install_exists(project, frontend):
 def test_browsers_only_judges_the_named_apps_browser_and_nothing_else(project, capsys):
     """scripts/doctor.py asks for one app at a time, so a missing scanner must
     not answer for a browser, and a missing browser is still refused."""
+    if shutil.which("node") is None:
+        pytest.skip("the browser probe needs Node.js")
     root, _cfg, record, _bindir, browser = project
     record.unlink()
     args = ["--browsers", "src/frontend/one/"]

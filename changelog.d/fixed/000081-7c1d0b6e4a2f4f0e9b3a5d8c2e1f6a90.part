@@ -1,0 +1,2 @@
+- `openai-compatible`: a `models.timeout_seconds` past about 2147483 seconds no longer
+  ends a call at once or early on Python 3.11.

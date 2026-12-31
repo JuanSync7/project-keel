@@ -1,0 +1,1 @@
+- check_V sees a write through an imported or aliased `os`, `shutil` or `pathlib` name, `os.open` with a writing flag, `Path(...).open` in a writing mode, `io.open`, and `os.utime`, `os.chown`, `os.lchown` and `os.mkfifo`.

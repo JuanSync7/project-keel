@@ -14,7 +14,8 @@ of the code, so the entry line is `finish(main())`: a result copied to a second 
 first counts as dropped. Catching SystemExit, or handing it to pytest's `raises`, is not
 an exit.
 
-Only an entry point ends the process. config/project.json
+The message parts and helper names are read from scripts/exit_codes.py, and a helper
+that yields none is refused. Only an entry point ends the process. config/project.json
 `import_layers.may_end_the_process` names a shared module that may, with a reason.
 
 The gate cannot see, in Python:
@@ -89,9 +90,53 @@ _BUILTINS_GLOBAL = "__builtins__"
 # (module, function): the one call that, handed SystemExit, asserts on an exit
 # instead of causing one.
 _EXPECTING_CALL = ("pytest", "raises")
-# `report(code, what, on, next_step)` and `fail(...)`: the parts after the code.
-_MESSAGE_PARTS = ("what", "on", "next_step")
-_MESSAGE_CALLS = ("report", "fail")
+
+
+def _helper_contract(tree):
+    """Message arguments and transitive message/ending helpers in the helper AST."""
+    functions = {
+        node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+    }
+    assert "_require_parts" in functions, "exit helper has no message validator"
+    parts = tuple(arg.arg for arg in functions["_require_parts"].args.args)
+    assert parts, "exit helper validates no message part -- zero items"
+    calls = {
+        name: {
+            ast.unparse(node.func)
+            for node in et.own_nodes(function)
+            if isinstance(node, ast.Call)
+        }
+        for name, function in functions.items()
+    }
+
+    def reaching(target):
+        reached = {target}
+        while True:
+            expanded = reached | {
+                name for name, callees in calls.items() if callees & reached
+            }
+            if expanded == reached:
+                return reached & functions.keys()
+            reached = expanded
+
+    messages = tuple(
+        sorted(
+            name
+            for name in reaching("_require_parts")
+            if name != "_require_parts"
+            and set(parts) <= {arg.arg for arg in functions[name].args.args}
+        )
+    )
+    endings = tuple(sorted(reaching("sys.exit")))
+    assert messages and endings, (
+        "exit helper has no message or ending helper -- zero items"
+    )
+    return parts, messages, endings
+
+
+_MESSAGE_PARTS, _MESSAGE_CALLS, _ENDING_CALLS = _helper_contract(
+    st.parse(_ROOT, et.HELPER)
+)
 _FINISH = "finish"
 # The helper is one module under one import name; this is the other spelling.
 _SECOND_NAME = "scripts." + et.HELPER_MODULE
@@ -879,9 +924,6 @@ def helper_findings(root):
     return {"files": len(files), "entries": entries, "findings": findings}
 
 
-# The helper calls that end the process. `passthrough` only marks a wrapped
-# tool's status for `finish` and returns it, so a module may call it anywhere.
-_ENDING_CALLS = ("fail", "finish")
 _TESTS = "tests/"
 
 

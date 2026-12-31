@@ -1,0 +1,4 @@
+- **A document name the output encoding lacks is listed escaped.** Under an
+  ASCII locale, `restamp_docs.py --check`, `stamp_docs.py` and `review_docs.py`
+  print the name with backslash escapes instead of a `UnicodeEncodeError`
+  traceback.

@@ -1,0 +1,1 @@
+- check_D warns about a committable Python file under a code root in a directory whose name every check skips, such as `build` or `dist`.

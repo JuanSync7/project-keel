@@ -26,7 +26,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import get_model  # noqa: E402
+from models import ModelError, ModelUnavailable, get_model  # noqa: E402
 from models.openai_compatible import _checked_key_env  # noqa: E402
 from scripts.child_env import load_policy  # noqa: E402
 
@@ -157,7 +157,7 @@ def test_unexpected_response_shape_raises(monkeypatch):
         return {"error": {"message": "nope"}}  # no 'choices'
 
     backend = get_model("openai-compatible", base_url=_URL, transport=bad_transport)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ModelError):
         backend.run("ping")
 
 
@@ -168,14 +168,13 @@ def test_an_endpoint_that_answers_with_an_error_is_broken_not_absent(monkeypatch
     """HTTP 500 means the server is there and failing; skipping would hide a defect."""
     import urllib.error
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     def fail(req, timeout):
         raise urllib.error.HTTPError(req.full_url, 500, "boom", {}, None)
 
     monkeypatch.setattr(mod, "_urlopen", fail)
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0, 1 << 20)
     assert not isinstance(caught.value, ModelUnavailable)
     assert "500" in str(caught.value)
@@ -191,7 +190,7 @@ def test_an_error_status_never_carries_the_servers_reason_text(monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 401, "bad key sk-reason", {}, None)
 
     monkeypatch.setattr(mod, "_urlopen", fail)
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0, 1 << 20)
     assert "sk-reason" not in str(caught.value) and "401" in str(caught.value)
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
@@ -267,7 +266,7 @@ def test_an_unexpected_response_is_described_by_shape_never_quoted(monkeypatch):
         return {"error": "bad", headers["Authorization"][7:]: "x", "echo": 1}
 
     backend = get_model("openai-compatible", base_url=_URL, transport=echoing)
-    with pytest.raises(RuntimeError) as info:
+    with pytest.raises(ModelError) as info:
         backend.run("ping")
     text = str(info.value)
     assert "sk-canary" not in text
@@ -297,7 +296,6 @@ def test_an_unreachable_endpoint_is_named_without_its_path(monkeypatch):
     this message reaches logs and the eval report."""
     import urllib.error
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     def refuse(req, timeout):
@@ -315,7 +313,7 @@ def test_an_unexpected_response_names_the_endpoint_without_its_path(monkeypatch)
     backend = get_model(
         "openai-compatible", base_url=_KEYED_URL, transport=lambda *a: {"error": "x"}
     )
-    with pytest.raises(RuntimeError) as info:
+    with pytest.raises(ModelError) as info:
         backend.run("ping")
     assert "path-canary" not in str(info.value)
     assert "https://llm.example:8443" in str(info.value)
@@ -366,7 +364,7 @@ def test_a_url_urllib_refuses_is_named_without_its_path(monkeypatch, error):
         raise raised
 
     monkeypatch.setattr(mod, "_urlopen", refuse)
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 1 << 20)
     assert "path-canary" not in str(caught.value)
     assert "https://llm.example:8443" in str(caught.value)
@@ -378,7 +376,6 @@ def test_a_reply_that_is_not_json_is_broken_and_keeps_no_copy_of_the_body(monkey
     and an endpoint may echo the request's credential in it."""
     import io
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     monkeypatch.setattr(
@@ -386,7 +383,7 @@ def test_a_reply_that_is_not_json_is_broken_and_keeps_no_copy_of_the_body(monkey
         "_urlopen",
         lambda req, timeout: io.BytesIO(b"<html>sk-canary</html>"),
     )
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 1 << 20)
     assert not isinstance(caught.value, ModelUnavailable)
     assert "sk-canary" not in str(caught.value) and "path-canary" not in str(
@@ -728,13 +725,12 @@ def test_a_reply_within_the_cap_is_read_in_pieces_and_decoded(monkeypatch):
 
 
 def test_a_reply_past_the_cap_is_refused_before_it_is_all_read(monkeypatch):
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     # Each read hands out all it is asked for, so a read past the cap shows.
     body = _Body(b'{"pad": "' + b"x" * 10000 + b'"}', step=1 << 20)
     monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: body)
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         mod._post_json(_URL + "/chat/completions", {}, {}, 1.0, 100)
     assert not isinstance(caught.value, ModelUnavailable)
     message = str(caught.value)
@@ -750,7 +746,7 @@ def test_the_reply_cap_defaults_to_models_max_reply_bytes(monkeypatch):
     monkeypatch.setattr(mod, "max_reply_bytes", lambda root=None: 5)
     monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: _Body(b'{"a": 1}'))
     backend = get_model(_ADAPTER, base_url=_URL)
-    with pytest.raises(RuntimeError, match="^https://llm.example: _ReplyTooLarge$"):
+    with pytest.raises(ModelError, match="^https://llm.example: _ReplyTooLarge$"):
         backend.run("q")
 
 
@@ -776,7 +772,8 @@ def test_transport_failures_have_only_safe_fields(monkeypatch, kind):
         raise raised
 
     monkeypatch.setattr(mod, "_urlopen", refuse)
-    with pytest.raises(RuntimeError) as caught:
+    # A URLError whose reason is no listed cause of absence fails the run too.
+    with pytest.raises(ModelError) as caught:
         mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 100)
     assert str(caught.value) == "https://llm.example:8443: " + type(raised).__name__
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
@@ -792,7 +789,7 @@ def test_non_text_completion_is_refused_without_content(monkeypatch, reply):
         _ADAPTER, base_url=_URL, transport=_captured_transport({}, reply=reply)
     )
     with pytest.raises(
-        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+        ModelError, match="^non-text reply: " + type(reply).__name__ + "$"
     ):
         backend.run("hi")
 
@@ -806,7 +803,7 @@ def test_http_response_json_depth_boundary(monkeypatch, extra):
     reply = text.encode()
     monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: _Body(reply))
     if extra:
-        with pytest.raises(RuntimeError) as caught:
+        with pytest.raises(ModelError) as caught:
             mod._post_json(_URL, {}, {}, 1.0, len(reply))
         assert str(caught.value) == "https://llm.example: RecursionError"
     else:
@@ -820,7 +817,6 @@ def test_http_response_json_depth_boundary(monkeypatch, extra):
 def test_incomplete_completion_is_refused_with_readable_reason(
     monkeypatch, reason, content
 ):
-    from models import ModelUnavailable
 
     allowing(monkeypatch, "llm.example")
     backend = get_model(
@@ -830,7 +826,7 @@ def test_incomplete_completion_is_refused_with_readable_reason(
             "choices": [{"finish_reason": reason, "message": {"content": content}}]
         },
     )
-    with pytest.raises(RuntimeError, match="finish_reason=" + reason) as caught:
+    with pytest.raises(ModelError, match="finish_reason=" + reason) as caught:
         backend.run("q")
     from models import IncompleteReply
 
@@ -877,7 +873,6 @@ def test_short_http_body_is_refused_even_when_received_json_is_complete(monkeypa
     import http.client
     import io
 
-    from models import ModelUnavailable
     from models import openai_compatible as mod
 
     reply = b'{"choices": []}'
@@ -894,7 +889,7 @@ def test_short_http_body_is_refused_even_when_received_json_is_complete(monkeypa
     response = http.client.HTTPResponse(Socket())
     response.begin()
     monkeypatch.setattr(mod, "_urlopen", lambda *args: response)
-    with pytest.raises(RuntimeError, match="IncompleteRead") as caught:
+    with pytest.raises(ModelError, match="IncompleteRead") as caught:
         mod._post_json(_URL, {}, {}, 1.0, 1000)
     assert not isinstance(caught.value, ModelUnavailable)
 
@@ -938,3 +933,28 @@ def test_a_token_given_as_a_key_name_is_not_echoed():
     assert "<hidden: length 12>" in str(refused.value)
     with pytest.raises(ValueError, match="OTHER_KEY"):
         _checked_key_env("example", "OTHER_KEY", (), patterns)
+
+
+@pytest.mark.parametrize("seconds", [2147483648.0, 4294968.0])
+def test_a_limit_past_what_one_socket_wait_holds_is_not_cut_short(seconds):
+    """Python 3.11 narrows a socket wait in milliseconds to a C int, so these
+    limits, which the config row accepts, ended a read at once or in under a
+    second."""
+    import socket
+    import threading
+    import time
+
+    from models import openai_compatible as mod
+
+    reader, writer = socket.socketpair()
+    late = threading.Timer(1.5, writer.sendall, (b"y",))
+    late.start()
+    token = mod._DEADLINE.set(time.monotonic() + seconds)
+    try:
+        reader.settimeout(mod._time_left())
+        assert reader.recv(1) == b"y"
+    finally:
+        mod._DEADLINE.reset(token)
+        late.join()
+        reader.close()
+        writer.close()

@@ -61,7 +61,7 @@ def test_both_agents_run_the_shared_loop_under_the_saved_step_names(agent, gathe
     assert plan.next_from("baseline", {**ready, "baseline_green": False}) == "__end__"
 
 
-def test_the_agents_differ_only_on_a_reply_nested_too_deeply():
+def test_both_agents_decline_a_reply_nested_too_deeply():
     doc = importlib.import_module("agents.doc_reviewer._brain")
     practice = importlib.import_module("agents.practice_refactor._brain")
     good = '```json\n{"edits": [{"file": "a"}]}\n```'
@@ -74,8 +74,7 @@ def test_the_agents_differ_only_on_a_reply_nested_too_deeply():
         assert doc._parse_spec(reply) is None
         assert practice._parse_spec(reply, "p") is None
     assert doc._parse_spec(_DEEP) is None
-    with pytest.raises(practice.WalkRefused, match="nested too deeply"):
-        practice._parse_spec(_DEEP, "p")
+    assert practice._parse_spec(_DEEP, "p") is None
 
 
 def test_a_declined_chunk_is_named_apart_from_a_proposed_one():
@@ -130,6 +129,29 @@ def test_apply_records_the_files_or_the_skipped_chunk(landed):
         {**state, "spec": None}, run, landed=landed, chunk_key="id"
     )
     assert declined["skipped"] == ("one",) and calls == []
+
+
+@pytest.mark.parametrize(
+    "stop",
+    [
+        {"lock_busy": True},
+        {"journal_conflict": True},
+        {"applied": False, "gate_error": True},
+        {"error": "RollbackError: could not restore a.md"},
+    ],
+)
+def test_a_stopped_apply_still_logs_the_files_recovery_changed(stop, caplog):
+    state = {
+        "root": "/r",
+        "gate": "check",
+        "chunks": [{"id": "one", "path": "a.md"}],
+        "cursor": 0,
+        "spec": {"edits": [1]},
+    }
+    run, _calls = _applying({"recovered": ["earlier.md"], **stop})
+    with caplog.at_level("INFO"), pytest.raises(gated_edits.ApplyStopped):
+        gated_edits.apply(state, run, landed="applied", chunk_key="id")
+    assert "Recovered refactor target: earlier.md" in caplog.messages
 
 
 def _resume(store, proposed, check_saved):

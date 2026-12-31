@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -117,6 +117,8 @@ _PYTEST_INPUT_VARIABLES = (
 # A shell startup file executes before the visible recipe script, so its
 # contents cannot be derived from literal command words.
 _SHELL_STARTUP_VARIABLES = ("BASH_ENV", "ENV")
+# The shells whose "-c" string may hold the full pytest command.
+_PYTEST_SHELLS = frozenset({"sh", "bash", "dash"})
 _MAKE_CONTROL_VARIABLES = frozenset(
     {"MAKE", "MAKEFILES", "MAKEFLAGS", "GNUMAKEFLAGS", "SHELL"}
 )
@@ -134,16 +136,13 @@ def _guard_pytest_environment(
     source: str,
     *,
     check_references: bool = True,
-    check_startup: bool = True,
 ) -> None:
     # Refuse assignments/exports conservatively: their state can cross
     # statement, recipe and recursive-make boundaries without a local prefix.
     # References also import caller state that our empty expansion env loses.
     # Literal help prose may name an input; @echo naming it with $$ is refused
     # because even a quoted reference imports state our empty env cannot judge.
-    names: tuple[str, ...] = _PYTEST_INPUT_VARIABLES
-    if check_startup:
-        names += _SHELL_STARTUP_VARIABLES
+    names = _PYTEST_INPUT_VARIABLES + _SHELL_STARTUP_VARIABLES
     for name in names:
         _require(
             not re.search(rf"\b{name}[ \t]*[:?+]?=", text)
@@ -197,9 +196,7 @@ def guard_makefile(text: str, source: str | Path) -> None:
         where = f"{source}:{number}: {line}"
         _guard_expansions(line, where, macros)
         lazy = _LAZY_ASSIGNMENT.fullmatch(line)
-        _guard_pytest_environment(
-            line, where, check_references=not lazy, check_startup=not lazy
-        )
+        _guard_pytest_environment(line, where, check_references=not lazy)
         definition = re.fullmatch(r"define ([A-Z_][A-Z0-9_]*)[ \t]*", line)
         if definition:
             _require(not in_define, "Nested make definition", where, "use flat macros")
@@ -209,6 +206,12 @@ def guard_makefile(text: str, source: str | Path) -> None:
                 where,
                 "use ordinary data macros without changing make execution",
             )
+            _require(
+                definition[1] not in _PYTEST_INPUT_VARIABLES + _SHELL_STARTUP_VARIABLES,
+                f"Unjudged pytest environment {definition[1]}",
+                where,
+                "use a macro name that pytest and the shell do not read",
+            )
             in_define = True
             continue
         if line == "endef":
@@ -216,6 +219,14 @@ def guard_makefile(text: str, source: str | Path) -> None:
             in_define = False
             continue
         if in_define:
+            # Make also closes a macro on an indented or commented endef, and
+            # what follows it would go unjudged here.
+            _require(
+                line.startswith("\t") or line.split("#", 1)[0].split()[:1] != ["endef"],
+                "Unjudged endef spelling",
+                where,
+                "write endef alone at the start of its line",
+            )
             continue
         if line.startswith("\t"):
             _require(
@@ -339,6 +350,27 @@ def _rule(rules: Mapping[str, cs.MakeRule], name: str, root: Path) -> cs.MakeRul
     return rules[name]
 
 
+def _recipe_prefixes(root: Path, rule: cs.MakeRule) -> list[str]:
+    # The parsed recipe drops the "@-+" prefixes that make obeys and -n hides.
+    text = (root / "Makefile").read_text(encoding="utf-8")
+    prefixes = []
+    for number, line in cs._logical_lines(text, skip_defines=True):
+        if number <= rule.lineno:
+            continue
+        if line.startswith("\t"):
+            if cs._recipe_command(line):
+                prefixes.append(cs._RECIPE_PREFIX.match(line.lstrip("\t "))[0])
+        elif line.strip() and not line.strip().startswith("#"):
+            break
+    _require(
+        len(prefixes) == len(rule.recipe),
+        "Unjudged recipe prefixes",
+        f"{root}/Makefile: {rule.target}",
+        "keep each recipe line directly below its rule",
+    )
+    return prefixes
+
+
 def _expanded_recipes(
     root: Path, rule: cs.MakeRule, assignments: tuple[str, ...]
 ) -> list[str]:
@@ -348,13 +380,15 @@ def _expanded_recipes(
     probe = "__keel_slowtest_probe"
     _guard_recipe_references(root, rule)
     source = [f"{probe}: ;"]
-    for i, command in enumerate(rule.recipe):
+    for i, (prefix, command) in enumerate(
+        zip(_recipe_prefixes(root, rule), rule.recipe, strict=True)
+    ):
         source.extend(
             [
                 f"define {probe}_{i}",
-                command.replace("$@", rule.target),
+                prefix + command.lstrip(" \t@-+").replace("$@", rule.target),
                 "endef",
-                f"$(info {probe}_{i}:$({probe}_{i}))",
+                f"$(info {probe}_{i}:$({probe}_{i}):{probe}_end)",
             ]
         )
     proc = subprocess.run(
@@ -390,18 +424,24 @@ def _expanded_recipes(
         "repair the make syntax and keep expansion free of side effects",
     )
     lines = proc.stdout.splitlines()
+    _require(
+        len(lines) == len(rule.recipe),
+        "Ambiguous make expansion output",
+        f"{root}/Makefile: {rule.target}",
+        "remove multiline or diagnostic-producing recipe expansions",
+    )
     commands = []
     for i in range(len(rule.recipe)):
         prefix = f"{probe}_{i}:"
         matches = [line for line in lines if line.startswith(prefix)]
         _require(
-            len(matches) == 1,
+            len(matches) == 1 and matches[0].endswith(f":{probe}_end"),
             "Ambiguous make expansion output",
             f"{root}/Makefile: {rule.target}: {prefix}",
             "remove multiline or diagnostic-producing recipe expansions",
         )
         (line,) = matches
-        command = line.removeprefix(prefix)
+        command = line.removeprefix(prefix).removesuffix(f":{probe}_end")
         _guard_pytest_environment(command, f"{root}/Makefile: {rule.target}: {command}")
         _guard_shell_environment(command, f"{root}/Makefile: {rule.target}: {command}")
         commands.append(command)
@@ -856,8 +896,10 @@ class _ShellCommand:
     script: str | None = None
     redirected: bool = False
     compound: bool = False
+    after: tuple[str, ...] = ()
     unwalked: tuple[str, ...] = ()
     script_producer: _ShellCommand | None = None
+    substituted: bool = False
 
 
 def _redirected_argv(
@@ -1062,8 +1104,7 @@ def _statement_commands(
     words = [item.value for item in argv]
     # Substitutions execute in arguments too, independently of argv runners.
     for item in argv:
-        for substitution_text in _substitution_texts(item.raw):
-            yield from _command_words(substitution_text, source)
+        yield from _substituted_commands(item.raw, source)
     index = 0
     wrapped = False
     prefix = tuple(item.value for item in tokens[boundary:position])
@@ -1114,6 +1155,7 @@ def _statement_commands(
             script,
             redirected=any(item.operator for item in tokens[position:end]),
             compound=bool(boundary or end < len(tokens)),
+            after=tuple(item.value for item in tokens[end:]),
             unwalked=tuple(unwalked),
             script_producer=producer
             if (
@@ -1127,16 +1169,59 @@ def _statement_commands(
         )
         yield entry
         if script is not None:
-            yield from _command_words(script, source)
+            for child in _command_words(script, source):
+                # The shell's caller can swallow the status even when the
+                # pytest command is the last command inside its string.
+                yield replace(
+                    child,
+                    prefix=entry.prefix + child.prefix,
+                    redirected=entry.redirected or child.redirected,
+                    wrapped=entry.wrapped or child.wrapped,
+                    compound=entry.compound or child.compound,
+                    before=entry.before + child.before,
+                    after=child.after + entry.after,
+                    substituted=entry.substituted or child.substituted,
+                )
         if name in _WRAPPER_OPTIONS:
             if next_index is None:
                 break
             index, prefix, wrapped = next_index, next_prefix, True
             continue
-        yield from nested
+        for child in nested:
+            yield replace(
+                child,
+                prefix=entry.prefix + child.prefix,
+                redirected=entry.redirected or child.redirected,
+                wrapped=entry.wrapped or child.wrapped,
+                compound=entry.compound or child.compound,
+            )
         producer = entry
         break
     return producer
+
+
+def _substituted_commands(raw: str, source: str) -> Iterator[_ShellCommand]:
+    # A substitution's status is not the recipe line's status.
+    for text in _substitution_texts(raw):
+        for child in _command_words(text, source):
+            yield replace(child, substituted=True)
+
+
+def _recipe_tokens(command: str) -> list[_ShellToken]:
+    return _shell_tokens(command.replace("\\\n", "").lstrip(" \t@-+"))
+
+
+def _recipe_lines(command: str) -> Iterator[list[_ShellToken]]:
+    # Each recipe line has its own shell and make stops on its failure. A
+    # newline operator ends a line; a quoted newline stays inside its word.
+    line: list[_ShellToken] = []
+    for token in _recipe_tokens(command):
+        if token.operator and token.value == "\n":
+            yield line
+            line = []
+        else:
+            line.append(token)
+    yield line
 
 
 def _command_words(command: str, source: str | None = None) -> Iterator[_ShellCommand]:
@@ -1144,7 +1229,10 @@ def _command_words(command: str, source: str | None = None) -> Iterator[_ShellCo
     # guard: follow argv runners, time, compound bodies and shell input strings;
     # refuse computed executables because their environment effects are unknown.
     source = command if source is None else source
-    tokens = _shell_tokens(command.replace("\\\n", "").lstrip("@-"))
+    yield from _token_commands(_recipe_tokens(command), source)
+
+
+def _token_commands(tokens: list[_ShellToken], source: str) -> Iterator[_ShellCommand]:
     position, boundary = 0, 0
     producer: _ShellCommand | None = None
     while position < len(tokens):
@@ -1177,8 +1265,7 @@ def _command_words(command: str, source: str | None = None) -> Iterator[_ShellCo
             position += 1
             continue
         if re.match(r"^[A-Za-z_]\w*=", token.value):
-            for substitution_text in _substitution_texts(token.raw):
-                yield from _command_words(substitution_text, source)
+            yield from _substituted_commands(token.raw, source)
             position += 1
             continue
         end = position
@@ -1194,8 +1281,8 @@ def _command_words(command: str, source: str | None = None) -> Iterator[_ShellCo
         boundary = position
 
 
-def _judged_commands(command: str, source: str) -> list[_ShellCommand]:
-    entries = list(_command_words(command, source))
+def _judged_commands(tokens: list[_ShellToken], source: str) -> list[_ShellCommand]:
+    entries = list(_token_commands(tokens, source))
     # A wrapper can stand between a producer and the shell reading its output.
     # Remember the actual producer rather than assuming adjacent entries.
     producers = {id(entry.script_producer) for entry in entries}
@@ -1212,7 +1299,7 @@ def _judged_commands(command: str, source: str) -> list[_ShellCommand]:
 def _guard_shell_environment(command: str, source: str) -> None:
     # Shell quoting can split a literal name in the original text.
     _guard_pytest_environment(" ".join(_shell_words(command)), source)
-    for entry in _judged_commands(command, source):
+    for entry in _judged_commands(_recipe_tokens(command), source):
         word = entry.word.rsplit("/", 1)[-1]
         arguments = list(entry.arguments)
         _require(
@@ -1402,6 +1489,28 @@ def dry_run(
     return proc.stdout
 
 
+def _runs_pytest(entry: _ShellCommand) -> bool:
+    return any(
+        word.rsplit("/", 1)[-1] == "pytest" for word in (entry.word, *entry.arguments)
+    )
+
+
+def _require_status_kept(command: str) -> None:
+    # make -n strips the "-" prefix, so judge the expanded recipe line itself.
+    prefix = command[: len(command) - len(command.lstrip(" \t@-+"))]
+    _require(
+        "-" not in prefix
+        or not any(
+            _runs_pytest(entry)
+            or {"__keel_make__", "make"} & {entry.word, *entry.arguments}
+            for entry in _command_words(command)
+        ),
+        "make ignores the recipe line's status",
+        command,
+        'remove the "-" prefix from a line that runs pytest or make',
+    )
+
+
 def assert_verify_keeps_slow(root: Path) -> None:
     """Prove verify reaches full pytest commands through its test hop."""
     rules = read_rules(root)
@@ -1420,6 +1529,7 @@ def assert_verify_keeps_slow(root: Path) -> None:
         commands = _expanded_recipes(root, rule, assignments)
         recursive = False
         for command in commands:
+            _require_status_kept(command)
             goals, overrides = make_hop(command)
             recursive = recursive or bool(goals)
             inherited = dict(item.split("=", 1) for item in assignments)
@@ -1429,17 +1539,14 @@ def assert_verify_keeps_slow(root: Path) -> None:
             child = tuple(f"{key}={value}" for key, value in sorted(inherited.items()))
             stack.extend((name, child, through_test) for name in goals)
         if any(
-            entry.word.rsplit("/", 1)[-1] == "pytest"
-            or any(
-                argument.rsplit("/", 1)[-1] == "pytest" for argument in entry.arguments
-            )
+            _runs_pytest(entry)
             for command in commands
             for entry in _command_words(command)
         ):
             # A recipe may run pytest and then recurse. Never dry-run such a
             # target; its expanded commands are already available as data.
             output = (
-                "\n".join(commands)
+                "\n".join(line.lstrip(" \t@-+") for line in commands)
                 if recursive
                 else dry_run(target, root=root, assignments=assignments)
             )
@@ -1464,7 +1571,21 @@ def assert_verify_keeps_slow(root: Path) -> None:
 def assert_full_pytests(command: str) -> int:
     """Judge executable pytest invocations and return their count."""
     count = 0
-    for entry in _judged_commands(command, command):
+    for line in _recipe_lines(command):
+        count += _full_pytests_on_line(line, command)
+    _require(
+        count,
+        "Unjudged pytest invocation prefix",
+        command,
+        "invoke pytest as a command",
+    )
+    return count
+
+
+def _full_pytests_on_line(line: list[_ShellToken], command: str) -> int:
+    count = 0
+    entries = _judged_commands(line, command)
+    for entry in entries:
         if entry.word.rsplit("/", 1)[-1] == "pytest":
             args = list(entry.arguments)
         elif entry.arguments[:2] == ("-m", "pytest"):
@@ -1498,6 +1619,46 @@ def assert_full_pytests(command: str) -> int:
             command,
             "use a direct pytest invocation with literal _PYTEST_ENVIRONMENT assignments",
         )
+        _require(
+            not entry.substituted,
+            "pytest inside a command substitution",
+            command,
+            "run pytest as its own command so the recipe line keeps its status",
+        )
+        _require(
+            all(word == "\n" for word in entry.after)
+            and not any(word in entry.before for word in ("||", "&", "!")),
+            "Unjudged pytest status or conditional execution",
+            command,
+            "run pytest as the final foreground command and preserve its status",
+        )
+        # A command beside pytest can end the shell, redefine pytest or stop it
+        # running (exit, exec, set -n, a function), so only a substitution
+        # inside an assignment and a plain "sh -c" around pytest are allowed.
+        _require(
+            all(
+                other is entry
+                or other.substituted
+                or (
+                    other.word.rsplit("/", 1)[-1] in _PYTEST_SHELLS
+                    and len(other.arguments) == 2
+                    and other.arguments[0] == "-c"
+                )
+                for other in entries
+            )
+            and all(
+                word in {"&&", "||", "&", "!", ";", "\n"}
+                or (
+                    "=" in word
+                    and word.partition("=")[0].isascii()
+                    and word.partition("=")[0].isidentifier()
+                )
+                for word in entry.before
+            ),
+            "Another command on pytest's recipe line",
+            command,
+            "put every other command on its own recipe line",
+        )
         count += 1
         options, position = set(), 0
         while position < len(args):
@@ -1520,8 +1681,22 @@ def assert_full_pytests(command: str) -> int:
                     not equals or option.startswith("--")
                 )
                 if option == "--durations" and "$" in value:
-                    binding = f"durations=$({shlex.quote(sys.executable)} scripts/config_get.py tests.durations)"
-                    valid = valid and entry.before[-2:] == (binding, "&&")
+                    # Parsed words carry no quotes, so the path as written is
+                    # read from the command, at every binding in it; the raw
+                    # one counts only when the shell needs no quotes for it
+                    # (shlex.quote also quotes a non-ASCII letter).
+                    spelled = {shlex.quote(sys.executable)}
+                    plain = "".join(c if c.isascii() else "x" for c in sys.executable)
+                    if shlex.quote(plain) == plain:
+                        spelled.add(sys.executable)
+                    bound = " scripts/config_get.py tests.durations)"
+                    word = f"durations=$({sys.executable}{bound}"
+                    valid = (
+                        valid
+                        and entry.before[-2:] == (word, "&&")
+                        and sum(command.count(f"$({py}{bound}") for py in spelled)
+                        == command.count(bound)
+                    )
             _require(
                 valid,
                 "Unjudged pytest option value",
@@ -1542,10 +1717,10 @@ def assert_full_pytests(command: str) -> int:
             args,
             "pass --durations with a positive count from config",
         )
-    _require(
-        count,
-        "Unjudged pytest invocation prefix",
-        command,
-        "invoke pytest as a command",
-    )
+        _require(
+            "--keel-full-gate" in options,
+            "pytest loses --keel-full-gate",
+            args,
+            "pass --keel-full-gate so pytest refuses narrowed full gates",
+        )
     return count

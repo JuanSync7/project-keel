@@ -342,6 +342,37 @@ def test_module_markers_reads_bare_pytestmark():
     assert dna.module_markers("x = 1\n") == []
 
 
+@pytest.mark.parametrize(
+    "smoke, makefile, where",
+    [
+        (b"import pytest\ndef broken(:\n", None, "line 2"),
+        (b"import pytest\n# \xff\n", None, "tests/smoke/test_app_runs.py:2: "),
+        (b"x = 1\n", b"a:\n\ttrue\n# \xff\n", "Makefile:3: "),
+    ],
+    ids=["smoke-syntax", "smoke-encoding", "makefile-encoding"],
+)
+def test_an_unreadable_source_is_refused_with_its_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    smoke: bytes,
+    makefile: bytes | None,
+    where: str,
+) -> None:
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config/project.json"
+    manifest.write_text(_TEXT, encoding="utf-8")
+    test_file = tmp_path / dna.SMOKE_TEST
+    test_file.parent.mkdir(parents=True)
+    test_file.write_bytes(smoke)
+    if makefile:
+        (tmp_path / "Makefile").write_bytes(makefile)
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.FAILED
+    assert where in capsys.readouterr().err
+    assert manifest.read_bytes() == _TEXT.encode("utf-8")
+
+
 def test_needs_settling_only_for_an_introduced_and_absent_root(tmp_path):
     manifest = {"layers": {"app": {"path": "src/app", "module": "app"}}}
     before = {"layers": {}}
@@ -359,17 +390,17 @@ def test_needs_settling_only_for_an_introduced_and_absent_root(tmp_path):
 def test_external_output_preserved(escaped, monkeypatch):
     root, outside = escaped
     (root / "config").symlink_to(outside, target_is_directory=True)
-    sentinel = outside / "project.json"
+    witness = outside / "project.json"
     before = json.dumps(
         {
             "layers": {"app": {"path": "src/app"}},
             "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
         }
     ).encode()
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     monkeypatch.setattr(dna, "head_manifest", lambda root: {})
     rc = dna.main(["--root", str(root)])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 
@@ -742,3 +773,22 @@ def test_head_manifest_nesting_boundary(monkeypatch, extra):
             dna.head_manifest("unused")
     else:
         assert dna.head_manifest("unused") == json.loads(body)
+
+
+@pytest.mark.parametrize("rel", [dna.MANIFEST, dna.SMOKE_TEST, "Makefile"])
+def test_input_oserror_refuses_before_writing(tmp_path, monkeypatch, capsys, rel):
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    before = manifest.read_bytes()
+    read = dna._read
+
+    def refuse(directory, name):
+        if name == rel:
+            raise PermissionError("input unavailable")
+        return read(directory, name)
+
+    monkeypatch.setattr(dna, "_read", refuse)
+    for _ in range(2):
+        assert dna.main(["--root", str(root)]) == ExitCode.FAILED
+        message = capsys.readouterr().err
+        assert rel in message and "input unavailable" in message
+        assert manifest.read_bytes() == before

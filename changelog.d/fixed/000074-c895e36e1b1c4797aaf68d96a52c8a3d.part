@@ -1,0 +1,1 @@
+- `test_check_venv.py` passes in a project that removed or edited its `grpc` extra.

@@ -78,7 +78,7 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 from atomic_write import write_atomic  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
 # git tree modes this job can put back. Any other mode (a submodule, 160000)
@@ -146,7 +146,7 @@ def _git(root, *args):
     try:
         argv = review_docs.git_argv(root, "--literal-pathspecs", *args)
         env = child_env.build_child_env()
-    except (review_docs.GitConfigError, child_env.ChildEnvError) as e:
+    except (review_docs.GitConfigError, child_env.ChildEnvError, OSError) as e:
         raise GuardError("git %s: %s" % (args[0], e)) from e
     try:
         proc = subprocess.run(
@@ -680,16 +680,19 @@ def judge(
             (answer_key, answer_all),
             carry_pairs or {},
         )
-    except GuardError as e:
+    except Exception as e:  # every judgement failure must restore the deleted worklist before it propagates
         missing = [
             p
             for p in paths
             if not os.path.lexists(os.path.join(project, *p.split("/")))
         ]
         failed = _restore_all(project, missing, carry_pairs or {})
+        cause = str(e)
+        if not isinstance(e, GuardError):
+            cause = "%s: %s" % (type(e).__name__, cause)
         raise GuardError(
             "%s; every deleted file was put back%s"
-            % (e, "" if not failed else " except: " + "; ".join(failed))
+            % (cause, "" if not failed else " except: " + "; ".join(failed))
         ) from e
 
 
@@ -759,6 +762,19 @@ def _prune_reason(rel, ref, keel, why):
     return "%s; it stays until you remove it (`git rm %s`)" % (reason, rel)
 
 
+def _is_dangling(full):
+    """Whether *full* is a link whose target is known to be absent."""
+    if not os.path.islink(full):
+        return False
+    try:
+        os.stat(full)
+    except (FileNotFoundError, NotADirectoryError):  # noqa: DROP001 -- an absent target is the answer asked for
+        return True
+    except OSError:  # noqa: DROP001 -- a target that cannot be looked at is not known to be absent, so nothing is claimed
+        return False
+    return False
+
+
 def _excludes(src, ref):
     """The `_exclude` entries of the copier.yml *src* holds at *ref*, less those
     an answer decides: they are judged by the entry for that answer."""
@@ -811,7 +827,11 @@ def _newly_unshipped(src, ref, places):
         parent = entry.rpartition("/")[0]
         held = _tree(src, _resolve(src, ref), [parent], full_tree=True)
         # copier matches the path a file renders to, so a twin's suffix is dropped.
-        rendered = {p.removesuffix(_TEMPLATE_SUFFIX) for p in held}
+        # A slice, not str.removesuffix: this module stays 3.6-safe.
+        rendered = {
+            p[: -len(_TEMPLATE_SUFFIX)] if p.endswith(_TEMPLATE_SUFFIX) else p  # noqa: FURB188 -- removesuffix needs Python 3.9
+            for p in held
+        }
         found.update(
             path
             for path in rendered
@@ -831,10 +851,11 @@ def _judge_prune_one(
     if unshipped and not {rel, rel + _TEMPLATE_SUFFIX} & set(template):
         return False
     if os.path.islink(full) or not os.path.isfile(full):
+        nothing = "it points at nothing; " if _is_dangling(full) else ""
         outcomes[rel] = (
             "kept",
-            "it is a link or not a regular file, so it is not keel's; it "
-            "stays until you remove it (`git rm %s`)" % rel,
+            "it is a link or not a regular file, so it is not keel's; %sit "
+            "stays until you remove it (`git rm %s`)" % (nothing, rel),
             False,
         )
         return False
@@ -1406,7 +1427,9 @@ def main(argv=None):
         description="Put back each file a copier update deleted that the "
         "project had edited. Run from the project root."
     )
-    parser.add_argument("--template", required=True, help="the template checkout")
+    parser.add_argument(
+        "--template", type=path_argument, required=True, help="the template checkout"
+    )
     parser.add_argument(
         "--from",
         dest="ref",
@@ -1429,6 +1452,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--answers",
+        type=path_argument,
         default=None,
         help="the answers file a `.jinja` twin renders with, read from HEAD",
     )
@@ -1598,12 +1622,13 @@ def main(argv=None):
     if not args.quiet:
         sys.stdout.write(
             "keep_edited_retired: %d judged, %d kept, %d left deleted, "
-            "%d failed\n"
+            "%d failed, %d carried\n"
             % (
                 len(outcomes),
-                sum(v[0] == "kept" for v in outcomes.values()),
+                sum(v[0] == "kept" and rel not in moved for rel, v in outcomes.items()),
                 sum(v[0] == "gone" for v in outcomes.values()),
                 sum(v[0] == "failed" for v in outcomes.values()),
+                len(moved),
             )
         )
         if prunes:

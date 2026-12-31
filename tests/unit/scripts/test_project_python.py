@@ -25,6 +25,49 @@ import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.unit
 _LAUNCHER = _ROOT / "scripts/project_python.py"
+
+
+def test_missing_git_names_the_missing_program(monkeypatch, capsys):
+    def absent(*args):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(project_python, "_git", absent)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    message = capsys.readouterr().err
+    assert "git is not installed or not on PATH" in message
+    assert "no work tree" not in message
+
+
+@pytest.mark.parametrize("error", [PermissionError, OSError])
+def test_git_spawn_failure_is_not_reported_as_an_absent_tree(
+    monkeypatch, capsys, error
+):
+    def broken(*args):
+        raise error("git spawn refused")
+
+    monkeypatch.setattr(project_python, "_git", broken)
+    monkeypatch.setattr(project_python, "_repository_present", lambda exc: False)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    message = capsys.readouterr().err
+    assert "git could not be started" in message
+    assert "git spawn refused" in message
+    assert "no work tree" not in message
+
+
+def test_main_checkout_missing_venv_names_its_path_once(monkeypatch, capsys):
+    def git(*args):
+        return {
+            ("rev-parse", "--show-toplevel"): "/project",
+            ("rev-parse", "--git-common-dir"): "/project/.git",
+            ("--git-dir=/project/.git", "rev-parse", "--is-bare-repository"): "false",
+        }[args]
+
+    monkeypatch.setattr(project_python, "_git", git)
+    monkeypatch.setattr(project_python, "_executable", lambda path: False)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    assert capsys.readouterr().err.count("/project/.venv/bin/python") == 1
+
+
 # The shell stub may add these itself, independently of the launcher.
 _SHELL_ENV_NAMES = {"PWD", "SHLVL", "_"}
 _TIMEOUT = config_loader.resolve(

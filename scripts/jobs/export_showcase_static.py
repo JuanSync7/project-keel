@@ -36,7 +36,7 @@ with project_imports(str(ROOT)):
     import corpus_level
     import optional_import
     from atomic_write import write_if_changed
-    from exit_codes import ExitCode, finish, report
+    from exit_codes import ExitCode, finish, path_argument, report
     from git_tree import PathEscape, confined_entry
 
 # The showcase domain is product-specific: a project that left it out (or has no
@@ -82,9 +82,15 @@ def main(argv=None) -> int:
         "frontend can run with no backend (static hosting, e.g. GitHub "
         "Pages). Run after build_corpus + link_corpus."
     )
-    ap.add_argument("--root", default=ROOT, help="repo root (default: this repo)")
+    ap.add_argument(
+        "--root",
+        type=path_argument,
+        default=ROOT,
+        help="repo root (default: this repo)",
+    )
     ap.add_argument(
         "--out-dir",
+        type=path_argument,
         default=None,
         help="output dir = the frontend's static assets (default: the "
         "public/ dir of the frontend declared in "
@@ -212,6 +218,21 @@ def main(argv=None) -> int:
             "rebuild the corpus with scripts/jobs/build_corpus.py, then rerun; nothing was written",
         )
 
+    # The read model permits an absent corpus for a live empty view; a snapshot
+    # needs its node list before publishing any endpoint.
+    try:
+        with open(
+            os.path.join(args.root, "wiki", "corpus.json"), encoding="utf-8-sig"
+        ) as fh:
+            corpus = json.load(fh)
+    except (OSError, ValueError, RecursionError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "%s: the corpus cannot be read" % WHO,
+            "wiki/corpus.json (%s)" % exc,
+            "run scripts/jobs/build_corpus.py and scripts/jobs/link_corpus.py, then rerun",
+        )
+
     def write_json(path: str, obj: object) -> None:
         """Write to the destination returned by the batch preflight."""
         _write_json(destinations[path], obj)
@@ -245,10 +266,6 @@ def main(argv=None) -> int:
         #    hundred nodes), fetched on the first wiki/search interaction and cached.
         #    Fine while the corpus is repo-bounded; if it ever matters, shard into
         #    per-node files (mirroring /api/wiki/node) + a small separate search index.
-        with open(
-            os.path.join(args.root, "wiki", "corpus.json"), encoding="utf-8"
-        ) as fh:
-            corpus = json.load(fh)
         nodes: dict = {}
         for n in corpus.get("nodes", []):
             nid = n.get("node_id")

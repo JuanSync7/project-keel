@@ -18,7 +18,8 @@ itself is left to check_H.
 
 The manifest is edited as text, so no other byte moves, and only when the result
 parses to exactly the intended manifest. A case it cannot edit safely is named with
-the edit to make by hand, exits 1 and writes nothing. A git failure or a conflict
+the edit to make by hand, exits 1 and writes nothing. A smoke test or Makefile that
+is not UTF-8 is one, named with the line of its first bad byte. A git failure or a conflict
 hunk exits 2, and an unusable manifest exits 14.
 """
 
@@ -69,7 +70,7 @@ import atomic_write  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
 MANIFEST = os.path.join("config", "project.json")
@@ -127,7 +128,9 @@ def _rule_head(line: str) -> Optional[Tuple[List[str], Optional[str]]]:
             if line[pos:].lstrip(":").startswith("="):
                 return None
             # The `&` of a grouped rule (`a b &:`) is make syntax, not a target.
-            last = line[start:pos].removesuffix("&")
+            last = line[start:pos]
+            if last.endswith("&"):  # noqa: FURB188 -- removesuffix needs Python 3.9; this module supports 3.6
+                last = last[:-1]
             if last:
                 words.append(last)
             return words, line[pos + 1 :]
@@ -395,6 +398,14 @@ def _read(root, rel):
         return fh.read()
 
 
+def _where(rel, exc):
+    """The file, with the line of a byte that does not decode."""
+    name = rel.replace(os.sep, "/")
+    if not isinstance(exc, UnicodeDecodeError):
+        return name
+    return "%s:%d" % (name, exc.object.count(b"\n", 0, exc.start) + 1)
+
+
 def _say(message):
     sys.stderr.write("declare_no_app: %s\n" % message)
 
@@ -408,7 +419,9 @@ def main(argv=None):
             "target a project with no composition root needs."
         )
     )
-    parser.add_argument("--root", default=".", help="the project (default: .)")
+    parser.add_argument(
+        "--root", type=path_argument, default=".", help="the project (default: .)"
+    )
     parser.add_argument(
         conflict_guard.FINISH_FLAG,
         dest="finish_with",
@@ -460,18 +473,37 @@ def main(argv=None):
     if not needs_settling(manifest, before, root):
         return ExitCode.OK
     path = manifest["layers"]["app"]["path"]
-    text = _read(root, MANIFEST)
-    rules = _runner_rules(_read(root, "Makefile"))
+    try:
+        text = _read(root, MANIFEST)
+    except (OSError, UnicodeError) as exc:
+        return report(
+            ExitCode.FAILED,
+            "declare_no_app: the manifest cannot be read",
+            "%s: %s" % (MANIFEST.replace(os.sep, "/"), exc),
+            "repair the file, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
+    try:
+        makefile = _read(root, "Makefile")
+    except (OSError, UnicodeError) as exc:
+        return report(
+            ExitCode.FAILED,
+            "declare_no_app: the Makefile cannot be read as UTF-8",
+            "%s: %s" % (_where("Makefile", exc), exc),
+            "save it as UTF-8, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
+    rules = _runner_rules(makefile)
     try:
         markers = module_markers(_read(root, SMOKE_TEST))
-    except (SyntaxError, ValueError, RecursionError) as e:
+    except (SyntaxError, ValueError, RecursionError, MemoryError, OSError) as e:
         # Its syntax may be newer than the interpreter copier runs under.
         return report(
             ExitCode.FAILED,
             "declare_no_app: %s is absent and this update introduced layers.app, "
             "but the smoke test that names the marker to declare cannot be parsed"
             % path,
-            "%s: %s" % (SMOKE_TEST.replace(os.sep, "/"), e),
+            "%s: %s" % (_where(SMOKE_TEST, e), e),
             "repair that file or, when its syntax is only newer than this Python, "
             "edit config/project.json by hand: set layers.app to null, declare "
             "each marker of the file's pytestmark in "

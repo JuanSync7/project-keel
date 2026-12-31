@@ -1,0 +1,1 @@
+- Refuse empty corpora, negative link limits and broken linker inputs, never read a corpus behind an unsearchable folder as absent; align index traversal and root-relative titles, refuse unreadable index sources and missing export corpora before publication, and keep the jobs roster and its template twin aligned.

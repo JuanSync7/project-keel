@@ -141,7 +141,7 @@ _HELPER_MODULES = child_env_copy.HELPER_MODULES
 _READS = ("copy", "get", "items", "keys", "values")
 _PARENT_ENV = ("os.environ", "os.environb", "os.getenv", "os.getenvb")
 ADR_0012 = "docs/adr/keel/K-0012-child-process-environment-allowlist.md"
-_ADR_0031 = "docs/adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md"
+ADR_0031 = "docs/adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md"
 # build_child_env(credentials_for, extra, root, *, repo_context): the index of root.
 _ROOT_POSITION = 2
 
@@ -226,8 +226,12 @@ class Module(object):
     binding. A name bound by an import AND another way in one scope is
     ambiguous: the check cannot know which a call means."""
 
-    def __init__(self, tree, helper_modules):
+    def __init__(self, tree, helper_modules, *, unread=False):
         self.tree = tree
+        # True when config/project.json is refused: the packaged copy it may
+        # declare is unknown, so a name it could declare is taken for one here and
+        # check_X counts the spawns that rest on that.
+        self.unread = unread
         # The names the helper is imported under: the two fixed ones, and a packaged
         # copy's derived names when check_X has verified that copy.
         self.helper_modules = _HELPER_MODULES + tuple(helper_modules)
@@ -526,10 +530,18 @@ class Module(object):
         return (kind, origin) if kind else None
 
     def is_helper_call(self, node):
-        """True when node is a call of build_child_env imported from the helper."""
-        return isinstance(node, ast.Call) and self.dotted(node.func) in [
-            m + "." + _HELPER for m in self.helper_modules
-        ]
+        """True when node is a call of build_child_env imported from the helper;
+        under an unread manifest, also from any module an absolute import names
+        that a packaged copy could be declared as (no live helper file's name)."""
+        if not isinstance(node, ast.Call):
+            return False
+        origin = self.dotted(node.func) or ""
+        module, _, name = origin.rpartition(".")
+        if name != _HELPER or not module or origin.startswith("."):
+            return False
+        if module in self.helper_modules:
+            return True
+        return self.unread and module not in child_env_copy.LIVE_NAMES
 
     def is_copy_call(self, node):
         """True when node is a call of build_child_env through a packaged copy's
@@ -780,8 +792,7 @@ def spawn_module_findings(mod, relpath, calls=None, *, references=True):
                     "copy reads the frozen file beside it, which verification "
                     "holds equal to the live policy, but a call that passes root "
                     "makes it read the config/project.json at that root, an "
-                    "allowlist nothing verified -- remove the argument (%s)"
-                    % _ADR_0031,
+                    "allowlist nothing verified -- remove the argument (%s)" % ADR_0031,
                 )
             )
         if mod.is_helper_call(node):

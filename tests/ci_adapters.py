@@ -417,7 +417,8 @@ def _load(path, *, github=False):
     The fault names a key set twice with both lines as written, any other YAML
     error, and a missing pyyaml: the dev extra installs it (pre-commit needs
     it) and the template extra too (copier needs it), and without it nothing
-    may be judged a pass."""
+    may be judged a pass. A file that cannot be read, decoded or constructed
+    is a fault too: it never raises on a file."""
     try:
         import yaml
     except ImportError:
@@ -430,9 +431,9 @@ def _load(path, *, github=False):
                 % path.name
             ),
         )
-    text = path.read_text("utf-8-sig")
     loader = None
     try:
+        text = path.read_text("utf-8-sig")
         # The reader refuses a control character as it is built, so it is
         # built where a YAML error becomes a fault.
         loader = _unique_key_loader(yaml, github=github)(text)
@@ -451,8 +452,11 @@ def _load(path, *, github=False):
                 % (path.name, key, first, lines[first - 1], second, lines[second - 1])
             ),
         )
-    except yaml.YAMLError as e:
+    except (yaml.YAMLError, RecursionError) as e:
         return None, {}, None, "%s: %s" % (path.name, " ".join(str(e).split()))
+    except Exception as e:  # noqa: BLE001 -- PyYAML's constructors raise ValueError, KeyError and AttributeError besides YAMLError, and each is the fault returned
+        reason = "%s: %s" % (type(e).__name__, " ".join(str(e).split()))
+        return None, {}, None, "%s: cannot be loaded (%s)" % (path.name, reason)
     finally:
         if loader is not None:
             loader.dispose()
@@ -765,6 +769,8 @@ def _reads(node):
         seen.add(id(current))
         children = current.value if isinstance(current.value, list) else []
         if current.tag == "!reference" and children:
+            if not isinstance(children[0].value, str):
+                raise ValueError("!reference must name a scalar top-level key")
             names.add(children[0].value)
         for child in children:
             stack.extend(child if isinstance(child, tuple) else (child,))
@@ -792,7 +798,16 @@ def _judged_keys(node, doc):
                 if isinstance(doc.get(key), dict)
                 else None
             )
-            names |= {extends} if isinstance(extends, str) else set(extends or [])
+            if extends is None:
+                continue
+            if isinstance(extends, str):
+                names.add(extends)
+            elif isinstance(extends, list) and all(
+                isinstance(name, str) for name in extends
+            ):
+                names.update(extends)
+            else:
+                raise ValueError("extends must be a string or a list of strings")
         more = {
             key
             for key, value in values.items()
@@ -845,7 +860,11 @@ def _gitlab_faults(root, path, want):
         return [fault]
     if not isinstance(doc, dict):
         return ["%s holds %r, not a mapping of jobs" % (path.name, doc)]
-    doc = _compared(doc, _judged_keys(node, doc))
+    try:
+        keys = _judged_keys(node, doc)
+    except ValueError as exc:
+        return ["%s: %s" % (path.name, exc)]
+    doc = _compared(doc, keys)
     shipped_doc = gitlab_document(root)
     shipped_job = shipped_doc["test"]
     job = doc.get("test")

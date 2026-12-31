@@ -216,10 +216,10 @@ def test_confined_path_refuses_escape(tmp_path, spelling):
     root.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = outside / "sentinel"
+    witness.write_bytes(b"external sentinel\n")
     (root / "link").symlink_to(outside, target_is_directory=True)
-    (root / "target").symlink_to(sentinel)
+    (root / "target").symlink_to(witness)
     (root / "loop").symlink_to("loop")
     paths = {
         "dotdot": "../outside/sentinel",
@@ -231,7 +231,7 @@ def test_confined_path_refuses_escape(tmp_path, spelling):
     }
     with pytest.raises(git_tree.PathEscape):
         git_tree.confined_path(str(root), paths[spelling])
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
 
 
 @pytest.mark.parametrize(
@@ -261,8 +261,8 @@ def test_confined_path_refuses_unreadable_parent(tmp_path, monkeypatch):
     root.mkdir()
     blocked = root / "blocked"
     blocked.mkdir()
-    sentinel = tmp_path / "sentinel"
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = tmp_path / "sentinel"
+    witness.write_bytes(b"external sentinel\n")
     original = git_tree.os.lstat
 
     def unreadable(path):
@@ -273,7 +273,7 @@ def test_confined_path_refuses_unreadable_parent(tmp_path, monkeypatch):
     monkeypatch.setattr(git_tree.os, "lstat", unreadable)
     with pytest.raises(git_tree.PathEscape, match="unreadable parent"):
         git_tree.confined_path(str(root), "blocked/new")
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
 
 
 def test_confined_entry_keeps_the_leaf_lexical_and_resolves_its_parent(tmp_path):
@@ -472,7 +472,7 @@ def test_identity_labels_distinguish_tracked_paths(repo, tmp_path, path, label, 
 
 @pytest.mark.parametrize("status", [b"", b"# branch.head main\0? new.txt\0"])
 def test_snapshot_refuses_status_without_head_oid(repo, monkeypatch, status):
-    def git(root, *args):
+    def git(root, *args, **kwargs):
         if args[0] == "rev-parse":
             return str(repo).encode("utf-8") + b"\n"
         if args[0] == "status":
@@ -547,6 +547,43 @@ def test_git_runs_with_the_allowlisted_environment(repo, monkeypatch):
     monkeypatch.setattr(git_tree.child_env, "build_child_env", spy)
     git_tree.tree_snapshot(str(repo))
     assert seen, "tree_snapshot ran git without build_child_env"
+
+
+@pytest.mark.parametrize("layout", ["plain", "nested", "absent"])
+@pytest.mark.parametrize("explicit_policy", [False, True])
+def test_snapshot_uses_the_requested_projects_policy_for_every_git_read(
+    repo, tmp_path, monkeypatch, layout, explicit_policy
+):
+    policy = git_tree.child_env.load_policy()
+    seen = []
+
+    def load_policy(root=None):
+        seen.append(root)
+        return policy
+
+    monkeypatch.setattr(git_tree.child_env, "load_policy", load_policy)
+    if layout == "nested":
+        inner = repo / "nested"
+        inner.mkdir()
+        _git(inner, hermetic_git.git_env(repo.parent / "work"), "init", "-q")
+        seen.clear()  # the fixture's own environment is not a snapshot read
+    root = repo
+    policy_root = str(tmp_path / "policy") if explicit_policy else None
+    kwargs = {"policy_root": policy_root} if explicit_policy else {}
+    if layout == "absent":
+        root = tmp_path / "outside"
+        root.mkdir()
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+        with pytest.raises(git_tree.NoRepositoryError):
+            git_tree.tree_snapshot(str(root), **kwargs)
+    else:
+        git_tree.tree_snapshot(str(root), **kwargs)
+    assert len(seen) >= (6 if layout == "nested" else 3)
+    assert set(seen) == {policy_root}
+
+    seen.clear()
+    git_tree.candidate_files(str(repo))
+    assert seen == [None]
 
 
 def test_is_ignored_tells_an_ignored_path_from_a_listed_one(repo):
@@ -1224,3 +1261,43 @@ def test_snapshot_preserves_repository_root_bytes(repo: Path, suffix: bytes) -> 
     (repo / "only-in-sibling").write_text("sibling")
     snapshot = git_tree.tree_snapshot(str(renamed))
     assert git_tree.changed_paths(snapshot) == ["only-in-target"]
+
+
+@pytest.mark.parametrize("name", ["a=b", "a\nb", "a\rb"])
+def test_read_only_filter_names_must_be_representable(name):
+    with pytest.raises(git_tree.GitConfigError):
+        git_tree.read_only_argv("unused", "status", filter_drivers=[name])
+
+
+def test_snapshot_unreadable_content_is_a_git_failure(repo, monkeypatch):
+    (repo / "unreadable.txt").write_bytes(b"data")
+
+    def refuse(*args, **kwargs):
+        raise PermissionError("cannot read snapshot content")
+
+    monkeypatch.setattr(git_tree, "open", refuse, raising=False)
+    with pytest.raises(git_tree.GitFailedError, match="snapshot content"):
+        git_tree.tree_snapshot(str(repo))
+
+
+@pytest.mark.parametrize("name", ["a=b", "a\rb"])
+def test_discovered_filter_names_must_be_representable(repo, name):
+    _git(
+        repo,
+        git_tree.child_env.build_child_env(),
+        "config",
+        "filter.%s.clean" % name,
+        "unused",
+    )
+    with pytest.raises(git_tree.GitConfigError):
+        git_tree.read_only_argv(str(repo), "status")
+
+
+@pytest.mark.parametrize("name", ["a=b", "a\nb"])
+def test_an_unusable_filter_driver_name_stays_a_config_refusal(monkeypatch, name):
+    sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+    import review_docs
+
+    monkeypatch.setattr(git_tree, "configured_filter_drivers", lambda root: [name])
+    with pytest.raises(review_docs.GitConfigError, match="cannot be represented"):
+        review_docs.git_argv("unused", "status")

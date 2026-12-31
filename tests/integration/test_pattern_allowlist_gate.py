@@ -4,7 +4,8 @@ kind: tests
 layer: n/a
 summary: Fails new uses of regular expressions: each file that uses `re` is listed in config/project.json `pattern_allowlist` with a reason and an exact count, and the counts may only go down. Parsers and string operations are preferred.
 
-An import alone does not count. A flag, an annotation or a function handed on counts
+A current packaged copy of the child-env helpers takes its source's entry. An import
+alone does not count. A flag, an annotation or a function handed on counts
 once, and an ambiguous name is counted to be safe. Dynamic imports are for review. In a
 project the findings use the expiring tier. The cases that plant each fault are in
 test_pattern_allowlist_gate_proof.py, which stays in the template.
@@ -24,6 +25,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 
@@ -37,7 +39,7 @@ _KEY = ("pattern_allowlist", "allowed")
 # A file split in two moves its sites to a second entry: the file count rises by
 # one, the site count never does.
 _FILE_CEILING = 90
-_SITE_CEILING = 659
+_SITE_CEILING = 648
 
 Origins = dict[str, set[str]]
 
@@ -371,11 +373,14 @@ def _pattern_inventory(root: Path) -> tuple[list[str], list[str]]:
         ).items()
         if path in files
     }
+    # A current packaged copy takes its source's entry; the source's own path
+    # is where a count below that entry is reported.
+    copies = child_env_copy.current_sources(str(root), manifest)
     additional: list[str] = []
     stale: list[str] = []
     for path in sorted(set(sites) | set(allowed)):
         lines = sites.get(path, [])
-        entry = allowed.get(path)
+        entry = allowed.get(path, allowed.get(copies.get(path, path)))
         ceiling = entry["sites"] if entry else 0
         if len(lines) > ceiling:
             additional.extend(

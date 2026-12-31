@@ -6,7 +6,9 @@ summary: Tests the list of environment variables a child process may inherit. A 
 
 A copied value that carries user information, such as a proxy address with a password,
 is refused by variable name unless `child_env.credentialed_values` names it. A locale
-list such as `LANGUAGE=sr_RS:sr@latin` is copied as it is.
+list such as `LANGUAGE=sr_RS:sr@latin` is copied as it is. An authorization header that
+names a scheme is a credential however it is quoted, and plain words after the header are
+refused too.
 
 The variables that point git at a repository reach a child only with
 `repo_context=True`. ChildEnvError is no RuntimeError, so a caller that skips on
@@ -1289,6 +1291,54 @@ def test_an_ordinary_value_is_not_mistaken_for_a_credential(tmp_path, parent):
         parent.setenv(key, value)
     env = child_env.build_child_env(root=root)
     assert {k: env.get(k) for k in values} == values
+
+
+@pytest.mark.parametrize(
+    "key", ["authorization", "Authorization", "Proxy-Authorization"]
+)
+@pytest.mark.parametrize("words", ["Service bin", "service directory", "Build tools"])
+@pytest.mark.parametrize("separator", [":", ": ", " :\t"])
+def test_authorization_words_stay_refused(key, words, separator):
+    """A short password can be a plain word, so prose after the header is refused."""
+    value = key + separator + words
+    policy = _keel_policy()
+    assert child_env.carries_credential("SVC_VALUE", value, policy) == (
+        "authorization-header"
+    )
+
+
+@pytest.mark.parametrize("scheme", ["Bearer", "Basic", "Token", "Custom"])
+@pytest.mark.parametrize("key_quote", ["", "'", '"', '\\"', "'''", '"""'])
+@pytest.mark.parametrize("value_quote", ["", "'", '"', '\\"', "'''", '"""'])
+@pytest.mark.parametrize("separator", [":", ": "])
+@pytest.mark.parametrize(
+    "credential",
+    [
+        "aB3dE5" * 4,
+        "QWxhZGRp" + "bjpvcGVu" + "IHNlc2FtZQ==",
+        _JWT,
+        "tok" + "_" + "aB3" * 12,
+        "s" + "k-" + "Qr7" * 12,
+        "abcdef" * 4,
+        "example" * 4,
+    ],
+    ids=["mixed", "base64", "jwt", "prefixed", "dashed", "hex", "alphabetic"],
+)
+def test_authorization_credentials_are_caught_in_every_quoting_style(
+    scheme, key_quote, value_quote, separator, credential
+):
+    header = (
+        key_quote
+        + "Authorization"
+        + key_quote
+        + separator
+        + value_quote
+        + scheme
+        + " "
+        + credential
+        + value_quote
+    )
+    assert child_env.carries_credential("SVC_VALUE", header, _keel_policy())
 
 
 @pytest.mark.parametrize(

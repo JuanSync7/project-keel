@@ -6,8 +6,12 @@ summary: Gives tests a git environment that ignores the developer's own git sett
 
 `core.excludesFile` is neutralised as well as the global and system config. Git finds
 its default under $XDG_CONFIG_HOME with no config entry at all, so one `*.yml` line on
-someone's laptop would otherwise fail a correct tree. The names to drop come from
-config/project.json `child_env`.
+someone's laptop would otherwise fail a correct tree.
+
+`git_env` starts from the allowlisted child environment (scripts/child_env.py).
+`drop_config_injection` takes its names from config/project.json `child_env`, and
+`drop_parent_overrides` removes `PARENT_OVERRIDES`, a parent's settings that no config
+file overrides.
 
 In a gate run every commit is dated by that run (scripts/run_date.py). Without this, a
 tree committed after midnight would be a day newer than its `updated:` stamps, and the
@@ -35,9 +39,9 @@ HERMETIC_GITCONFIG = (
     "[init]\n\tdefaultBranch = main\n"
     "[commit]\n\tgpgsign = false\n"
     "[tag]\n\tgpgSign = false\n"
-    "[core]\n\texcludesFile = %s\n\tfsmonitor = false\n"
+    "[core]\n\texcludesFile = %s\n\tattributesFile = %s\n\tfsmonitor = false\n"
     "[gc]\n\tauto = 0\n"
-) % os.devnull
+) % (os.devnull, os.devnull)
 
 
 def git_env_vars(work_dir):
@@ -128,14 +132,33 @@ def drop_config_injection(env, root):
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# A parent's settings that change what git runs or records, which no config
+# file overrides: its templates, programs, attribute source, diff driver and
+# commit identity. The commit dates are git_env_vars' own.
+PARENT_OVERRIDES = (
+    "GIT_TEMPLATE_DIR",
+    "GIT_EXEC_PATH",
+    "GIT_ATTR_SOURCE",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+)
+
+
+def drop_parent_overrides(env):
+    """Remove from the mapping *env*, in place, every `PARENT_OVERRIDES` name."""
+    for name in PARENT_OVERRIDES:
+        env.pop(name, None)
+
 
 def git_env(work_dir):
-    """The current environment minus the parent's repository context, plus
-    `git_env_vars`, and minus any configuration a parent injected through
-    GIT_CONFIG_* — ready for subprocess `env=`."""
-    dropped = set(repo_context_names(_REPO_ROOT))
-    env = {k: v for k, v in os.environ.items() if k not in dropped}
-    drop_config_injection(env, _REPO_ROOT)
+    """The allowlisted child environment plus hermetic Git settings."""
+    _scripts_on_path(_REPO_ROOT)
+    from child_env import build_child_env
+
+    env = build_child_env()
     env.update(git_env_vars(work_dir))
     return env
 

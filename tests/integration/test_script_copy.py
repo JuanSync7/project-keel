@@ -344,6 +344,11 @@ def test_keels_run_make_target_carries_resource_limits_and_starts(tmp_path):
 # data. Function and source anchors survive line movement; duplicate sites fail.
 _COPY_EXEMPTIONS = {
     (
+        "integration/test_template_python_floor.py",
+        "test_shipped_python_passes_ruff_at_a_new_floor",
+        "str(_ROOT / name)",
+    ): "The copies are linted, never run, and must be exactly the shipped files. copy_with_imports would add each file's imports, so a file the template leaves out would be linted too and the count under test would be wrong.",
+    (
         "integration/test_copier_generator_contract.py",
         "test_runtime_collection_rejects_a_real_module_bypass",
         "_ROOT / 'tests'",
@@ -393,6 +398,11 @@ _COPY_EXEMPTIONS = {
         "test_gitlab_cases_run_in_a_gitlab_only_project",
         "source",
     ): "The child pytest imports from the repository through PYTHONPATH (src, the root, tests); the copy supplies only the module location its _ROOT derives from and the two docs its wording check reads.",
+    (
+        "integration/test_install_sources_gate_proof.py",
+        "_workflows_copy",
+        "str(_WORKFLOWS)",
+    ): "The workflow files are copied as installer gate input data, not Python entries with imports.",
     (
         "integration/test_install_sources_gate.py",
         "_copy",
@@ -1450,6 +1460,112 @@ def _evaluate_roster(roster, namespace, where):
         ) from exc
 
 
+def _bound_again(tree):
+    """{name: first line} for the names bound any way but by one plain
+    module-level store. No scope is resolved, so a parameter or a local of the
+    same name counts too; a star import counts under "*", for every name."""
+    parents = {
+        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+    }
+    rebound, stored = [], set()
+    nodes = sorted(
+        (n for n in ast.walk(tree) if hasattr(n, "lineno")),
+        key=lambda n: (n.lineno, n.col_offset),
+    )
+    for node in nodes:
+        parent = parents[node]
+        if isinstance(node, ast.Name):
+            plain = (
+                isinstance(parent, ast.Assign)
+                and parent in tree.body
+                and parent.targets == [node]
+                and node.id not in stored
+            )
+            if not isinstance(node.ctx, ast.Load) and not plain:
+                rebound.append((node.id, node.lineno))
+            if isinstance(node.ctx, ast.Store):
+                stored.add(node.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            rebound.extend(
+                (a.asname or a.name.split(".")[0], node.lineno) for a in node.names
+            )
+        elif isinstance(node, ast.alias):
+            continue  # read above, where the name it binds is told from its source
+        elif isinstance(node, ast.Global):
+            rebound.extend((name, node.lineno) for name in node.names)
+        else:
+            # A parameter; a def, class, except or match name; a match rest.
+            rebound.extend(
+                (name, node.lineno)
+                for name in (getattr(node, f, None) for f in ("arg", "name", "rest"))
+                if isinstance(name, str) and not isinstance(node, ast.keyword)
+            )
+    # Reversed, so the first line of each name is the one a dict keeps.
+    return dict(reversed(rebound))
+
+
+def _literal_names(path):
+    """(names, unread): the names *path* binds once, at module level, to a
+    literal that cannot change, read without running it; and for every other
+    literal name the line that makes its value at the call unknown."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    rebound = _bound_again(tree)
+    names, unread = {}, {}
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for target in (t for t in node.targets if isinstance(t, ast.Name)):
+            try:
+                value = ast.literal_eval(node.value)
+            except ValueError:  # noqa: DROP001 -- not a literal, so the name stays unread and a call that uses it is refused
+                continue
+            again = rebound.get(target.id, rebound.get("*"))
+            if again is not None or not _is_frozen(value):
+                unread.setdefault(target.id, again or node.lineno)
+            else:
+                names[target.id] = value
+    return names, unread
+
+
+def _is_frozen(value):
+    try:
+        hash(value)
+    except TypeError:  # noqa: DROP001 -- unhashable is the answer asked for: the value can change
+        return False
+    return True
+
+
+def _site_entries(root, rel, roster, where):
+    """The entries a copy call in *rel* passes, never none. A conftest.py is not
+    run: its start-up has already happened in this session, and running it a
+    second time repeats that work. Its literal module-level names are read."""
+    if Path(rel).name != "conftest.py":
+        entries = _evaluate_roster(roster, runpy.run_path(str(root / rel)), where)
+    else:
+        try:
+            names, unread = _literal_names(root / rel)
+            for node in ast.walk(roster) if roster is not None else ():
+                if isinstance(node, ast.Name) and node.id in unread:
+                    raise AssertionError(
+                        "%s: %s:%d: `%s` is a list or another value that can "
+                        "change, or its name is bound again there, so its value "
+                        "at the call is unknown: make it a tuple bound once."
+                        % (where, root / rel, unread[node.id], node.id)
+                    )
+            entries = _evaluate_roster(roster, names, where)
+        except AssertionError as exc:
+            raise AssertionError(
+                "%s\nThe gate does not run a conftest.py to read a name from it: "
+                "move the helper to its own module, or pass the list in the call." % exc
+            ) from exc
+    if not entries:
+        raise AssertionError(
+            "%s: the list the copy call passes has no entries, so the call copies "
+            "nothing and there is nothing to check" % where
+        )
+    return entries
+
+
 @pytest.mark.parametrize("site", _copy_cases())
 def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     site, tmp_path
@@ -1462,8 +1578,7 @@ def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     assert _unrouted_copy_message(where, callee) is None, _unrouted_copy_message(
         where, callee
     )
-    namespace = runpy.run_path(str(_ROOT / rel))
-    entries = _evaluate_roster(roster, namespace, where)
+    entries = _site_entries(_ROOT, rel, roster, where)
     script_copy.copy_with_imports(tmp_path, _ROOT, entries)
     assert all((tmp_path / entry).is_file() for entry in entries), where
     copied = sorted(_bytes(tmp_path))
@@ -1505,7 +1620,7 @@ def test_a_copy_site_loads_its_own_path_regardless_of_collection(
     _tree(
         root,
         {
-            rel: "ENTRIES = ['scripts/task.py']\n",
+            rel: "ENTRIES = ('scripts/task.py',)\n",
             "scripts/task.py": "VALUE = 1\n",
         },
     )
@@ -2473,6 +2588,77 @@ def test_gate_copy_carries_transitive_shell_gate_and_detects_an_incomplete_list(
     with pytest.raises(AssertionError, match=r"copy list misses imports:.*shell_gate"):
         _assert_complete(_ROOT, [rel for rel in copied if rel != transitive])
     assert sorted(_bytes(tmp_path)) == copied
+
+
+_CONFTEST_HEAD = '_R = ("a.py",)\n'
+
+
+@pytest.mark.parametrize(
+    "roster, body",
+    [
+        ('["a.py"]', ""),
+        ("_R", ""),
+        ("[p for p in _R]", "_U = _R\n"),
+        ("_R", "fill(_R, key=_R)\n"),
+        ("_R", "def build(d):\n    copy_with_imports(d, ROOT, relpaths=_R)\n"),
+        ("_R", "from elsewhere import _R as _OTHER\n"),
+        ("_R", "fill(_R=1)\n"),
+    ],
+)
+def test_a_conftest_roster_is_read_without_running_the_conftest(tmp_path, roster, body):
+    assert list(_conftest_entries(tmp_path, roster, body)) == ["a.py"]
+
+
+@pytest.mark.parametrize("value", ["['a.py']", "(['a.py'],)", "{'a.py': 1}"])
+def test_a_conftest_value_that_can_change_is_refused_at_its_line(tmp_path, value):
+    """Read or not, another name can change it, so how it is used is not judged."""
+    with pytest.raises(AssertionError, match="conftest.py:2:.*make it a tuple"):
+        _conftest_entries(tmp_path, "_L", "_L = %s\n" % value)
+
+
+@pytest.mark.parametrize(
+    "rebind",
+    [
+        "_R = ('b.py',)\n",
+        "_R += ('b.py',)\n",
+        "_R: tuple = ('b.py',)\n",
+        "_R, _B = ('b.py',), 1\n",
+        "if (_R := ('b.py',)):\n    pass\n",
+        "for _R in ('b.py',):\n    pass\n",
+        "del _R\n",
+        "from elsewhere import _R\n",
+        "from elsewhere import _B as _R\n",
+        "from elsewhere import *\n",
+        "def _R():\n    pass\n",
+        "def build(d, _R):\n    pass\n",
+        "def build(d, *, _R=()):\n    pass\n",
+        "build = lambda _R: _R\n",
+        "def grow():\n    global _R\n",
+    ],
+)
+def test_a_conftest_name_bound_again_is_refused_at_its_line(tmp_path, rebind):
+    with pytest.raises(AssertionError, match="conftest.py:[23]:.*bound again"):
+        _conftest_entries(tmp_path, "[p for p in _R]", rebind)
+
+
+@pytest.mark.parametrize("name", ["conftest.py", "helper.py"])
+@pytest.mark.parametrize("roster", ["_E", "[]", "[p for p in _E]"])
+def test_a_copy_list_with_no_entries_fails(tmp_path, name, roster):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / name).write_text("_E = ()\n", encoding="utf-8")
+    node = ast.parse(roster, mode="eval").body
+    with pytest.raises(AssertionError, match="no entries"):
+        _site_entries(tmp_path, "tests/" + name, node, "here")
+
+
+def _conftest_entries(tmp_path, roster, body):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/conftest.py").write_text(
+        _CONFTEST_HEAD + body + 'raise SystemExit("conftest ran again")\n',
+        encoding="utf-8",
+    )
+    node = ast.parse(roster, mode="eval").body
+    return _site_entries(tmp_path, "tests/conftest.py", node, "here")
 
 
 def test_only_this_checkout_s_imports_are_remembered(tmp_path, monkeypatch):

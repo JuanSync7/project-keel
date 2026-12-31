@@ -9,8 +9,8 @@ The CLI runs in an empty temporary directory, in its own session, within
 that caps turns; with no tool a call is one turn.
 
 A missing binary, or one this user may not run, is ModelUnavailable (absent).
-Another start error is ModelStartError, and a non-zero exit is a ModelFailed
-(broken). A broken allowlist is ChildEnvError and never ModelUnavailable.
+Another start error is ModelStartError, and a non-zero exit is ModelError (broken).
+A broken allowlist is ChildEnvError and never ModelUnavailable.
 
 The credential the CLI was handed is hidden in its output and errors. An error text
 that looks like it holds any credential is hidden whole.
@@ -25,7 +25,7 @@ from pathlib import Path
 from scripts.child_env import carries_credential, load_policy
 from scripts.resource_limits import run_bounded
 
-from .contracts import ModelBackend, ModelFailed, ModelStartError, ModelUnavailable
+from .contracts import ModelBackend, ModelError, ModelStartError, ModelUnavailable
 from .limits import max_reply_bytes, timeout_seconds
 from .redaction import HIDDEN, declared_secrets, redact
 
@@ -147,10 +147,10 @@ class ClaudeCodeHeadless(ModelBackend):
                 )
                 else redact(proc.stderr.strip(), secrets)
             )
-            raise ModelFailed(
+            raise ModelError(
                 "claude headless failed (exit %d): %s"
                 % (proc.returncode, shown[:_STDERR_CHARS])
             )
         if not isinstance(proc.stdout, str):
-            raise ModelFailed("non-text reply: %s" % type(proc.stdout).__name__)
+            raise ModelError("non-text reply: %s" % type(proc.stdout).__name__)
         return redact(proc.stdout.strip(), secrets)

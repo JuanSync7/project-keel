@@ -24,6 +24,14 @@ from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+def test_invalid_installed_requirement_is_an_unjudged_metadata_fault(tmp_path, capsys):
+    assert _run(tmp_path, requires={"uvicorn": ["bar>=1 ;; (("]}) is ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert "uvicorn" in err and "metadata" in err and "reinstall" in err
+    assert "correct the requirement under" not in err
+
+
 _PY = "/opt/venv/bin/python"
 
 _PYPROJECT = """\
@@ -295,7 +303,12 @@ def test_an_enabled_grpc_transport_judges_its_packages(tmp_path, capsys):
     """With gRPC enabled and its extra named, a venv without grpcio fails and
     the pip command names the extra; with the packages, or with gRPC not
     enabled, the same venv passes."""
-    text = (_ROOT / "pyproject.toml").read_text()
+    # Written here: a project may drop or edit its own grpc extra.
+    text = (
+        '[project]\nname = "demo_proj"\n\n[project.optional-dependencies]\n'
+        'transport = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]\n'
+        'grpc = ["grpcio>=1.68", "grpcio-tools>=1.68", "protobuf>=5.28"]\n'
+    )
     rest_only = {k: _INSTALLED[k] for k in ("fastapi", "uvicorn", "uvloop")} | {
         "pydantic": "2.10"
     }

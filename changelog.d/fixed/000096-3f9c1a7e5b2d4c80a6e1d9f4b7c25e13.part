@@ -1,0 +1,1 @@
+- The roster and check catalogue checks give every table row as many cells as its header, so a short row no longer breaks a reader of a later column, and a checks-table row that is missing cells is still reported. A pipe after two backslashes splits two cells, a tab after a quote mark no longer hides a table, and a line indented as code ends the table.

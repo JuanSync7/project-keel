@@ -1,0 +1,1 @@
+- Refuse launcher state checks, duration reads and scanner-record checks (the scanner installer's too, before any download) when git is missing inside a repository; preserve their behavior outside repositories.

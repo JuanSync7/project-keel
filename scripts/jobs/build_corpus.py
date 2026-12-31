@@ -32,7 +32,7 @@ SCHEMA_VERSION = 1
 # The walk scope is check_structure's, IMPORTED, never re-typed: the private
 # copy here never carried `runtimes` (from the initial commit onward), so six
 # modules were invisible to every corpus query while `make verify` stayed green
-# (ADR-K-0008). check_structure is 3.6-safe stdlib by contract, so importing it is
+# (ADR-K-0008). check_structure is stdlib-only by contract, so importing it is
 # free under any interpreter this job runs on; the reverse import would not be.
 _SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPTS not in sys.path:
@@ -61,7 +61,7 @@ from corpus_level import (  # noqa: E402
     sorted_tree,
     split_frontmatter,
 )
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
 from link_corpus import link_corpus  # noqa: E402
 from markdown_reader import (  # noqa: E402
@@ -76,6 +76,7 @@ from markdown_reader import (  # noqa: E402
     resolve_link,
     unfenced_lines,
 )
+from module_identity import register_module  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -922,9 +923,15 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Build wiki/corpus.json from the repo (deterministic)."
     )
-    ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
+    ap.add_argument(
+        "--root",
+        type=path_argument,
+        default=ROOT,
+        help="tree to index (default: repo root)",
+    )
     ap.add_argument(
         "--out",
+        type=path_argument,
         default=os.path.join("wiki", "corpus.json"),
         help="output path (default: wiki/corpus.json)",
     )
@@ -1014,6 +1021,8 @@ def main(argv=None) -> int:
     )
     return ExitCode.OK
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())

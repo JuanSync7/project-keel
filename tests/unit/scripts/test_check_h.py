@@ -155,9 +155,9 @@ def test_frontend_escape(repo, escape):
     outside = repo.parent / "outside"
     stack = outside / "frontend" / "astro"
     stack.mkdir(parents=True)
-    sentinel = stack / "sentinel"
+    witness = stack / "sentinel"
     original = b"external frontend must survive\x00\xff"
-    sentinel.write_bytes(original)
+    witness.write_bytes(original)
     if escape == "absolute":
         froot = str(outside / "frontend")
     elif escape == "relative":
@@ -182,7 +182,7 @@ def test_frontend_escape(repo, escape):
 
     cs.check_H()
 
-    assert sentinel.read_bytes() == original
+    assert witness.read_bytes() == original
     assert len(cs.errors) == 1, cs.errors
     assert "layers.frontend.root" in cs.errors[0], cs.errors
     assert cs.warnings == [], cs.warnings

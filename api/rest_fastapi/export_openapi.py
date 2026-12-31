@@ -7,8 +7,8 @@ effect: writes
 rerun: fixed-point
 rerun_proof: make:check-openapi
 
-The app reads config/project.json when it is imported, so a value refused there is
-CONFIG naming the file, never a broken app.
+The app reads config/project.json when it is imported, so a value refused there, or
+an unreadable project identity, is CONFIG naming the file, never a broken app.
 """
 
 # No `from __future__ import annotations`: the --check hook may run under an old
@@ -29,7 +29,7 @@ with _imports["project_imports"](_CODE_ROOT):
     import config_loader
     import optional_import
     from atomic_write import write_if_changed
-    from exit_codes import ExitCode, finish, report
+    from exit_codes import ExitCode, finish, path_argument, report
 
 # These are the only two environment gaps the check recognises: one of these
 # third-party modules is absent (the import system proves it), or the host
@@ -48,9 +48,20 @@ _ROOT = os.path.dirname(os.path.dirname(_HERE))
 def _spec() -> dict:
     """Return the live OpenAPI document from the FastAPI app."""
     with _imports["project_imports"](_CODE_ROOT):
-        module = _imports["load_module"](
-            os.path.join(_HERE, "app.py"), "_keel_rest_app"
-        )
+        try:
+            module = _imports["load_module"](
+                os.path.join(_HERE, "app.py"), "_keel_rest_app"
+            )
+        except ValueError as exc:
+            # Looked up, not imported: the app's own imports run first, so an
+            # interpreter too old for the backend reports the app's first gap.
+            shared = sys.modules.get("backend.shared")
+            if shared is None or not isinstance(exc, shared.IdentityUnreadable):
+                raise
+            # Identity is read during app import, before its loader-backed settings.
+            raise config_loader.ConfigUnreadable(
+                config_loader.CONFIG_FILE, [str(exc)]
+            ) from exc
     return module.app.openapi()
 
 
@@ -65,7 +76,10 @@ def main(argv=None) -> int:
         description="Export the FastAPI OpenAPI schema to openapi.json"
     )
     ap.add_argument(
-        "--out", default=_OUT, help="output path (default: openapi.json next to app.py)"
+        "--out",
+        type=path_argument,
+        default=_OUT,
+        help="output path (default: openapi.json next to app.py)",
     )
     ap.add_argument(
         "--check",

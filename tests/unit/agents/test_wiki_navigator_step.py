@@ -36,6 +36,45 @@ import reclassify  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("selection", ["root", "corpus"])
+def test_default_model_reads_each_answers_checkout_limits(
+    tmp_path, monkeypatch, selection
+):
+    from models import limits, registry
+
+    class CapProbe(ModelBackend):
+        name = "cap-probe"
+
+        def __init__(self):
+            self.initial = limits.max_reply_bytes()
+
+        def run(self, prompt, **opts):
+            return f"{self.initial}:{limits.max_reply_bytes()}"
+
+    monkeypatch.setitem(registry._REGISTRY, "cap-probe", CapProbe)
+    monkeypatch.setattr(
+        "agents.wiki_navigator._brain._run",
+        lambda *a, **k: (0, json.dumps(_NODES), ""),
+    )
+    for folder, cap in (("first", 13), ("second", 29)):
+        root = tmp_path / folder
+        (root / "config").mkdir(parents=True)
+        (root / "config/project.json").write_text(
+            json.dumps({"models": {"max_reply_bytes": cap}}), encoding="utf-8"
+        )
+        (root / "wiki").mkdir()
+        corpus = root / "wiki/corpus.json"
+        corpus.write_text("{}", encoding="utf-8")
+        got = answer(
+            "alpha",
+            model="cap-probe",
+            execute=True,
+            max_model_calls=1,
+            **{selection: str(root if selection == "root" else corpus)},
+        )
+        assert got.text == f"{cap}:{cap}"
+
+
 @pytest.mark.parametrize("execute", [False, True], ids=["dry-run", "execute"])
 @pytest.mark.parametrize(
     "out",
@@ -509,3 +548,11 @@ def test_answer_refuses_an_empty_corpus_before_building_a_model(tmp_path):
     assert "make site-data" in caught.value.parts[2]
     assert built == []
     assert seen.prompts == []
+
+
+@pytest.mark.parametrize("reply", ["", " \t\n"])
+def test_blank_synthesis_is_an_incomplete_reply(reply):
+    from models import IncompleteReply
+
+    with pytest.raises(IncompleteReply, match="blank"):
+        synthesize("What is alpha?", _NODES, backend=_Seen(reply))

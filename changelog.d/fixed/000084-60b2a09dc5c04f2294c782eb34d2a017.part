@@ -1,0 +1,1 @@
+- Fragment assembly refuses a reference output that resolves to the configured changelog, `config/project.json` or `config/practices.json` before publishing, also when changelog fragments are disabled.

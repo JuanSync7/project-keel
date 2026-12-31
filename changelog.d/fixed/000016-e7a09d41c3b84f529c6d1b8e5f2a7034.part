@@ -1,0 +1,5 @@
+- **The test isolation guard lets a test open a `file:` URI database in its own
+  folder.** `tests/isolation_guard.py` also judged the URI as a literal file name
+  in the working directory and refused it, which is how coverage 7.18 names its
+  data file. It now judges the literal name only where the folder it names exists,
+  because sqlite creates no folder and could not open it otherwise.

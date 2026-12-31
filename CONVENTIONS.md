@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-29
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -539,7 +539,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Swallowed errors (`docs/guides/python-style.md`) | not a `check_structure.py` letter: `tests/integration/test_swallowed_error_gate.py` (`make test`) fails a bare `except:`, and an `except Exception` or `except BaseException` with no `raise` whose body only passes, continues, breaks, or returns or assigns a fixed value such as `None`, `-1` or `[]`, unless a `# noqa: BLE001` or `# noqa: E722` on its clause gives a reason; it also fails every such suppression with a blank reason. Through `scripts/expiring_tier.py` it fails a narrow `except` that only passes, continues or breaks, or only returns or assigns a fixed value, `None` included, in place of the error, a `contextlib.suppress(...)` call and an `ignore_errors=True` argument, unless a `# noqa: DROP001`, `DROP002` or `DROP003` gives a reason. It cannot see a handler that does work but never looks at the error |
 | A test shows it can fail (`tests/README.md`) | not a `check_structure.py` letter: `tests/integration/test_assertion_quality_gate.py` (`make test`) reads every test function under `test_quality.assertions.roots` and fails, at its file, line and function, one with no assertion in its body or in a helper it calls by name (same module, or a module under the roots it imports, `test_quality.assertions.helper_depth` calls deep), with only truthy-constant assertions, with a tautology (one name or attribute chain compared with itself; two calls never are), or with a handler in its body that only passes or continues; a run over zero tests and a stale `test_quality.assertions.exempt` entry fail too. It reads the syntax tree and runs nothing, so an assertion that never executes passes |
 | Change-reporting comments (`docs/guides/python-style.md`) | not a `check_structure.py` letter, and a heuristic: `tests/integration/test_change_comment_gate.py` (`make test`) fails a comment that opens a thought with a `change_comments.phrases` phrase as a whole word (`# now uses X`, `# Fixed the off-by-one`), read through tokenize so a string is never a comment. It cannot see a phrase in mid-sentence or a change reported in other words |
-| Authored coverage (error) | every `__all__`-exported symbol defined in-file has a one-line docstring |
+| Authored coverage (error) | every `__all__`-exported symbol defined in-file has a one-line docstring; an `__all__` that is not one plain assignment of a literal list or tuple warns with its file and line, and in an `__init__.py` check_C reports it |
 | Module header (error) | every `.py` under the code roots opens with a docstring carrying explicit, non-empty `title:` and `summary:` lines — the grammar the corpus reads, its input contract (ADR-K-0008); every shell file under them opens with a comment block carrying the same two lines (§1), and a refused config/project.json `shell` block is an error |
 | Tool specs governed (error) | `agents/**/*.tool.md` carry the keys the owner file `config/tool_spec/tool-spec.schema.json` (`tool_spec.schema`) requires, a resolvable `public_api` and a `tool_effect` from its enum; a missing or malformed owner file is an error naming the key |
 | Accountability (error) | `config/project.json` `accountability.default_owner` is read through `scripts/config_loader.py` on every run, and a value outside the §12 owner grammar, or `TBD` or the word `null` in any letter case, is an error naming the key; a tool/agent doc whose `owner` is `TBD`, in any letter case, inherits it, and with none set (absent or `null`, the loader's default) or a refused value each such doc is an error naming it and the key; any governed doc or `README.md` whose `owner` is outside the §12 grammar, such as a quoted or commented placeholder, is an error naming it and the grammar, whatever its `kind`; a tool/agent doc whose `owner` is a written null (`null` in any letter case, or `~`) is an error naming it; a missing or empty `owner` warns |
@@ -690,7 +690,8 @@ starts with `build_child_env`, so a farm job receives the allowlist, the
 `models.credential_env` names of the model adapter the launch key's
 `launcher.credentials` entry names, and the adapter's rendered env; a launch
 whose environment holds a credential name that entry does not list is refused.
-Each run is recorded whole in the git-ignored `launcher.durations_file`, and
+Each run is recorded in the git-ignored `launcher.durations_file`; a farm
+submission that ran records no duration and keeps an earlier measured record.
 `make long-scripts` (`scripts/long_scripts.py`, read-only) proposes the keys
 whose last run was long and that `launcher.long_scripts` does not list. It is
 defence in depth for shared compute, not a scheduler. The decision is
@@ -1414,8 +1415,11 @@ gate `report`) flags the highest-confidence smell — a distinctive literal that
 test asserts as an expected value (an `==` operand or `assertEqual` argument)
 **and** that also appears hardcoded in non-data `src/` logic (an "answer key in
 source"). It excludes data/registry modules (`*_data.py`, fixtures, `conftest`),
-literals named as `ALL_CAPS` constants, and trivial literals, honours a
-`# generic-ok: <reason>` pragma, and **always exits 0**. It is catalogued with gate `report` in §6's suite and in
+a scalar literal named as an `ALL_CAPS` constant (a table under such a name is
+still judged), and trivial literals, and honours a `# generic-ok: <reason>`
+pragma. **A finding never fails it**; it exits 13 (`NOTHING_JUDGED`) when no test
+file or no non-data `src/` file parses, and 14 (`CONFIG`) on a config fault. It
+is catalogued with gate `report` in §6's suite and in
 `docs/guides/deterministic-checks.md`.
 
 This is a convention an agent follows, not gated by a structural check: the
@@ -1431,7 +1435,9 @@ A sibling advisory, `scripts/check_practices.py` (also `make advise`, gate
 `report`), applies the same *advisory, never gates* discipline to coding-practice
 smells — a provider constructed inline instead of injected, a long `isinstance`
 chain, a `# hot-path` class without `__slots__` — honouring a `# practice-ok:
-<reason>` pragma and always exiting 0. Which practices are *gates* (ride
+<reason>` pragma. A finding never fails it. With no active detector it says so
+and exits 0; with one active and no parsed file it exits 13, and on a config
+fault 14. Which practices are *gates* (ride
 `make verify`) versus *advisories*, and the universal-vs-domain split, live in
 `docs/guides/coding-practices.md`, sourced from the `config/practices.json`
 registry.

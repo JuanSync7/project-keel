@@ -981,6 +981,21 @@ _RUNNING_CASES = [
         True,
         False,
     ),
+    (
+        "append-skip",
+        "pytestmark = []\npytestmark.append(pytest.mark.skip)\n",
+        False,
+    ),
+    (
+        "extend-skip",
+        "pytestmark = []\npytestmark.extend([pytest.mark.skip])\n",
+        False,
+    ),
+    (
+        "insert-skip",
+        "pytestmark = []\npytestmark.insert(0, pytest.mark.skip)\n",
+        False,
+    ),
 ]
 
 
@@ -998,7 +1013,6 @@ _LIMIT_CASES = [
         False,
         False,
     ),
-    ("append", "pytestmark = []\npytestmark.append(pytest.mark.skip)\n", False, True),
     ("mark-alias", "marks = pytest.mark\n@marks.skip\n", False, False),
     (
         "conditional-import",

@@ -39,6 +39,9 @@ _HEADER = cs._module_header_policy(
     config_loader.read(str(_ROOT), "config/project.json")
 )[0]
 
+# What reading and parsing a module header can raise.
+_UNJUDGEABLE = (OSError, SyntaxError, ValueError)
+
 
 # --- the worklist, derived from the declarations --------------------------------
 
@@ -63,7 +66,7 @@ def _modules_proved_here(proof: str = _THIS_PROOF) -> set[str]:
         for path in paths:
             try:
                 doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8-sig")))
-            except (OSError, SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not read or parse has no header to judge
+            except _UNJUDGEABLE:  # noqa: DROP001 -- a file that does not read or parse has no header to judge
                 continue
             if not doc:
                 continue

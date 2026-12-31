@@ -13,7 +13,13 @@ because it replaces the dependency for them all. A control such as `tmp_path` or
 `caplog` never lowers a tier, and a fixture nothing here defines adds nothing.
 
 A class-level `usefixtures`, a `pytest_plugins` module and a fixture defined in a class
-are not read. It writes nothing.
+are not read. Nor are `client = support.client`, `self.helper()`, an imported helper,
+`pytestmark +=`, a computed fixture name or the names a `*` import brings into a
+function body.
+
+A `*` import from a project module brings in its fixtures. A module-level `pytestmark`
+usefixtures and a literal `request.getfixturevalue` name are read. A test that depends
+on a `*` import with a non-literal `__all__` is refused. It writes nothing.
 """
 
 import ast
@@ -58,6 +64,7 @@ _CONFTEST = "conftest.py"
 _SELF_NAMES = ("self", "cls")
 _FIXTURE = "fixture"
 _USEFIXTURES = "usefixtures"
+_ALL = "__all__"
 
 test_files = assertion_quality.test_files
 
@@ -154,24 +161,43 @@ def _import_paths(tree: ast.Module | _Function) -> Dict[str, str]:
     return out
 
 
-def _fixture(func: _Function) -> Optional[Tuple[str, bool]]:
-    """`(the name it is requested by, autouse)` when *func* is a pytest
-    fixture, else None."""
+def _fixture(func: _Function) -> Optional[Tuple[Optional[str], bool]]:
+    """`(its name= argument, autouse)` when *func* is a pytest fixture, else
+    None. An `autouse` that is computed, or may arrive through `**`, counts as
+    true. Without name=, it is requested by the name a module binds it to."""
     for decorator in func.decorator_list:
         call = decorator if isinstance(decorator, ast.Call) else None
         chain = _dotted(call.func if call else decorator)
         if chain is None or chain.rsplit(".", 1)[-1] != _FIXTURE:
             continue
-        name, autouse = func.name, False
-        for keyword in call.keywords if call else []:
-            if not isinstance(keyword.value, ast.Constant):
-                continue
-            if keyword.arg == "name" and isinstance(keyword.value.value, str):
-                name = keyword.value.value
-            elif keyword.arg == "autouse":
-                autouse = bool(keyword.value.value)
+        name: Optional[str] = None
+        keywords = call.keywords if call else []
+        # Static reading cannot rule these out, and missing one hides a mock.
+        autouse = any(keyword.arg is None for keyword in keywords)
+        for keyword in keywords:
+            value = keyword.value
+            if keyword.arg == "autouse":
+                autouse = not isinstance(value, ast.Constant) or bool(value.value)
+            elif keyword.arg == "name" and isinstance(value, ast.Constant):
+                name = value.value if isinstance(value.value, str) else name
         return name, autouse
     return None
+
+
+def _usefixtures(node: ast.AST) -> List[str]:
+    """Literal fixture names in a usefixtures mark or a list of marks."""
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [name for item in node.elts for name in _usefixtures(item)]
+    if not isinstance(node, ast.Call):
+        return []
+    chain = _dotted(node.func)
+    if chain is None or chain.rsplit(".", 1)[-1] != _USEFIXTURES:
+        return []
+    return [
+        a.value
+        for a in node.args
+        if isinstance(a, ast.Constant) and isinstance(a.value, str)
+    ]
 
 
 def _requested(func: _Function) -> List[str]:
@@ -184,45 +210,151 @@ def _requested(func: _Function) -> List[str]:
         if a.arg not in _SELF_NAMES
     ]
     for decorator in func.decorator_list:
-        if not isinstance(decorator, ast.Call):
-            continue
-        chain = _dotted(decorator.func)
-        if chain is None or chain.rsplit(".", 1)[-1] != _USEFIXTURES:
-            continue
-        names.extend(
-            a.value
-            for a in decorator.args
-            if isinstance(a, ast.Constant) and isinstance(a.value, str)
-        )
+        names.extend(_usefixtures(decorator))
     return names
 
 
+def _dynamic(call: ast.Call) -> List[str]:
+    """The literal name a `request.getfixturevalue` call requests."""
+    if _dotted(call.func) != "request.getfixturevalue":
+        return []
+    values = call.args[:1] + [kw.value for kw in call.keywords if kw.arg == "argname"]
+    return [
+        a.value
+        for a in values
+        if isinstance(a, ast.Constant) and isinstance(a.value, str)
+    ]
+
+
+def _strings(node: Optional[ast.expr]) -> Optional[Set[str]]:
+    """The items of a literal list or tuple of strings, else None."""
+    if not isinstance(node, (ast.List, ast.Tuple)):
+        return None
+    values: Set[str] = set()
+    for item in node.elts:
+        if not (isinstance(item, ast.Constant) and isinstance(item.value, str)):
+            return None
+        values.add(item.value)
+    return values
+
+
+def _exports(tree: ast.Module, path: str) -> Tuple[Optional[Set[str]], Optional[str]]:
+    """`(the names *tree*'s literal __all__ lists, None)`, the names None when
+    it has none; `(None, why)` for an `__all__` built any other way, because
+    what a `*` import of *path* binds cannot be read."""
+    listed: Optional[Set[str]] = None
+    plain = set()
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            written = [t for t in targets if _dotted(t) == _ALL]
+            names = _strings(node.value) if written else None
+            if names is not None:
+                plain.update(map(id, written))
+                kept = listed if isinstance(node, ast.AugAssign) else None
+                listed = names | (kept or set())
+    # A branch, a delete, a slice or a method call can each change what a star
+    # import binds, so any other mention makes the list unreadable.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == _ALL and id(node) not in plain:
+            return None, (
+                "%s:%d: __all__ is not a literal list or tuple of strings set at "
+                "the top level" % (path, node.lineno)
+            )
+    return listed, None
+
+
+class _Bound(NamedTuple):
+    """A function a module binds: the module defining it, and why the binding
+    cannot be read, None when it can."""
+
+    owner: "_Module"
+    func: _Function
+    refusal: Optional[str]
+
+
 class _Module:
-    """One parsed file: the dotted paths its imports bind and its
-    module-level fixtures by the name each is requested by."""
+    """One parsed file: the dotted paths its imports bind, its module-level
+    functions and the fixtures its `pytestmark` uses."""
 
     def __init__(self, root: str, path: str) -> None:
         self.path = path
         self.tree = source_tree.parse(root, path)
         self.imports = _import_paths(self.tree)
-        self.fixtures: Dict[str, Tuple[_Function, bool]] = {}
-        for node in self.tree.body:
+        self.functions: Dict[str, _Function] = {}
+        self.marks: List[str] = []
+        for node in source_tree.scope_nodes(self.tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                found = _fixture(node)
-                if found:
-                    self.fixtures[found[0]] = (node, found[1])
+                self.functions[node.name] = node
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
+                if node.value is not None and any(
+                    isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets
+                ):
+                    self.marks.extend(_usefixtures(node.value))
 
-    def uses(self, func: _Function | ast.ClassDef) -> List[_Signal]:
-        """The tiered names *func*'s decorators, defaults and body use: the
-        shortest chain an import binds to a `LIBRARIES` path, else a chain
-        whose last part `NAMES` tiers."""
+    def uses(self, func: _Function | ast.ClassDef) -> Tuple[List[_Signal], List[str]]:
+        """The tiered names *func*'s decorators, defaults and body use, and
+        those of the helpers it calls: the shortest chain an import binds to a
+        `LIBRARIES` path, else a chain whose last part `NAMES` tiers. With
+        them, the fixtures that code requests by literal name."""
         tiered: Dict[str, str] = {}
+        requested: List[str] = []
+        seen: Set[_Function] = set()
 
-        def walk(node: ast.AST, imports: Dict[str, str]) -> None:
+        def walk(
+            node: ast.AST,
+            imports: Dict[str, str],
+            helpers: Dict[str, _Function],
+            *,
+            called: bool = False,
+        ) -> None:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node in seen:
+                    return
+                seen.add(node)
                 imports = dict(imports, **_import_paths(node))
+                # Parameters and local bindings hide module-level helpers.
+                hidden = set(_import_paths(node)) | {
+                    arg.arg
+                    for arg in node.args.posonlyargs
+                    + node.args.args
+                    + node.args.kwonlyargs
+                }
+                hidden.update(
+                    arg.arg for arg in (node.args.vararg, node.args.kwarg) if arg
+                )
+                hidden.update(
+                    child.id
+                    for child in source_tree.scope_nodes(node)
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)
+                )
+                hidden.update(
+                    child.name
+                    for child in source_tree.scope_nodes(node)
+                    if isinstance(
+                        child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                    )
+                )
+                helpers = {k: v for k, v in helpers.items() if k not in hidden}
+            if isinstance(node, ast.Call):
+                requested.extend(_dynamic(node))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                helper = helpers.get(node.func.id)
+                if helper is not None:
+                    # A module helper closes over the module, not its caller.
+                    walk(helper, self.imports, self.functions, called=True)
+            # A called helper's annotations name types; calling it runs none.
+            annotations = (
+                (getattr(node, "annotation", None), getattr(node, "returns", None))
+                if called
+                else ()
+            )
             for child in ast.iter_child_nodes(node):
-                walk(child, imports)
+                if child not in annotations:
+                    walk(child, imports, helpers, called=called)
             if not isinstance(node, (ast.Name, ast.Attribute)):
                 return
             chain = _dotted(node)
@@ -234,16 +366,24 @@ class _Module:
             if tier is None:
                 tier = realness_data.NAMES.get(chain.rsplit(".", 1)[-1])
             if tier:
-                tiered[chain] = tier
+                tiered[chain] = min(
+                    tier, tiered.get(chain, tier), key=realness_data.RANKS.__getitem__
+                )
 
         roots = func.decorator_list if isinstance(func, ast.ClassDef) else [func]
         for root in roots:
-            walk(root, self.imports)
-        return [
+            walk(root, self.imports, self.functions)
+        ranks = realness_data.RANKS
+        signals = [
             _Signal("use:" + chain, tier, (self.path, "%d:%s" % (func.lineno, chain)))
             for chain, tier in sorted(tiered.items())
-            if not any(chain.startswith(other + ".") for other in tiered)
+            # A shorter chain stands for this one unless it ranks higher.
+            if not any(
+                chain.startswith(other + ".") and ranks[tiered[other]] <= ranks[tier]
+                for other in tiered
+            )
         ]
+        return signals, requested
 
 
 class _Tierer:
@@ -254,6 +394,7 @@ class _Tierer:
         self.root = root
         self.search_roots = search_roots
         self.modules: Dict[str, _Module] = {}
+        self.namespaces: Dict[str, Dict[str, _Bound]] = {}
         self.fixtures: Dict[Tuple[str, str], List[_Signal]] = {}
         self.cyclic: Set[Tuple[str, str]] = set()
 
@@ -261,6 +402,82 @@ class _Tierer:
         if path not in self.modules:
             self.modules[path] = _Module(self.root, path)
         return self.modules[path]
+
+    def roots(self, importer: str) -> List[str]:
+        """Where a by-name import in *importer* looks: its own folder, which
+        pytest puts first on the path, then the search roots."""
+        directory = os.path.dirname(importer)
+        beside = directory + "/" if directory else ""
+        return [beside, *(root for root in self.search_roots if root != beside)]
+
+    def namespace(self, module: _Module) -> Dict[str, _Bound]:
+        """The functions bound in *module*, by the name it binds each to: its
+        own, and those it imports by name or by `*`."""
+        if module.path in self.namespaces:
+            return self.namespaces[module.path]
+        # Registered before it is filled: a cyclic import reads what is bound
+        # so far, as Python does.
+        bound: Dict[str, _Bound] = {}
+        self.namespaces[module.path] = bound
+        for node in source_tree.scope_nodes(module.tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                bound[node.name] = _Bound(module, node, None)
+            elif isinstance(node, ast.ImportFrom):
+                self.imported(module, node, bound)
+        return bound
+
+    def imported(
+        self,
+        module: _Module,
+        node: ast.ImportFrom,
+        bound: Dict[str, _Bound],
+    ) -> None:
+        """Add to *bound* the functions the statement *node* of *module* binds."""
+        if any(alias.name == "*" for alias in node.names):
+            target = source_tree.star_import(
+                self.root, module.path, node, self.search_roots
+            )
+            if target is None:
+                return
+            source = self.module(target)
+            listed, refusal = _exports(source.tree, target)
+            for name, item in list(self.namespace(source).items()):
+                if refusal is None:
+                    if not name.startswith("_") if listed is None else name in listed:
+                        bound[name] = item
+                elif _fixture(item.func) and (
+                    name not in bound or bound[name].func is not item.func
+                ):
+                    # It may be bound or not: refused only if a test depends
+                    # on it, which `_Tierer.fixture` sees.
+                    bound[name] = item._replace(refusal=refusal)
+            return
+        found = source_tree.bindings(
+            self.root,
+            module.path,
+            ast.Module(body=[node], type_ignores=[]),
+            self.roots(module.path),
+        )
+        for name, (target, attribute) in found.items():
+            if attribute is None:
+                continue
+            item = self.namespace(self.module(target)).get(attribute)
+            if item is not None:
+                bound[name] = item
+
+    def registry(
+        self, module: _Module
+    ) -> Dict[str, Tuple[_Module, _Function, bool, Optional[str]]]:
+        """*module*'s fixtures by the name pytest registers each under, with
+        the defining module, the function, its autouse flag and why the binding
+        cannot be read, None when it can."""
+        out = {}
+        # pytest reads a module's names in sorted order; the last one wins.
+        for attribute, (owner, func, refusal) in sorted(self.namespace(module).items()):
+            found = _fixture(func)
+            if found:
+                out[found[0] or attribute] = (owner, func, found[1], refusal)
+        return out
 
     def scope(self, path: str) -> List[_Module]:
         """*path*'s module, then each `conftest.py` from its directory up to
@@ -281,13 +498,16 @@ class _Tierer:
         scope: List[_Module],
         stack: Set[Tuple[str, str]],
         start: int = 0,
+        done: Optional[Dict[Tuple[str, str], List[_Signal]]] = None,
     ) -> List[_Signal]:
         """The signals requesting fixture *name* brings, through every
         fixture it requests in turn; *stack* holds definition identities.
-        A self-request starts at the next outer scope, as pytest overrides do."""
+        A self-request starts at the next outer scope, as pytest overrides do.
+        *done* expands each definition once per request, cycles included."""
+        done = {} if done is None else done
         for index in range(start, len(scope)):
             module = scope[index]
-            found = module.fixtures.get(name)
+            found = self.registry(module).get(name)
             if found is None:
                 continue
             key = (module.path, name)
@@ -295,15 +515,25 @@ class _Tierer:
                 # A cycle's partial result depends on the path into it, so it
                 # must not become a complete cached result for another root.
                 self.cyclic.update(stack)
-                return []
+                continue
             if key in self.fixtures:
                 return self.fixtures[key]
-            func = found[0]
-            inner = module.uses(func)
-            for dep in _requested(func):
+            if key in done:
+                if key in self.cyclic:
+                    self.cyclic.update(stack)
+                return done[key]
+            defining_module, func, _autouse, refusal = found
+            if refusal:
+                raise source_tree.SourceTreeError(refusal)
+            inner, dynamic = defining_module.uses(func)
+            for dep in _requested(func) + dynamic:
                 inner.extend(
                     self.fixture(
-                        dep, scope, stack | {key}, index + 1 if dep == name else 0
+                        dep,
+                        scope,
+                        stack | {key},
+                        index + 1 if dep == name else 0,
+                        done,
                     )
                 )
             # A diamond has exponentially many paths but only linearly many
@@ -313,6 +543,7 @@ class _Tierer:
                 _Signal("fixture:%s->%s" % (name, s.label), s.tier, s.origin)
                 for s in unique.values()
             ]
+            done[key] = result
             if key not in self.cyclic:
                 self.fixtures[key] = result
             return result
@@ -325,7 +556,7 @@ class _Tierer:
         names = {
             name
             for module in scope
-            for name, (_, autouse) in module.fixtures.items()
+            for name, (_, _, autouse, _) in self.registry(module).items()
             if autouse
         }
         out: List[_Signal] = []
@@ -343,11 +574,14 @@ class _Tierer:
         scope = self.scope(path)
         module = scope[0]
         ambient = self.autouse(scope)
+        for name in module.marks:
+            ambient.extend(self.fixture(name, scope, set()))
         out = []
         for qual, func, cls in assertion_quality.test_functions(
-            self.root, path, self.search_roots
+            self.root, path, self.roots(path)
         ):
-            signals = module.uses(func) + ambient
+            used, dynamic = module.uses(func)
+            signals = used + ambient
             parent: ast.Module | ast.ClassDef = module.tree
             for name in cls.split("::") if cls else []:
                 owner = next(
@@ -369,7 +603,7 @@ class _Tierer:
                     if owner.name in seen:
                         return []
                     seen.add(owner.name)
-                    inherited = module.uses(owner)
+                    inherited = module.uses(owner)[0]
                     for base in owner.bases:
                         if not isinstance(base, ast.Name):
                             continue
@@ -388,7 +622,7 @@ class _Tierer:
                 }
                 signals.extend(class_signals(owner, set(), definitions))
                 parent = owner
-            for name in _requested(func):
+            for name in _requested(func) + dynamic:
                 signals.extend(self.fixture(name, scope, set()))
             tiers = [s.tier for s in signals]
             tier = min(tiers, key=realness_data.RANKS.__getitem__) if tiers else UNKNOWN

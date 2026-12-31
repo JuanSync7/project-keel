@@ -1,0 +1,5 @@
+- **A second Python release tests keel's suite.** The keel-only GitHub
+  `python-next` workflow tests Python 3.14 on pull requests and pushes to main.
+  `toolchain.python_next` is optional and defaults to null in generated projects;
+  the toolchain gate requires a newer compatible release and a matching installer.
+

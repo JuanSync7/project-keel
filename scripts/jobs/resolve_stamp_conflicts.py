@@ -21,6 +21,7 @@ import argparse
 import datetime
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -62,7 +63,7 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import review_docs  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
 # The closed vocabulary of outcomes. RESOLVED is the only one that writes.
@@ -462,7 +463,13 @@ def run(root):
             continue
         out, reason = resolve_stamp_conflict(data, project, template, base)
         if out is None:
-            left.append((rel, reason))
+            if reason == NO_HUNK:
+                failed.append(
+                    "%s: no conflict hunk but the index still lists it unmerged; "
+                    "review the file, then run git add -- %s" % (rel, shlex.quote(rel))
+                )
+            else:
+                left.append((rel, reason))
             continue
         try:
             mode = stat.S_IMODE(os.stat(full).st_mode)
@@ -486,7 +493,12 @@ def run(root):
         except JobError as e:
             failed.append(
                 "%s; the markers are gone from %s but the index still lists "
-                "them unmerged" % (e, ", ".join(resolved))
+                "them unmerged; review the files, then run git add -- %s"
+                % (
+                    e,
+                    ", ".join(resolved),
+                    " ".join(shlex.quote(rel) for rel in resolved),
+                )
             )
             resolved = []
     return resolved, left, failed
@@ -499,7 +511,10 @@ def main(argv=None):
         "conflict is left as copier wrote it and named."
     )
     parser.add_argument(
-        "--root", default=None, help="the project (default: the current directory)"
+        "--root",
+        type=path_argument,
+        default=None,
+        help="the project (default: the current directory)",
     )
     parser.add_argument(
         "--quiet", action="store_true", help="no resolved count; left paths still named"

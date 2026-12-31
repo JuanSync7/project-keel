@@ -3,18 +3,21 @@
 title: on-stop doc review hook
 kind: script
 layer: n/a
-summary: Runs the doc reviewer when a session or turn ends and prints one line of findings. The default dry run calls no model and never blocks the event; only a refused setting makes it exit non-zero.
+summary: Runs the doc reviewer when a session or turn ends and prints one line of findings. The default dry run calls no model and never blocks the event; only a refused setting or a stopped loop makes it exit non-zero.
+effect: writes
+rerun: unsafe
 
 A dry run reports an absent model, a refused style-rule retrieval or an unreadable
 tool report on stderr and still exits 0. A setting scripts/config_loader.py refuses
 exits 14 naming the key, a conflict hunk included, because a trigger may read exit 2
-as a request to block its event.
+as a request to block its event. A loop that stops early exits 1 in a dry run too.
 
 With `--execute` the run needs an approved bound: `--max-chunks` over
 `agents.max_model_calls`, or negative, is refused (exit 2) before the review. No
 style rules, a conflict hunk, and a saved run made for another request or needing
 more calls are also exit 2. A failure during the run is exit 1: a tool ended at its
-limit, an unreadable tool report, an incomplete reply, or a call past the bound.
+limit, an unreadable tool report, a failed model call, a loop that stops early, or a
+call past the bound.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ import config_loader  # noqa: E402
 import exit_codes  # noqa: E402
 import model_budget  # noqa: E402
 from agents.doc_reviewer import (  # noqa: E402
+    ApplyStopped,
     RulesRefused,
     ToolReportUnreadable,
     review,
@@ -39,11 +43,12 @@ from agents.doc_reviewer import (  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    ModelFailed,
+    ModelError,
     ModelUnavailable,
     RunNotApproved,
 )
-from runtimes import ResumeRefused  # noqa: E402
+from module_identity import register_module  # noqa: E402
+from runtimes import ResumeRefused, StepCapReached  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
     ChildTimedOut,
@@ -125,6 +130,11 @@ def main(argv=None):
         return exit_codes.report(
             exit_codes.ExitCode.USAGE, "on_stop_doc_review: " + what, on, next_step
         )
+    except (ApplyStopped, StepCapReached) as exc:
+        what, on, next_step = exc.parts
+        return exit_codes.report(
+            exit_codes.ExitCode.FAILED, "on_stop_doc_review: " + what, on, next_step
+        )
     except CallCapReached as exc:
         what, on, next_step = model_budget.stopped(exc, "--max-chunks")
         return exit_codes.report(
@@ -172,7 +182,7 @@ def main(argv=None):
                 next_step,
             )
         return _said(what, on, next_step)
-    except ModelFailed as exc:
+    except ModelError as exc:
         return exit_codes.report(
             exit_codes.ExitCode.FAILED,
             "on_stop_doc_review: model call failed",
@@ -203,6 +213,8 @@ def main(argv=None):
         )
     return exit_codes.ExitCode.OK
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     exit_codes.finish(main())

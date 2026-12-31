@@ -15,12 +15,14 @@ so a rerun on the same tree writes the same bytes. No history is kept.
 
 It fails closed. A red placeholder is written before the first goal, so an
 interrupted run never leaves an earlier green record. A failing goal's own exit code
-passes through. No test report, a failed test under a goal that exited 0 (`make
--i`), a tree changed during the run and a crash of the writer are RED_RECORD.
+passes through. No test report, zero tests, a failed test under a goal that exited 0
+(`make -i`), a tree changed during the run, structure checks that failed or could
+not run and a crash of the writer are RED_RECORD.
 
 Refused before any goal runs: a setting or schema it cannot use (CONFIG), and a
 conflict hunk, zero goals, a bad run date, or a record path that is a symlink or
-that git does not ignore (exit 2). An interrupt exits 130.
+that git does not ignore, and git unavailable or failing inside a repository (exit
+2). An interrupt or stop signal exits 130.
 
 It stops at the first failing goal unless make was given `-k`. Under `make -n`, `-q`
 or `-t` it passes the flag on and writes nothing.
@@ -29,8 +31,9 @@ or `-t` it passes the flag on and writes nothing.
 record describes the tree it left. `--alongside` names goals that may run beside the
 others (config: the Makefile's GATE_ALONGSIDE) once the first of them has passed. The
 record is the one the same goals give one after another: a goal after the first failing
-one, in the order given, is not-run, even when it had started. SIGTERM, SIGHUP and
-SIGQUIT end every goal that is running, then this process.
+one, in the order given, is not-run, even when it had started. An interrupt or stop
+signal ends every goal that is running, and Ctrl-Z pauses every one with this process
+until it is continued.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -39,11 +42,14 @@ SIGQUIT end every goal that is running, then this process.
 # A `make
 # verify` whose PY is older than requires-python must still run this writer, so
 # the record it leaves is red rather than an earlier green one
-# (tests/integration/test_gate_scope.py `_old_python_safe`).
+# (tests/integration/test_gate_scope.py `_old_python_safe`). That judge follows
+# bare sibling names only, so scripts/resource_limits.py, a bottom import layer
+# member whose own syntax test_gate_scope holds to the floor, is loaded by name.
 
 import argparse
 import contextlib
 import datetime
+import importlib
 import json
 import os
 import re
@@ -51,12 +57,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import traceback
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# The repository root too, for resource_limits, imported as `scripts.<name>`.
+sys.path.insert(1, os.path.dirname(sys.path[0]))
 
 import atomic_write  # exclusive sibling publication shared by tree writers
 import check_structure  # the one owner of the check list
@@ -67,6 +74,9 @@ import run_date  # the one date a whole run calls today
 from child_env_entry import child_env_errors
 from exit_codes import ExitCode, finish, passthrough, report
 
+resource_limits = importlib.import_module("scripts.resource_limits")
+
+_STOP_GRACE = ("make_targets", "gate_stop_grace_seconds")
 _MANIFEST = os.path.join("config", "project.json")
 # The gate names the record's file, so it may never climb out of evidence.dir.
 _GATE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -76,6 +86,7 @@ _GOAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 # The closed vocabulary of why a record is red; the schema's `reason` enum
 # mirrors it (tests/unit/scripts/test_gate_evidence.py holds them equal).
 REASONS = (
+    "checks-failed",
     "checks-unavailable",
     "incomplete",
     "no-test-report",
@@ -92,13 +103,8 @@ _DRY_LETTERS = "nqt"
 # The jobserver's descriptors name pipes this process does not pass on; a
 # sub-make handed them would warn and run serially anyway.
 _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
-# How long a stopped goal gets between SIGTERM and SIGKILL. Below the 15 s
-# scripts/run_make_target.py gives this process, so the goals are ended first.
-_STOP_GRACE_S = 5
+# How often the output of a goal that runs beside the others is copied.
 _POLL_S = 0.05
-_STOP_SIGNALS = tuple(
-    getattr(signal, n) for n in ("SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, n)
-)
 
 
 class EvidenceConfigError(Exception):
@@ -258,146 +264,75 @@ def _junit_path(junit_dir, goal):
     return junit_dir + "/" + goal + ".xml"
 
 
-class _Stopped(BaseException):
-    """A stop signal arrived; its number is the one argument."""
-
-
-def _stopped_by(number, handler):
-    """Take signal *number* under *handler*, the one it had before the goals."""
-    signal.signal(number, handler or signal.SIG_DFL)
-    os.kill(os.getpid(), number)
-    # Only a caller's own handler gets here: the run is still interrupted.
-    raise KeyboardInterrupt
+def _stop_grace(root):
+    """config/project.json `make_targets.gate_stop_grace_seconds`."""
+    return config_loader.resolve(
+        config_loader.read(root), config_loader.rows(_STOP_GRACE), _MANIFEST
+    )[_STOP_GRACE]
 
 
 @contextlib.contextmanager
-def _stop_signals(running):
-    """While inside, each of _STOP_SIGNALS raises _Stopped, so the goals are ended;
-    the signal is then sent again under the handler it had, and this process
-    ends as it would have. An ignored signal (nohup) stays ignored. SIGTSTP
-    (Ctrl-Z), which a terminal sends to this process's group alone, pauses the
-    goals in *running* until this process is continued."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-
-    def stop(number, _frame):
-        raise _Stopped(number)
-
-    def pause(number, _frame):
-        for proc in list(running):
-            _signal_goal(proc, signal.SIGSTOP)
-        signal.signal(number, signal.SIG_DFL)
-        os.kill(os.getpid(), number)  # returns once this process is continued
-        signal.signal(number, pause)
-        for proc in list(running):
-            _signal_goal(proc, signal.SIGCONT)
-
-    previous = {
-        n: signal.signal(n, stop)
-        for n in _STOP_SIGNALS
-        if signal.getsignal(n) is not signal.SIG_IGN
-    }
-    tstp = getattr(signal, "SIGTSTP", None)
-    if tstp and signal.getsignal(tstp) is signal.SIG_DFL:
-        previous[tstp] = signal.signal(tstp, pause)
-    try:
-        yield
-    except _Stopped as exc:
-        _stopped_by(exc.args[0], previous[exc.args[0]])
-    finally:
-        for n, handler in previous.items():
-            signal.signal(n, handler or signal.SIG_DFL)
+def _running(argv, root, extra, grace, log=None):
+    """The session of *argv*, supervised as scripts/run_make_target.py runs its
+    make, with the allowlisted environment plus *extra* and no input. Left either
+    way, or on a stop signal, it is ended. Its stdout and stderr are this process's
+    own, so a terminal stays a terminal and a slow reader of them only slows the
+    goal; with *log*, both go there."""
+    session = resource_limits.ChildSession(grace)
+    # A pager reads its key through stderr when it cannot open /dev/tty.
+    extra = dict(extra or {}, GIT_PAGER="cat", PAGER="cat")
+    sys.stdout.flush()
+    with resource_limits.supervised(session):
+        try:
+            resource_limits.start_child(
+                session,
+                argv,
+                root,
+                subprocess.DEVNULL,
+                None if log is None else subprocess.STDOUT,
+                stdout=log,
+                extra=extra,
+            )
+            yield session
+        except KeyboardInterrupt:
+            # The signal a terminal would send it, which pytest cleans up after.
+            # A SIGTERM or SIGHUP has ended the session before it gets here.
+            session.signal(signal.SIGINT)
+            session.let_exit(time.monotonic() + grace)
+            raise
+        finally:
+            session.end()
 
 
-def _has_terminal():
-    try:
-        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
-    except OSError:  # noqa: DROP001 -- the session has no terminal
-        return False
-    return True
-
-
-def _start(argv, root, added, running, log=None):
-    """Start *argv* with the allowlisted environment plus *added* and no input,
-    and add it to *running*. It gets a process group of its own, so that ending
-    the goal ends what its recipes started. With *log*, its output goes there.
-
-    With a terminal it gets a session of its own too: only the group in front may
-    use a session's terminal, and the kernel stops any other for good. Without
-    one it stays in this session, whose rest scripts/run_make_target.py ends."""
-    held, child, own = None, None, os.setpgrp if os.name == "posix" else None
-    if own and _has_terminal():
-        own = os.setsid
-        # A pager would wait for a key.
-        added = {"extra": dict(added.get("extra", {}), GIT_PAGER="cat", PAGER="cat")}
-    if own:
-        # Blocked until *running* names the child: a stop that lands between the
-        # fork and that line would leave a goal nobody ends.
-        held = signal.pthread_sigmask(
-            signal.SIG_BLOCK, set(_STOP_SIGNALS) | {signal.SIGINT}
+def _settled(session, goal, code):
+    """*code*, the status *goal* exited with, once its session is empty. What it
+    left running there is ended and makes a 0 a failure, in a line that names
+    *goal*: its argv carries configured text."""
+    alive, leftovers = session.settled()
+    if not alive:
+        return code
+    ended = session.held()
+    session.end()
+    _say(
+        "`%s` left processes running (%s), which %s"
+        % (
+            _shown(goal),
+            "; ".join(
+                "%d %s" % (pid, _shown(resource_limits.program_name(command)))
+                for pid, command in leftovers
+            )
+            or "unlisted",
+            "were ended" if ended else "may still run",
         )
-
-        def child():
-            own()
-            signal.pthread_sigmask(signal.SIG_SETMASK, held)
-
-    try:
-        proc = subprocess.Popen(  # noqa: S603 — argv list, never a shell string
-            argv,
-            cwd=root,
-            env=child_env.build_child_env(**added),
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=None if log is None else subprocess.STDOUT,
-            # Safe before exec: this process has one thread.
-            preexec_fn=child,
-        )
-        running.append(proc)
-    finally:
-        if held is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, held)
-    return proc
+    )
+    return int(ExitCode.FAILED) if code == 0 else code
 
 
-def _signal_goal(proc, number):
-    """Send *number* to a goal's group; False when nothing is left to signal.
-    0 only asks."""
-    done = proc.poll() is not None  # reaped here, or its zombie holds the group
-    if os.name != "posix":
-        if not done:
-            proc.terminate()
-        return False
-    try:
-        os.killpg(proc.pid, number)
-    except (ProcessLookupError, PermissionError):  # noqa: DROP001 -- the group is empty, or holds only zombies (macOS)
-        return False
-    return True
-
-
-def _end_all(running, number):
-    """Send *number* to every goal in *running*, then SIGKILL what is left of each
-    after _STOP_GRACE_S. A second interrupt cuts the grace short and still
-    reaches every SIGKILL."""
-    try:
-        for proc in running:
-            _signal_goal(proc, number)
-    finally:
-        _reap_all(running, time.monotonic() + _STOP_GRACE_S)
-
-
-def _reap_all(running, deadline):
-    if not running:
-        return
-    proc = running.pop()
-    try:
-        while _signal_goal(proc, 0) and time.monotonic() < deadline:
-            time.sleep(_POLL_S)
-    finally:
-        if _signal_goal(proc, 0):
-            _signal_goal(proc, getattr(signal, "SIGKILL", 0))
-        proc.wait()
-        _reap_all(running, deadline)
+def _supervised(argv, goal, root, extra, grace):
+    """`returncode` of *argv*, the make of *goal*, run to its end."""
+    with _running(argv, root, extra, grace) as session:
+        code = _settled(session, goal, session.wait_exit(float("inf")))
+    return subprocess.CompletedProcess(argv, code)
 
 
 def _say(text):
@@ -405,21 +340,28 @@ def _say(text):
     sys.stderr.flush()
 
 
-def _follow(proc, log):
-    """Copy *log* to stdout from its start until *proc* has exited; its status."""
+def _follow(session, log):
+    """Copy *log* to stdout from its start until the child of *session* has
+    exited; its status."""
     sys.stdout.flush()
-    at = 0
+    at, end, code = 0, None, None
     while True:
-        code = proc.poll()  # before the read, so the last read misses nothing
-        data = os.pread(log.fileno(), 65536, at)
-        while data:
+        if end is None:
+            code = session.exit_status()  # before the size, so end misses nothing
+            if code is not None:
+                # A descendant may go on writing: copy no further than this.
+                end = os.fstat(log.fileno()).st_size
+        data = os.pread(
+            log.fileno(), 65536 if end is None else min(65536, end - at), at
+        )
+        if data:
             at += len(data)
             sys.stdout.buffer.write(data)
-            data = os.pread(log.fileno(), 65536, at)
-        sys.stdout.buffer.flush()
-        if code is not None:
+            sys.stdout.buffer.flush()
+        elif end is None:
+            time.sleep(_POLL_S)
+        else:
             return code
-        time.sleep(_POLL_S)
 
 
 def run_goals(
@@ -433,6 +375,7 @@ def run_goals(
     *,
     dry_run=False,
     extra=None,
+    grace=None,
     alongside=(),
 ):
     """[{name, result, returncode, tests: None}] for each goal, run in order as
@@ -440,13 +383,17 @@ def run_goals(
     allowlisted environment plus *extra* (the run's date, under the name config
     gives it). A stale report is deleted before its goal, so a
     goal that never reaches pytest is never credited with old counts; a
-    *dry_run* deletes nothing. Output streams through. After the first failure
-    the rest are not-run, unless *keep_going*.
+    *dry_run* deletes nothing. Output streams through. Each goal runs under
+    _supervised, with *grace* or the configured one; *runner* stands in for it.
+    After the first failure the rest are not-run, unless *keep_going*.
 
     The goals in *alongside* start once the first goal has passed and run beside
-    the rest; the output of each is shown whole, after the others. They run in
+    the rest; the output of each is shown after the others, up to where its log ends when
+    its exit is seen. They run in
     turn like the rest with a *runner* and off POSIX. A failing goal ends each
     one that comes after it."""
+    if runner is None and grace is None:
+        grace = _stop_grace(root)
     results = [_not_run(goal) for goal in goals]
     side = {}
     if runner is None and os.name == "posix":
@@ -454,7 +401,6 @@ def run_goals(
     # No `extra=` at all when there is nothing to add: the helper then states,
     # at this call, that the child gets the allowlist and nothing else.
     added = {"extra": extra} if extra else {}
-    running = []
 
     def argv_of(goal):
         junit = _junit_path(junit_dir, goal)
@@ -471,47 +417,34 @@ def run_goals(
         return code != 0 and not keep_going
 
     first_bad = len(goals)
-    with _stop_signals(running), contextlib.ExitStack() as logs:
-        try:
-            for i, goal in enumerate(goals):
-                if i in side:
-                    continue
-                argv = argv_of(goal)
-                if runner is None:
-                    proc = _start(argv, root, added, running)
-                    code = proc.wait()
-                    running.remove(proc)
-                else:
-                    env = child_env.build_child_env(**added)
-                    code = runner(argv, cwd=root, env=env).returncode
-                if judged(i, code):
-                    first_bad = i
-                    break
-                if i == 0:
-                    for j in side:
-                        log = logs.enter_context(tempfile.TemporaryFile())
-                        argv = argv_of(goals[j])
-                        side[j] = (_start(argv, root, added, running, log), log)
-                        _say(
-                            "`%s` runs beside the goals below; its output follows them"
-                            % goals[j]
-                        )
-            for i, started in side.items():
-                if started is None or i > first_bad:
-                    continue
-                _say("`%s`, which ran beside the goals above:" % goals[i])
-                code = _follow(*started)
-                running.remove(started[0])
-                if judged(i, code):
-                    first_bad = i
-        finally:
-            # Ctrl-C reaches a goal as the SIGINT a terminal would send it, which
-            # pytest cleans up after.
-            stopped_by = sys.exc_info()[0]
-            _end_all(
-                running,
-                signal.SIGINT if stopped_by is KeyboardInterrupt else signal.SIGTERM,
-            )
+    # Leaving the stack ends each goal still running beside the others.
+    with resource_limits.paused_with_caller(), contextlib.ExitStack() as beside:
+        for i, goal in enumerate(goals):
+            if i in side:
+                continue
+            argv = argv_of(goal)
+            if runner is None:
+                proc = _supervised(argv, goal, root, extra, grace)
+            else:
+                proc = runner(argv, cwd=root, env=child_env.build_child_env(**added))
+            if judged(i, proc.returncode):
+                first_bad = i
+                break
+            if i == 0:
+                for j in side:
+                    log = beside.enter_context(tempfile.TemporaryFile())
+                    running = _running(argv_of(goals[j]), root, extra, grace, log)
+                    side[j] = (beside.enter_context(running), log)
+                    _say(
+                        "`%s` runs beside the goals below; its output follows them"
+                        % goals[j]
+                    )
+        for i, started in side.items():
+            if started is None or i > first_bad:
+                continue
+            _say("`%s`, which ran beside the goals above:" % goals[i])
+            if judged(i, _settled(started[0], goals[i], _follow(*started))):
+                first_bad = i
     # What ran past the first failure is recorded as a run in turn records it,
     # so the record does not depend on which goal was quicker.
     for i in range(first_bad + 1, len(goals)):
@@ -559,7 +492,7 @@ def check_findings(root):
     return out
 
 
-def overall(targets, tests, tree_changed, checks_ok):
+def overall(targets, tests, tree_changed, checks_ok, check_errors):
     """(result, sorted reasons). Red for a failing goal, zero goals, no test
     report, zero tests (nothing passed, failed or errored, an all-skipped suite
     included), a failed or errored test (a goal that exited 0 anyway, as under
@@ -582,6 +515,8 @@ def overall(targets, tests, tree_changed, checks_ok):
         reasons.add("tree-changed")
     if not checks_ok:
         reasons.add("checks-unavailable")
+    if check_errors:  # None when the checks could not run
+        reasons.add("checks-failed")
     return ("fail" if reasons else "pass", sorted(reasons))
 
 
@@ -626,7 +561,11 @@ def _source(root):
     """(snapshot or None, source block before the goals run)."""
     try:
         snap = git_tree.tree_snapshot(root)
-    except git_tree.NoGitError:  # noqa: DROP001 -- no git records the unknowns as null, which the evidence schema allows
+    except git_tree.NoGitError:
+        # A missing git cannot prove a repository's writes harmless. The schema
+        # permits null provenance outside a work tree, where no tree is at risk.
+        if git_tree.inside_a_repository(root):
+            raise
         return None, {
             "commit": None,
             "dirty": None,
@@ -656,12 +595,16 @@ def _changed(root, before):
 
 
 def _unignored(root, paths):
-    """The paths git would list, or None when there is no git or no repository
-    (nothing is listed there, so nothing needs ignoring). A git that ran and
-    failed raises git_tree.GitFailedError: it has not said the paths are safe."""
+    """The paths git would list, or None outside a repository.
+
+    Missing git inside a repository raises NoGitError; a failed git read raises
+    GitFailedError. Neither failure proves the paths safe to write or remove.
+    """
     try:
         return [p for p in paths if not git_tree.is_ignored(root, p)]
-    except git_tree.NoGitError:  # noqa: DROP001 -- None when there is no git or repository, as documented
+    except git_tree.NoGitError:
+        if git_tree.inside_a_repository(root):
+            raise
         return None
 
 
@@ -715,14 +658,14 @@ def _git_refusal(policy, exc):
         "git could not say whether config/project.json evidence.dir %s is ignored "
         "or what the tree holds, and a failure is not an answer (%s)"
         % (config_loader.quoted(policy["dir"]), _shown(str(exc))),
-        "repair the repository git reads here and run the gate again",
+        "install git, or repair the repository git reads here, and run the gate again",
     )
 
 
 @child_env_errors
 def main(argv=None, runner=None, clock=None):
     """Run the gate and write its record; the exit status, which the record's
-    `result` always agrees with. *runner* stands in for subprocess.run and
+    `result` always agrees with. *runner* stands in for the supervised run and
     *clock* for datetime.date.today."""
     usage = "call it as `gate_evidence.py --gate <token> -- <make> <goal>...`"
     try:
@@ -803,6 +746,17 @@ def main(argv=None, runner=None, clock=None):
                 % _shown(policy["run_date"].env),
             )
         dated = {name: value}
+    grace = None
+    if runner is None:
+        try:
+            grace = _stop_grace(root)
+        except config_loader.ConfigError as exc:
+            return report(
+                ExitCode.CONFIG,
+                "gate_evidence: refused before any goal ran",
+                "; ".join(exc.lines),
+                "correct config/project.json `make_targets`",
+            )
     if dry_run:
         # make -n/-q/-t still runs a `$(MAKE)` recipe line: run each goal under
         # the same flag, so it only prints, and write nothing.
@@ -818,6 +772,7 @@ def main(argv=None, runner=None, clock=None):
             runner,
             dry_run=True,
             extra=dated,
+            grace=grace,
         )
         return _exit_code(done, "pass", said)
     # Check the persistent entries before touching any of them; the publication
@@ -838,7 +793,7 @@ def main(argv=None, runner=None, clock=None):
         )
     try:
         listed = _unignored(root, guarded)
-    except git_tree.GitFailedError as exc:
+    except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
         return _git_refusal(policy, exc)
     if listed:
         return _refuse(
@@ -884,13 +839,14 @@ def main(argv=None, runner=None, clock=None):
         # Asked only now: a run killed while git works must not leave an older green.
         try:
             before, source = _source(root)
-        except git_tree.GitFailedError as exc:
+        except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
             return _git_refusal(policy, exc)
         how = (root, junit_dir, keep_going, forward, runner)
-        targets = run_goals(make, opening, *how, extra=dated)
+        keys = {"extra": dated, "grace": grace}
+        targets = run_goals(make, opening, *how, **keys)
         if keep_going or all(target["result"] == "pass" for target in targets):
             before, source = _source(root) if opening else (before, source)
-            targets += run_goals(make, goals, *how, extra=dated, alongside=alongside)
+            targets += run_goals(make, goals, *how, alongside=alongside, **keys)
         else:
             targets += [_not_run(g) for g in goals]
         for target in targets:
@@ -905,7 +861,12 @@ def main(argv=None, runner=None, clock=None):
             traceback.print_exc()
             checks, checks_ok = None, False
         source["tree_changed"] = _changed(root, before)
-        result, reasons = overall(targets, tests, source["tree_changed"], checks_ok)
+        check_errors = None
+        if checks is not None:
+            check_errors = sum(len(c["errors"]) for c in checks.values())
+        result, reasons = overall(
+            targets, tests, source["tree_changed"], checks_ok, check_errors
+        )
         write_record(root, rel, render(record(targets, tests, checks, result, reasons)))
         if reasons:
             sys.stderr.write(
@@ -965,5 +926,14 @@ def main(argv=None, runner=None, clock=None):
         return _exit_code(targets, "fail", "%s (writer-error)" % said)
 
 
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
 if __name__ == "__main__":
+    # A stop signal is main's interrupted path; one the caller ignored stays so.
+    for _name in ("SIGTERM", "SIGHUP"):
+        _signum = getattr(signal, _name, None)
+        if _signum is not None and signal.getsignal(_signum) == signal.SIG_DFL:
+            signal.signal(_signum, _interrupt)
     finish(main())

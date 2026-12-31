@@ -2464,3 +2464,34 @@ def test_repo_path_refuses_nul_but_keeps_other_controls(tmp_path):
 def test_read_wraps_a_direct_nul_path(tmp_path):
     with pytest.raises(ConfigUnreadable, match="cannot be read"):
         config_loader.read(str(tmp_path), "config/a\x00b.json")
+
+
+def test_no_path_setting_accepts_a_nul_byte():
+    checks = {config_loader._no_parent_part, config_loader._user_path}
+    rows = [r for r in KEYS if r.accepts and r.accepts[0] in checks]
+    assert rows, "no row uses a path check"
+    for row in rows:
+        check, text = row.accepts
+        assert check("/a/b"), row.path
+        assert not check("/a\0b"), row.path
+        assert "NUL" in text, row.path
+
+
+@pytest.mark.parametrize("value", [None, "3.14", "3.14.2", "4.0"])
+def test_python_next_accepts_null_or_a_dotted_release(value):
+    path = ("toolchain", "python_next")
+    row = config_loader.rows(path)
+    assert row[0].default is None
+    got = resolve({"toolchain": {"python_next": value}}, row, _WHERE)
+    assert got[path] == value
+    assert resolve({"toolchain": {}}, row, _WHERE)[path] is None
+
+
+@pytest.mark.parametrize("value", ["", "3", "3.x", "3.14.0.1", "3.１４", 314, False])
+def test_python_next_refuses_values_that_are_not_dotted_releases(value):
+    with pytest.raises(ConfigError, match="toolchain.python_next"):
+        resolve(
+            {"toolchain": {"python_next": value}},
+            config_loader.rows(("toolchain", "python_next")),
+            _WHERE,
+        )

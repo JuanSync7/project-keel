@@ -308,3 +308,21 @@ def test_a_policy_with_no_pattern_is_refused(project):
     (project / "config" / "project.json").write_text(json.dumps(broken), "utf-8")
     with pytest.raises(SecretGateError, match="secrets.dotenv_files"):
         judge(project)
+
+
+@pytest.mark.parametrize(
+    "field, value", [("names", None), ("names", []), ("credential_env", None)]
+)
+def test_missing_or_empty_secret_policy_inputs_are_refused(tmp_path, field, value):
+    manifest = config_loader.read(str(_ROOT))
+    parent = manifest["child_env" if field == "names" else "models"]
+    if value is None:
+        parent.pop(field)
+    else:
+        parent[field] = value
+    (tmp_path / "config").mkdir()
+    (tmp_path / config_loader.CONFIG_FILE).write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    with pytest.raises(SecretGateError, match=field):
+        policy(tmp_path)

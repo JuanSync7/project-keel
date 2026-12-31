@@ -7,10 +7,11 @@ summary: Holds CI and the makefile to the one toolchain in config/project.json `
 A setup step reads its version from an earlier step of the same job with id `toolchain`,
 which runs `scripts/check_toolchain.py versions`. A moving `*-latest` runner is refused,
 in the workflows and in the config list. The configured Python must satisfy both
-`layers.backend.python` and `requires-python`.
+`layers.backend.python` and `requires-python`. A set `toolchain.python_next` satisfies
+both too, is newer, and has a workflow that installs it; a null one has none.
 
 Finding no workflow, no runner or no setup step is a failure. The workflows are read
-with yaml, from the `template` extra.
+with yaml, from the `template` extra; test_toolchain_gate_proof.py plants each fault.
 """
 
 import json
@@ -53,14 +54,15 @@ _STEP_ID = "toolchain"
 _CHECKER = "scripts/check_toolchain.py"
 # action name -> (its version input, the check_toolchain output it must read)
 _SETUP = {
-    "actions/setup-node": ("node-version", "node"),
-    "actions/setup-python": ("python-version", "python"),
+    "actions/setup-node": ("node-version", ("node",)),
+    "actions/setup-python": ("python-version", ("python", "python_next")),
 }
 _MOVING = "-latest"
 _FE_INSTALL = "fe-install"
 _KEYS = (
     ("toolchain", "node_major"),
     ("toolchain", "python"),
+    ("toolchain", "python_next"),
     ("toolchain", "runner_images"),
 )
 
@@ -159,12 +161,13 @@ def setup_faults(workflows):
             if action not in _SETUP:
                 continue
             judged += 1
-            field, output = _SETUP[action]
+            field, outputs = _SETUP[action]
+            allowed = [_expression(output) for output in outputs]
             given = (step.get("with") or {}).get(field)
-            if given != _expression(output):
+            if given not in allowed:
                 faults.append(
                     "%s job %s step %d: %s %s is %r, not %s"
-                    % (name, job_id, i, action, field, given, _expression(output))
+                    % (name, job_id, i, action, field, given, " or ".join(allowed))
                 )
             if source is None:
                 faults.append(
@@ -174,14 +177,14 @@ def setup_faults(workflows):
     return judged, faults
 
 
-def python_faults(python, floors):
+def python_faults(python, floors, key="python"):
     """One line per (source, specifier) the configured Python does not satisfy."""
     faults = []
     for source, spec in floors:
         if not SpecifierSet(spec).contains(Version(python)):
             faults.append(
-                "toolchain.python %s does not satisfy %s %r; set config/project.json "
-                "toolchain.python to a version it allows" % (python, source, spec)
+                "toolchain.%s %s does not satisfy %s %r; set config/project.json "
+                "toolchain.%s to a version it allows" % (key, python, source, spec, key)
             )
     return faults
 
@@ -230,40 +233,6 @@ def test_every_workflow_runner_is_a_configured_pinned_image():
     )
     assert faults == [], "\n".join(faults)
 
-    def one(runs_on):
-        return {"w.yml": {"on": {"push": None}, "jobs": {"j": {"runs-on": runs_on}}}}
-
-    assert runner_faults(one("ubuntu-latest"), images)[1]
-    assert runner_faults(one("ubuntu-22.04"), images)[1]
-    assert runner_faults(one(["self-hosted", "ubuntu-latest"]), images)[1]
-    assert runner_faults({"w.yml": {"jobs": {"j": {"steps": []}}}}, images)[1]
-    assert runner_faults(one(images[0]), images)[1] == []
-
-
-def test_the_loader_refuses_a_runner_list_that_pins_nothing():
-    rows = config_loader.rows(("toolchain", "runner_images"))
-
-    def resolved(images):
-        loaded = {"toolchain": {"runner_images": images}}
-        return config_loader.resolve(loaded, rows, config_loader.CONFIG_FILE)
-
-    # A list naming a moving label, a blank label, or no label at all pins no
-    # image, so the gate above would judge against nothing it can hold.
-    # A space around a moving label still names it: the label is judged stripped.
-    for images in (
-        [],
-        ["ubuntu-latest"],
-        ["ubuntu-24.04", "macos-latest"],
-        [" "],
-        ["ubuntu-latest "],
-        ["ubuntu-24.04", " macos-latest\t"],
-    ):
-        with pytest.raises(config_loader.ConfigError) as refused:
-            resolved(images)
-        assert "toolchain.runner_images" in "\n".join(refused.value.lines), images
-    pinned = ["ubuntu-24.04", "ubuntu-22.04-arm"]
-    assert resolved(pinned)[("toolchain", "runner_images")] == pinned
-
 
 def test_setup_node_and_setup_python_read_the_toolchain_step():
     judged, faults = setup_faults(_workflows())
@@ -272,24 +241,6 @@ def test_setup_node_and_setup_python_read_the_toolchain_step():
     )
     assert faults == [], "\n".join(faults)
 
-    toolchain = {
-        "id": _STEP_ID,
-        "run": 'python3 %s versions >> "$GITHUB_OUTPUT"' % (_CHECKER),
-    }
-    node = {"uses": "actions/setup-node@v6", "with": {"node-version": "22"}}
-    fed = {
-        "uses": "actions/setup-node@v6",
-        "with": {"node-version": _expression("node")},
-    }
-
-    def job(*steps):
-        return {"w.yml": {"jobs": {"j": {"runs-on": "x", "steps": list(steps)}}}}
-
-    assert setup_faults(job(toolchain, node))[1], "a literal node-version passed"
-    assert setup_faults(job(fed, toolchain))[1], "a setup before its source passed"
-    assert setup_faults(job(fed))[1], "a setup with no toolchain step passed"
-    assert setup_faults(job(toolchain, fed)) == (1, [])
-
 
 def test_the_configured_python_satisfies_the_backend_floor_and_requires_python():
     python = _toolchain()["python"]
@@ -297,10 +248,6 @@ def test_the_configured_python_satisfies_the_backend_floor_and_requires_python()
     assert len(floors) == 2
     faults = python_faults(python, floors)
     assert faults == [], "\n".join(faults)
-
-    bad = python_faults("3.11", [("layers.backend.python", ">=3.12")])
-    assert bad and "toolchain.python" in bad[0]
-    assert python_faults("3.12", [("layers.backend.python", ">=3.10,<3.13")]) == []
 
 
 def _stub(folder, name, body):
@@ -350,12 +297,6 @@ def _fe_install_copy(tmp_path, node_prints):
 def test_fe_install_checks_node_before_npm(tmp_path):
     makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
     assert recipe_faults(makefile) == []
-    reordered = "%s:\n\t(cd x && npm install)\n\t$(PY) %s node\n" % (
-        _FE_INSTALL,
-        _CHECKER,
-    )
-    assert recipe_faults(reordered), "an install before the check passed"
-
     major = _toolchain()["node_major"]
     ran, npm_ran = _fe_install_copy(tmp_path, "v1.0.0")
     assert ran.returncode != 0, ran.stdout + ran.stderr
@@ -365,3 +306,54 @@ def test_fe_install_checks_node_before_npm(tmp_path):
     ran, npm_ran = _fe_install_copy(tmp_path, "v%d.0.0" % major)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert npm_ran, "the configured major never reached npm"
+
+
+def next_python_faults(python, python_next, floors):
+    """Refuse a second release outside the floors or no newer than the primary."""
+    if python_next is None:
+        return []
+    if not floors:
+        return ["no Python constraints judged"]
+    faults = python_faults(python_next, floors, "python_next")
+    if Version(python_next) <= Version(python):
+        faults.append("toolchain.python_next must be newer than toolchain.python")
+    return faults
+
+
+def next_workflow_faults(workflows, python_next, *, may_ship_none=False):
+    """Require an installer exactly when the second release is configured."""
+    jobs = list(_jobs(workflows))
+    if not jobs and not may_ship_none:
+        return ["no workflow jobs judged"]
+    installs = [
+        (name, job_id)
+        for name, job_id, job in jobs
+        for step in job.get("steps") or []
+        if isinstance(step, dict)
+        and str(step.get("uses", "")).split("@", 1)[0] == "actions/setup-python"
+        and (step.get("with") or {}).get("python-version") == _expression("python_next")
+    ]
+    if installs and python_next is None:
+        return ["a workflow installs python_next but toolchain.python_next is null"]
+    if not installs and python_next is not None:
+        return [
+            "toolchain.python_next is set but no workflow installs it: add a "
+            ".github/workflows/ job whose actions/setup-python step reads "
+            "steps.toolchain.outputs.python_next, or set the key to null"
+        ]
+    return []
+
+
+def test_python_next_is_newer_and_satisfies_both_constraints():
+    config = _toolchain()
+    floors = _floors()
+    assert len(floors) == 2
+    assert next_python_faults(config["python"], config["python_next"], floors) == []
+
+
+def test_python_next_and_its_workflow_installer_are_configured_together():
+    may_ship_none = ci_adapters.ships_no_github_workflow(_ROOT)
+    python_next = _toolchain()["python_next"]
+    assert not next_workflow_faults(
+        _workflows(), python_next, may_ship_none=may_ship_none
+    )

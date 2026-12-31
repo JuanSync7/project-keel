@@ -11,8 +11,11 @@ default hosts apply. A URL that carries a user part stops the target with CONFIG
 before npm runs, and the message never shows that part.
 
 The judge fails closed. A pnpm or yarn install, an installer named by path or run under
-sudo, a step that fails under the stubs, and a workflow tree with no install step are
-all faults.
+sudo, a listed wrapper running an install, a step that fails under the stubs, and a
+workflow tree with no install step are all faults. So is a step the judge cannot read
+that names an installer.
+
+test_install_sources_gate_proof.py plants each fault and stays in the template.
 """
 
 import json
@@ -150,8 +153,13 @@ _SET = {
     "browser_download_host": _HOST,
 }
 _NULL = {"python_index": None, "npm_registry": None, "browser_download_host": None}
-# Tokens that end one shell command and start the next.
-_SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", ";;"}
+# The punctuation that ends one shell command and starts the next.
+_PUNCTUATION = ";()|&"
+# Words that are syntax only where a command starts, plain arguments after it.
+_KEYWORDS = {"if", "while", "until", "then", "do", "else", "elif", "!", "{", "}"}
+# Programs that run a command given in their own arguments.
+_SHELLS = {"bash", "sh", "eval"}
+_NESTING = _SHELLS | {"xargs", "uv", "timeout", "nohup", "stdbuf", "setsid"}
 # Words that run the command after them rather than being it.
 _WRAPPERS = {"sudo", "env", "exec", "time", "command", "nice"}
 # npm's own aliases for install and clean-install (npm help install, npm help ci).
@@ -176,24 +184,119 @@ _NPM_INSTALLS = {
 }
 # The Node package managers no install source is wired for.
 _UNWIRED = {"pnpm", "yarn"}
+# A step with none of these in its text installs nothing, so its unreadable
+# shell, such as a backtick in a job summary, is no fault.
+_INSTALLERS = ("pip", "npm", "npx", "playwright", *sorted(_UNWIRED))
+
+
+_WORD_BREAKS = " \t\n;()<>|&"
+
+
+def _tokens(text):
+    # shlex starts a comment at any "#"; a shell only at one that opens a word.
+    held = "".join(
+        "\0" if c == "#" and i and text[i - 1] not in _WORD_BREAKS else c
+        for i, c in enumerate(text)
+    )
+    lexer = shlex.shlex(held, posix=True, punctuation_chars="();<>|&")
+    lexer.whitespace_split = True
+    return [token.replace("\0", "#") for token in lexer]
+
+
+# What makes the end of a substitution inside quotes depend on shell grammar:
+# an escape, a comment, a case pattern, a here-document, a quote, a parameter
+# expansion.
+_UNREADABLE = ("\\", "#", "case", "<<", "'", '"', "${")
+_REWRITE = (
+    "a quoted substitution, a backtick or a here-document this gate cannot read: "
+    "write a substitution as $(command) and assign it unquoted on its own line, "
+    "as in x=$(command), or split the step or move the command to a script"
+)
+
+
+class _Unreadable(AssertionError):
+    """Shell text whose commands this gate does not read."""
+
+    line = ""
+
+
+def _plain(text):
+    """*text*, the body of a quoted substitution, when nothing in it can move
+    where the substitution ends."""
+    if any(mark in text for mark in _UNREADABLE):
+        raise _Unreadable("%s (%r)" % (_REWRITE, text))
+    return text
+
+
+def _quoted_substitutions(word):
+    """The command text of each substitution inside a quoted *word*. An unquoted
+    one never reaches here: its punctuation splits the word."""
+    start = word.find("$(")
+    while start >= 0:
+        depth, end = 1, start + 2
+        while end < len(word) and depth:
+            depth += {"(": 1, ")": -1}.get(word[end], 0)
+            end += 1
+        if depth:
+            raise _Unreadable("%s (%r)" % (_REWRITE, word))
+        yield _plain(word[start + 2 : end - 1])
+        start = word.find("$(", end)
 
 
 def _commands(run):
     """The word list of each simple command in a step's *run* text, a
-    `$(...)` substitution counting as its own command."""
-    text = run.replace("\\\n", " ").replace("\n", " ; ")
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    commands, words = [], []
-    for token in lexer:
-        # `index=$(python ...)` lexes as `index=$`, `(`, so the `(` ends the
-        # assignment and the substitution is a command of its own.
-        if token in _SEPARATORS:
-            commands.append(words)
-            words = []
-        else:
-            words.append(token)
-    commands.append(words)
+    `$(...)` substitution counting as its own command. Lines are lexed one at
+    a time, so a comment ends with its line; a line that leaves a quote open
+    takes the next one, and a quote nothing closes is a ValueError. A backtick
+    or a here-document is refused wherever it stands: what either hides depends
+    on escapes and on lines this reader does not follow."""
+    commands, words, pending = [], [], ""
+    # The words before each open substitution or subshell. A substitution's
+    # command resumes after it, so "sudo X=$(date) pip install" stays whole.
+    outer = []
+
+    def close():
+        commands.append(words)
+        return outer.pop()[1] if outer else []
+
+    for line in run.replace("\\\n", " ").split("\n"):
+        pending += line
+        try:
+            tokens = _tokens(pending)
+        except ValueError:
+            pending += "\n"
+            continue
+        source, pending = pending.split("\n")[0], ""
+        for token in [*tokens, ";"]:
+            if "`" in token or "<<" in token.replace("<<<", ""):
+                refusal = _Unreadable("%s (%r)" % (_REWRITE, token))
+                refusal.line = source
+                raise refusal
+            if token and all(c in _PUNCTUATION for c in token):
+                for char in token:
+                    if char == ")":
+                        words = close()
+                        continue
+                    # `index=$(python ...)` lexes as `index=$`, `(`.
+                    if char == "(" and words and words[-1][-1:] == "$":
+                        outer.append((char, words))
+                    else:
+                        commands.append(words)
+                        if char == "(":
+                            outer.append((char, []))
+                    words = []
+            elif words or token not in _KEYWORDS:
+                words.append(token)
+                try:
+                    for inner in _quoted_substitutions(token):
+                        commands += _commands(inner)
+                except _Unreadable as refusal:
+                    # The outermost call names the line of the step itself.
+                    refusal.line = source
+                    raise
+    if pending:
+        _tokens(pending)
+    commands += [held for _char, held in outer]
     return [w for w in commands if w]
 
 
@@ -205,11 +308,13 @@ def _subcommand(words):
 def _install_kind(words):
     """'pip', 'npm', 'browser' or 'unwired' for a command that installs,
     else None."""
+    wrapped = False
     while words and (
         "=" in words[0]
         and not words[0].startswith("-")
         or os.path.basename(words[0]) in _WRAPPERS
     ):
+        wrapped = wrapped or os.path.basename(words[0]) in _WRAPPERS
         words = words[1:]
     if not words:
         return None
@@ -236,7 +341,22 @@ def _install_kind(words):
             if _subcommand(rest) in (None, "install", "i", "add", "ci")
             else None
         )
+    # A wrapper's own options leave one of them at the head.
+    if head in _NESTING or (wrapped and head.startswith("-")):
+        return "unwired" if _runs_an_install(head, rest) else None
     return None
+
+
+def _runs_an_install(wrapper, args):
+    """True when the arguments of *wrapper* hold an installer followed by an
+    install subcommand, as words or, for a shell, inside its script text."""
+    for index, word in enumerate(args):
+        if any(c.isspace() for c in word):
+            if wrapper in _SHELLS and any(map(_install_kind, _commands(word))):
+                return True
+        elif _subcommand(args[index + 1 :]) is not None and _install_kind(args[index:]):
+            return True
+    return False
 
 
 def _escapes_stubs(words):
@@ -253,7 +373,7 @@ def _workflow_steps(workflows, root=None):
     (tests/ci_adapters.py shipped), as a step of its own."""
     yaml = optional_deps.importorskip("yaml", extra="template")
     found = []
-    for path in sorted(workflows.glob("*.yml")):
+    for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
         for job in (yaml.safe_load(path.read_text("utf-8")) or {})["jobs"].values():
             found.extend((path.name, s) for s in job.get("steps", []) if "run" in s)
     gitlab = ci_adapters.shipped(root).get("gitlab") if root else None
@@ -305,7 +425,8 @@ def _run_step(tmp_path, step, sources, tag):
         )
     path = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     ran = subprocess.run(
-        ["bash", "-e", "-c", step["run"]],
+        # Shell startup files can replace PATH before the command string runs.
+        ["bash", "-e", "-c", "export PATH=%s\n%s" % (shlex.quote(path), step["run"])],
         cwd=str(cwd),
         env=build_child_env(extra={"PATH": path}),
         capture_output=True,
@@ -322,6 +443,15 @@ def _run_step(tmp_path, step, sources, tag):
     return calls
 
 
+def _place(workflows, root, name, line):
+    """ "<file> line <n>" for *line* of a step read from the file *name*."""
+    path = workflows / name if (workflows / name).is_file() else root / name
+    for number, text in enumerate(path.read_text("utf-8").splitlines(), 1):
+        if line.strip() in text:
+            return "%s line %d" % (name, number)
+    return "%s, in a step" % name
+
+
 def _faults(tmp_path, workflows, root=None):
     """-> (installs judged, a message per install step under *workflows*, and
     with *root* in its GitLab adapter, that ignores config/project.json
@@ -329,7 +459,15 @@ def _faults(tmp_path, workflows, root=None):
     judged, faults = 0, []
     want = {"pip": ("--index-url", _INDEX), "npm": ("--registry", _REGISTRY)}
     for name, step in _workflow_steps(workflows, root):
-        kinds = [k for k in map(_install_kind, _commands(step["run"])) if k]
+        try:
+            commands = _commands(step["run"])
+        except _Unreadable as refusal:
+            if not any(name in step["run"] for name in _INSTALLERS):
+                continue
+            place = _place(workflows, root, name, refusal.line)
+            faults.append("%s: `%s`: %s" % (place, refusal.line.strip(), refusal))
+            continue
+        kinds = [k for k in map(_install_kind, commands) if k]
         if not kinds:
             continue
         judged += len(kinds)
@@ -345,7 +483,8 @@ def _faults(tmp_path, workflows, root=None):
             continue
         if "unwired" in kinds:
             faults.append(
-                "%s installs with pnpm or yarn, which no install source reaches" % label
+                "%s uses an unmodelled installer or wrapper; wire its install source"
+                % label
             )
             continue
         for sources, tag in ((_SET, "set"), (_NULL, "null")):
@@ -411,65 +550,3 @@ def test_the_gitlab_adapter_install_steps_are_judged_too(tmp_path):
     )
     judged, faults = _faults(tmp_path / "b", none, root)
     assert len(faults) == 1 and "pip install requests" in faults[0], faults
-
-
-def _workflows_copy(folder):
-    """(a copy of the workflows under *folder*, its ci.yml). A project whose CI
-    is GitLab's alone ships no ci.yml, so there the copy's is one bare job."""
-    workflows = folder / "workflows"
-    ci = workflows / "ci.yml"
-    if (_WORKFLOWS / "ci.yml").is_file():
-        shutil.copytree(str(_WORKFLOWS), str(workflows))
-    else:
-        workflows.mkdir(parents=True)
-        ci.write_text("jobs: {test: {steps: [{run: make fe-install}]}}\n")
-    return workflows, ci
-
-
-@pytest.mark.parametrize(
-    "run",
-    [
-        "pip3 install requests",
-        "python -m pip install requests",
-        "python3 -m pip install -e .",
-        "/usr/bin/pip install requests",
-        "cd . && pip -q install requests",
-        "npm i left-pad",
-        "npm add left-pad",
-        "npx playwright install chromium",
-        "npx -y playwright@1.49 install",
-        "npm exec playwright install",
-        "pnpm install",
-        "yarn install",
-        "yarn",
-        "echo start\nyarn add left-pad",
-        "sudo pip install requests",
-        "PIP_NO_CACHE_DIR=1 pip install requests",
-        # A literal mirror passes the set check and is caught with the source null.
-        "pip install requests --index-url https://pypi.mirror.example.invalid/simple/",
-        "npm ci --registry https://npm.mirror.example.invalid/registry/",
-    ],
-    ids=lambda run: run.replace("\n", " / "),
-)
-def test_an_unwired_install_step_put_in_a_copy_of_ci_yml_is_a_fault(tmp_path, run):
-    yaml = optional_deps.importorskip("yaml", extra="template")
-    workflows, ci = _workflows_copy(tmp_path)
-    doc = yaml.safe_load(ci.read_text("utf-8"))
-    next(iter(doc["jobs"].values()))["steps"].append({"run": run})
-    ci.write_text(yaml.safe_dump(doc))
-    judged, faults = _faults(tmp_path, workflows)
-    assert faults and all(run.strip() in f for f in faults), faults
-
-
-def test_a_wired_pip3_step_put_in_a_copy_of_ci_yml_is_no_fault(tmp_path):
-    """The differential: the injected cases are faults because they are
-    unwired, not because the judge refuses any new install."""
-    yaml = optional_deps.importorskip("yaml", extra="template")
-    workflows, ci = _workflows_copy(tmp_path)
-    before, _ = _faults(tmp_path / "a", workflows)
-    doc = yaml.safe_load(ci.read_text("utf-8"))
-    run = 'index=$(python scripts/install_sources.py python_index) && pip3 install x ${index:+--index-url "$index"}'
-    next(iter(doc["jobs"].values()))["steps"].append({"run": run})
-    ci.write_text(yaml.safe_dump(doc))
-    judged, faults = _faults(tmp_path / "b", workflows)
-    assert judged == before + 1 and faults == [], faults

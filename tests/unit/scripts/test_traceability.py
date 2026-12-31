@@ -32,6 +32,61 @@ import optional_deps  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize(
+    "opener",
+    [
+        "ac-2",
+        "Ac-4",
+        "AC 3",
+        "AC_3",
+        "AC1",
+        "**ac-2**",
+        "[ ] Ac-4",
+        "AC\N{EN DASH}2",
+        "AC:1",
+        "AC.1",
+        "AC #2",
+        "AC - 2 ",
+    ],
+)
+def test_near_miss_criteria_are_refused_instead_of_disappearing(opener):
+    with pytest.raises(tr.TraceError, match="criterion"):
+        tr.parse_criterion_line("- %s: text" % opener)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "AC power is available",
+        "AC/DC power",
+        "ACME component",
+        "AC 230 V mains supply is required.",
+        "ac-coupled inputs are filtered",
+        "AC97 codec support",
+        "AC 3-phase supply",
+        "AC.1 codecs are supported",
+        "AC #2 is the spare feed",
+        "ac: see the note",
+    ],
+)
+def test_ordinary_ac_words_are_not_criteria(text):
+    assert tr.parse_criterion_line("- " + text) is None
+
+
+@pytest.mark.parametrize("failure", [RecursionError, MemoryError])
+def test_ast_resource_failure_is_a_named_trace_error(tmp_path, monkeypatch, failure):
+    _tests(tmp_path, {"tests/test_large.py": "def test_one(): pass\n"})
+
+    def parse(*args, **kwargs):
+        raise failure("parser resource exhausted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tr.ast, "parse", parse)
+        with pytest.raises(tr.TraceError, match="test_large.py.*" + failure.__name__):
+            tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+
+
 _GAPS_WHERE = "%s %s" % (tr.MANIFEST, tr.GAPS_KEY)
 
 
@@ -1941,6 +1996,21 @@ def test_the_guard_of_an_enabled_transport_never_skips(tmp_path, guard, counts):
     _write_case(tmp_path, guard + "\n" + _in_test("pass"))
     citations, _ = tr.scan_tests(str(tmp_path), policy, _RULE)
     assert bool(citations[0].tests) is counts
+
+
+@pytest.mark.parametrize(
+    "growth, covered",
+    [("pytestmark += more", False), ("pytestmark += [pytest.mark.smoke]", True)],
+    ids=["unreadable", "read"],
+)
+def test_a_mark_list_grown_by_an_unread_name_proves_nothing(tmp_path, growth, covered):
+    marks = "more = [pytest.mark.skip(reason='off')]\npytestmark = []\n"
+    _write_case(tmp_path, marks + growth + "\n" + _in_test("pass"))
+    citations, _ = tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+    assert [bool(one.tests) for one in citations] == [covered]
+    assert [what for _, _, what in citations[0].skippable] == (
+        [] if covered else ["an unreadable pytestmark"]
+    )
 
 
 def test_a_skippable_test_beside_a_certain_one_costs_nothing(tmp_path):

@@ -39,14 +39,16 @@ from models import (
     approve_same_flags,
     get_model,
 )
-from runtimes import READ_ONLY, Step
+from runtimes import READ_ONLY, ResumeRefused, Step
 from scripts import config_loader, corpus_level, tool_reports
 
 __all__ = ["refactor", "propose", "RefactorReport", "WalkRefused"]
 
 
 class WalkRefused(RuntimeError):
-    """A corpus walk query_corpus refuses, as report()'s three parts."""
+    """A corpus walk query_corpus refuses, or a practice id
+    config/practices.json does not define on an execute run, as report()'s
+    three parts."""
 
     def __init__(self, what, on, next_step):
         super().__init__("%s: %s; %s" % (what, on, next_step))
@@ -177,17 +179,16 @@ def _propose_prompt(practice, pdef, node):
 def _parse_spec(reply, practice):
     """A bounded edit spec from the model reply (gated_edits.parse_spec), or
     None to decline, so a chunk the model can't safely edit is simply skipped —
-    never a half-formed write. A reply nested past the depth limit raises
-    WalkRefused with a bounded-reply remedy.
+    never a half-formed write. A reply nested past the depth limit declines its
+    chunk and logs why: the other chunks have replies of their own.
     """
     try:
         spec = gated_edits.parse_spec(reply)
-    except gated_edits.JsonTooDeep as exc:
-        raise WalkRefused(
-            "model reply cannot be decoded",
-            "the edit spec is nested too deeply",
-            "retry with a bounded edit spec",
-        ) from exc
+    except gated_edits.JsonTooDeep:
+        logging.getLogger(__name__).warning(
+            "Declined chunk: edit spec nested too deeply"
+        )
+        return None
     if spec is not None:
         spec.setdefault("practice", practice)
     return spec
@@ -280,7 +281,7 @@ def _walk(state):
     """Read-only: walk the corpus KG for the practice's neighbourhood
     (query_corpus). Nonzero status raises WalkRefused; an unreadable list
     raises ToolReportUnreadable before baseline."""
-    pdef = _load_practice(state["root"], state["practice"])
+    pdef = state["practice_def"]
     query = _practice_query(state["practice"], pdef)
     rc, out, err = _run(
         [
@@ -393,6 +394,10 @@ def refactor(
     (so ``candidates`` and ``preview`` are populated) and gates the read-only
     baseline, but proposes and writes nothing.
 
+    An id absent from ``config/practices.json`` raises ``WalkRefused`` on
+    execute before retrieval, baseline or model calls. A dry run warns with
+    the same diagnostic and continues its read-only walk and baseline.
+
     When actually refactoring, the loop is **durable**: each chunk is its own
     step, so the runtime snapshots after every apply and a crash mid-refactor
     **resumes** at the cursor instead of re-proposing accepted chunks. By default
@@ -410,7 +415,8 @@ def refactor(
     digest of that practice's ``config/practices.json`` definition, ``gate``,
     ``max_nodes`` and ``execute``); under another,
     ``runtimes.ResumeRefused`` names the differing field before any step and
-    the snapshot is kept.
+    the snapshot is kept. A practice whose row is gone raises ``WalkRefused``
+    before that comparison.
     Before that identity check, every resume also compares root (by resolved
     path), gate and execute with this call; a changed or unrecorded field raises
     ``models.RunNotApproved`` before any step, naming the checkpoint to discard.
@@ -432,8 +438,19 @@ def refactor(
     root, _ = corpus_level.checkout(
         root, corpus, _REPO, name=config_loader.checkout_name
     )
+    pdef = _load_practice(root, practice)
+    if pdef is None:
+        refusal = WalkRefused(
+            "the practice id is not defined",
+            repr(practice),
+            "choose an id listed in config/practices.json practices, or define it there",
+        )
+        if execute:
+            raise refusal
+        logging.getLogger(__name__).warning("%s", refusal)
     init = {
         "practice": practice,
+        "practice_def": pdef,
         "model": model,
         "root": root,
         "max_nodes": max_nodes,
@@ -448,7 +465,7 @@ def refactor(
     identity = {
         "root": root,
         "practice": practice,
-        "practice definition": _definition_digest(_load_practice(root, practice)),
+        "practice definition": _definition_digest(pdef),
         "gate": gate,
         "max_nodes": max_nodes,
         "execute": execute,
@@ -467,6 +484,13 @@ def refactor(
                 "execute": execute,
             },
         )
+        # The identity names the request; the steps read the state's own copy.
+        if not isinstance(left.get("practice"), str):
+            raise ResumeRefused(
+                "the saved run records a practice that is not a string",
+                where,
+                "remove %s to start afresh" % where,
+            )
 
     meter = ModelMeter(model, max_model_calls or 0, get_model)
     st = gated_edits.run_loop(

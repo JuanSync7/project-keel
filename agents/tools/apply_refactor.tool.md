@@ -10,7 +10,7 @@ tags: [tool, refactor, gate, apply, rollback]
 summary: Recover interrupted refactors, then journal one bounded spec and commit it after a green gate; retain failed restores for replay.
 id: tool-apply-refactor
 created: 2026-07-07
-updated: 2026-12-25
+updated: 2026-12-26
 visibility: internal
 canonical: true
 tool_command: python3 scripts/apply_refactor.py --spec - --root . --gate verify --json
@@ -27,7 +27,9 @@ tool_effect: writes
 The refactor loop's **hands + safety net**. Given a JSON edit spec on stdin it
 validates each edit before writing (each `find` must match its file exactly once,
 counting matches that overlap, and an empty `find` is refused). A spec whose
-edits a file already holds is refused, so applying it twice leaves one edit.
+edits a file already holds is refused, so applying it twice leaves one edit. So is
+a spec whose second run would turn a file into a third text; a swap, which a
+second run only turns back, is applied. CRLF in a spec is matched as LF.
 It recovers pending originals under an exclusive nonblocking lock before reading
 stdin or a spec file, then plans and applies that proposal in the same run.
 The required `refactor.journal_path` names an ignored, untracked journal
@@ -72,7 +74,9 @@ the chunk and log the error in both brains. Lock and journal conflicts stop for 
 `RollbackError` or an unexplained missing verdict raises the unrestored warning.
 A refusal before that check (an unreadable config, an empty gate), a lock or
 journal conflict, and incomplete replay or restoration omit the verdict,
-because an earlier run's edit may still be in the tree.
+because an earlier run's edit may still be in the tree. A refused edit policy
+or child environment omits it too, because every later chunk would meet the
+same refusal.
 
 ## When to use
 - To apply one proposed, bounded refactor with a durable journal and restoration
@@ -123,13 +127,16 @@ and when it names a `gate`: a spec that still names one is an old caller, and
 dropping the key silently would let the reply believe it chose the gate.
 
 ## Output
-With `--json`, a result object: `{practice, gate, applied, rolled_back, files, gate_output, recovered}`.
+With `--json`, a result object: `{practice, gate, applied, rolled_back, gate_error, files, gate_output, recovered}`.
+`gate_error: true` means the gate gave no verdict (the runner refused or faulted); the planned files were restored and both agents stop on it.
+A filesystem failure's refusal carries `transaction_state`: `startup recovery`, `planning`, `prepared`, `applied`, `restored` or `committed`. At `committed` the edits landed, so it also carries `applied: true` and `files`.
 `recovered` lists paths restored at startup, independently of `applied`.
 `rolled_back: true` means every planned original was restored byte for byte.
 Recovery/discard JSON carries `{files: [], recovered, recovery_only, discarded_journal}`.
 A repeated recovery restores no paths and changes no target bytes or modes.
-Exit 0 when applied (or dry-run, recovery or confirmed discard), 1 on a red gate, restore failure, lock contention
-or journal conflict, 2 on a refused spec, and 14 on a config fault.
+Exit 0 when applied (or dry-run, recovery or confirmed discard), 1 on a red gate, a gate error, a filesystem failure
+(a committed cleanup failure included), a target that changed after planning, a restore failure, lock contention
+or journal conflict, 2 on a refused spec (a missing or unreadable spec file included), and 14 on a config fault.
 A conflicting-journal refusal carries `journal_conflict: true` and an `error` naming the
 configured journal and `--discard-journal --yes`. Preserve the evidence and
 reconcile it before retrying, or explicitly abandon recovery while keeping targets. Lock contention carries `lock_busy: true`; both agents stop on either flag.

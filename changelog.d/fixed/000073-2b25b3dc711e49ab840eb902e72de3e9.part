@@ -1,0 +1,1 @@
+- check_M no longer lets a `# practice-ok` on one ruleset entry hide a setting `pyproject.toml` does not declare at all: a missing setting is waived only by a pragma on a table header or on a line of its own that is not directly above a setting.

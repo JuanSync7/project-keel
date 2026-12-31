@@ -29,7 +29,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import check_structure as cs  # noqa: E402
+import child_env_copy  # noqa: E402
 import test_reference_drift as gate  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from test_doc_drift import (  # noqa: E402
     _TWIN_SUFFIX,
     DocDriftConfigError,
@@ -63,6 +65,7 @@ from test_reference_drift import (  # noqa: E402
     _is_bool,
     _is_multiselect,
     _is_template,
+    _jinja,
     _names,
     _ships,
     answers_valid,
@@ -87,6 +90,7 @@ from test_reference_drift import (  # noqa: E402
 
 import bounded_cache  # noqa: E402
 import optional_deps  # noqa: E402
+import script_copy  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -689,6 +693,25 @@ def _single_leaf_path(paths, keys):
     return None
 
 
+def test_an_open_map_a_project_filled_is_covered_by_its_own_row(settings, sections):
+    """keel ships some maps empty and documents the shape of an entry in the
+    map's one row, so a project that fills one is judged against that row. An
+    entry in a map keel ships filled still needs a row of its own."""
+    doc, _text = settings
+    heading = "config/project.json"
+    rows, errs = section_rows(doc, sections, heading)
+    assert not errs
+    shipped = json.loads((_ROOT / heading).read_text(encoding="utf-8"))
+    shipped["secrets"]["scanner"]["exclusions"] = {"a/b.json": {"rule": "why"}}
+    shipped["launcher"]["credentials"] = {"n": {"model_adapter": None, "names": ["V"]}}
+    paths = json_key_paths(shipped)
+    assert json_row_findings(doc, heading, rows, paths, exhaustive=False) == []
+    assert len(json_row_findings(doc, heading, rows, paths, exhaustive=True)) == 3
+    shipped["secrets"]["scanner"]["nope"] = {"a": "b"}
+    paths = json_key_paths(shipped)
+    assert len(json_row_findings(doc, heading, rows, paths, exhaustive=False)) == 1
+
+
 def test_an_unlisted_or_doubly_listed_key_is_one_finding(settings, sections):
     doc, _text = settings
     candidates = []
@@ -745,6 +768,32 @@ def test_an_unjudged_use_of_the_environment_is_a_finding_unless_its_file_is_excu
         }
     }
     assert env_unjudged(tmp_path, excused) == []
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_packaged_copy_reads_the_environment_as_its_source_while_current(
+    tmp_path, edited
+):
+    script_copy.copy_with_imports(
+        tmp_path,
+        _ROOT,
+        [
+            "scripts/child_env.py",
+            "scripts/config_loader.py",
+            "scripts/module_identity.py",
+        ],
+    )
+    manifest = json.loads((_ROOT / "config/project.json").read_text("utf-8"))
+    manifest["packaged_child_env"]["path"] = "src/kce"
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest), "utf-8")
+    assert child_env_copy.main([], root=str(tmp_path)) == ExitCode.OK
+    if edited:
+        with open(tmp_path / "src/kce/scripts/child_env.py", "ab") as fh:
+            fh.write(b"# one more line\n")
+    found = env_unjudged(tmp_path, manifest)
+    assert bool([f for f in found if f.startswith("src/kce/")]) == edited, found
+    assert not [f for f in found if not f.startswith("src/kce/")], found
 
 
 def test_a_feature_dropped_invented_or_mislabelled_is_one_finding(
@@ -845,3 +894,28 @@ def test_settings_generic_site_count_drift_is_red(tmp_path, sites):
     assert len(found) == 2, found
     assert "scripts/child.py:2:" in found[0]
     assert "scripts/child.py:3:" in found[1]
+
+
+@pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
+def test_the_readme_tree_names_only_the_ci_files_that_ship(answer: str) -> None:
+    source = _ROOT / "README.md.jinja"
+    if not source.is_file():
+        pytest.skip(_TEMPLATE_ONLY)
+    text = (
+        _jinja()
+        .from_string(source.read_text(encoding="utf-8"))
+        .render(
+            ci_pipeline=answer,
+            optional_surfaces=[],
+            transports=[],
+            project_name="p",
+            project_slug="p",
+            project_title="P",
+            frontend_stack="astro",
+            showcase=True,
+            project_description="d",
+        )
+    )
+    tree = [line.split()[1] for line in text.splitlines() if line.startswith("├── ")]
+    assert (".github/" in tree) is (answer != "gitlab")
+    assert (".gitlab-ci.yml" in tree) is (answer != "github")

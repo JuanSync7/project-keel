@@ -52,6 +52,9 @@ from .contracts import ConfigRules, LevelRules
 _UNNUMBERED_ROW = 9999
 _LOG = logging.getLogger(__name__)
 
+# What reading a file by its path can raise.
+_UNREADABLE = (OSError, ValueError)
+
 
 class _Reading:
     """What one reading of the tree has found: each name's content_state, and
@@ -236,7 +239,7 @@ class Showcase:
         try:
             with open(full, "rb") as fh:
                 data = fh.read()
-        except (OSError, ValueError):  # noqa: DROP001 -- a file that cannot be read states no level, so it serves nothing
+        except _UNREADABLE:  # noqa: DROP001 -- a file that cannot be read states no level, so it serves nothing
             reading.found[path] = (None, None)
             return reading.found[path]
         try:

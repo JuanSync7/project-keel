@@ -209,6 +209,16 @@ def test_a_missing_or_mistyped_server_key_is_named(tmp_path):
         live_server.load_server_config(str(tmp_path))
 
 
+def test_a_walk_that_finds_no_route_is_an_error_not_a_pass(tmp_path):
+    (tmp_path / "app.py").write_text(
+        "from fastapi import FastAPI\napp = FastAPI(openapi_url=None)\n",
+        encoding="utf-8",
+    )
+    timeout, _extra = live_server.load_mcp_config(str(_ROOT))
+    with pytest.raises(live_server.LiveServerError, match="found no route.*zero items"):
+        live_server.rest_routes(str(_ROOT), str(tmp_path), timeout, app="app:app")
+
+
 @pytest.mark.parametrize("linked", ["app.py", "pkg/__init__.py", "pkg/sub/__init__.py"])
 def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
     app_dir = tmp_path / "declared"
@@ -219,10 +229,10 @@ def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
     (app_dir / "app.py").write_text(source, encoding="utf-8")
     (app_dir / "pkg" / "app.py").write_text(source, encoding="utf-8")
     (app_dir / "pkg" / "sub" / "app.py").write_text(source, encoding="utf-8")
-    sentinel = tmp_path / "executed"
+    witness = tmp_path / "executed"
     outside = tmp_path / "outside.py"
     outside.write_text(
-        "from pathlib import Path\nPath(%r).write_text('executed')\n" % str(sentinel)
+        "from pathlib import Path\nPath(%r).write_text('executed')\n" % str(witness)
         + source,
         encoding="utf-8",
     )
@@ -234,7 +244,7 @@ def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
         live_server.app_routes(
             str(_ROOT), str(app_dir), module + ":app", timeout, kind="fastapi-openapi"
         )
-    assert not sentinel.exists(), "external module executed before refusal"
+    assert not witness.exists(), "external module executed before refusal"
 
 
 _NEEDS_A_TOKEN = """

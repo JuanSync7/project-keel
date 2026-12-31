@@ -9,7 +9,7 @@ tags: [adr, release, canary, copier, update, gate]
 summary: "No gate ran a generated project's own make verify, fresh or after copier update, so a frontend app without a lockfile kept CI red for five days. scripts/canary.py (make canary) renders each config/project.json canary.answer_sets set fresh and as an update from the previous release tag and runs that project's make verify. It costs one whole project verify per set and path, so it runs before a release push, weekly and on demand, and never inside make verify; a red canary blocks the push in CONTRIBUTING.md's Release steps and nothing else."
 id: docs-adr-0023-canary-gates-a-release-not-a-commit
 created: 2026-10-17
-updated: 2026-11-24
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---
@@ -43,9 +43,10 @@ paths) about 31 minutes. keel's own CI run took 49 minutes on the same day
 1. **The canary is a doer over copier, outside the gate.** `scripts/canary.py`,
    behind `make canary`, renders each config/project.json `canary.answer_sets`
    set from a snapshot of the checkout as it stands, fresh and as a
-   `copier update` from the previous release tag, and runs `make fe-install`,
-   `make fe-browsers` (each exits 0 with no frontend app) and the project's
-   own `make verify`. It prints one line per set and path, keeps a failed project
+   `copier update` from the previous release tag. The fresh project runs the
+   README Quickstart's commands from a closed list; the updated one runs
+   `make fe-install`, `make fe-browsers` (each exits 0 with no frontend app),
+   `make secrets-install` and the project's own `make verify`. It prints one line per set and path, keeps a failed project
    and deletes a passed one. `make verify` never runs it:
    `tests/integration/test_canary_wiring.py` fails a `verify` recipe that
    names it.

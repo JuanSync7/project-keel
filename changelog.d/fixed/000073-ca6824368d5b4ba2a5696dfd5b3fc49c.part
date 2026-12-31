@@ -1,0 +1,1 @@
+- Module headers that put a space before a key's colon (`visibility : restricted`) are read as that key inside the header block, up to the first blank line; below it such a line is prose, and no line below it overrides a key the block states.

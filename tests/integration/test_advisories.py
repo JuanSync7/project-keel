@@ -2,7 +2,7 @@
 title: Integration — advisory doers never fail the build
 kind: tests
 layer: n/a
-summary: check_practices scans the real tree (config + src/agents) and always exits 0 — an advisory reports, it never gates (CONVENTIONS §18).
+summary: check_practices scans the real tree (config + src/agents) and exits 0 whatever it flags, and when the project defers every advisory practice (CONVENTIONS §18).
 """
 
 import json
@@ -25,6 +25,18 @@ def test_check_practices_exits_zero_on_the_real_repo():
 
 def test_check_practices_json_mode_exits_zero():
     assert cp.main(["--json"]) == 0
+
+
+def test_every_advisory_practice_deferred_still_exits_zero(monkeypatch, capsys):
+    """A project may defer every advisory practice; that is not a failed run."""
+    registry = cp.load_registry()
+    for practice in registry["practices"]:
+        if practice.get("tier") == "advisory":
+            practice["status"] = "deferred"
+    monkeypatch.setattr(cp, "load_registry", lambda: registry)
+    assert cp.main([]) == 0
+    assert cp.main(["--json"]) == 0
+    assert "nothing was judged" in capsys.readouterr().out
 
 
 def test_registry_and_profiles_load_without_error():

@@ -1,0 +1,1 @@
+- Markdown prose readers blank code spans within each table cell, so backticks in separate cells cannot hide plan references or links; escaped pipes stay inside their cells and source offsets are preserved.

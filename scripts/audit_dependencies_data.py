@@ -1,5 +1,5 @@
 """
-title: audit_dependencies_data — the closed vocabulary scripts/audit_dependencies.py keeps in prose after a secret word
+title: audit_dependencies_data — the closed vocabularies scripts/audit_dependencies.py redacts by
 kind: script
 layer: n/a
 summary: Data, not logic (CONVENTIONS §18): the words scripts/audit_dependencies.py may show after a secret word in an npm message. Every other word there is hidden, so an unknown value is hidden rather than shown.
@@ -10,11 +10,49 @@ cause. `CAUSE_WORDS` maps each cause word to the npm 11 or Node.js 24 message th
 prints it. `CLAUSE_WORDS` is how many words are judged one at a time; the rest of a
 longer clause is hidden whole.
 
-A password that is one of these words is shown. Add a word only from a message npm
+A password that is one of these words is shown. Add a linking or cause word only from a message npm
 or Node.js prints.
+
+`SECRET_WORDS` names the keys whose value is hidden, and `KEY_PART_WORDS` those
+hidden only when assigned.
 """
 
-__all__ = ["CAUSE_WORDS", "CLAUSE_WORDS", "LINKING_WORDS"]
+__all__ = [
+    "CAUSE_WORDS",
+    "CLAUSE_WORDS",
+    "KEY_PART_WORDS",
+    "LINKING_WORDS",
+    "SECRET_WORDS",
+]
+
+# A key whose name holds one of these anywhere opens a hidden value.
+SECRET_WORDS = (
+    "auth",
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "key",
+    "credential",
+    "cookie",
+)
+
+# These open one only before `=` or `:`, and only as a whole part of a name
+# (`db_pwd`, `SESSION-ID`, `passPhrase`): each is ordinary prose after a
+# space (`session closed`) or inside a longer word (`passed`, `bypass`).
+KEY_PART_WORDS = (
+    "jsessionid",
+    "otp",
+    "pass",
+    "passcode",
+    "passphrase",
+    "phpsessid",
+    "pwd",
+    "sessid",
+    "session",
+    "sessionid",
+    "sig",
+)
 
 LINKING_WORDS = (
     "a",

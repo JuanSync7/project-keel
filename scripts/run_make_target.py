@@ -15,10 +15,11 @@ The gate-runner variable is set last, so WRITE_GUARD refuses a `[write]` target.
 time limit is `--timeout`, else `make_targets.gate_timeout_seconds`.
 
 A run is also red when make left a process in its session, when a process outside
-the session still holds its output, or when its status was lost. Processes outside
-make's session are named with the kill command and never signalled. Without /proc or
-os.waitid a leftover can only be reported, not ended. scripts/resource_limits.py
-does the supervision, so killing this runner still ends make's session.
+the session still holds its output, or when its status was lost. A leftover is named
+by pid and program, never by its arguments. Processes outside make's session are
+named with the kill command and never signalled. Without /proc or os.waitid a
+leftover can only be reported, not ended. scripts/resource_limits.py does the
+supervision, so killing this runner still ends make's session.
 
 agents/practice_refactor, scripts/apply_refactor.py and
 tests/integration/test_make_target_effects.py gate through it. It writes nothing
@@ -367,9 +368,15 @@ def gate_limits(
     )
 
 
+def _named(pairs: Sequence[tuple[int, str]]) -> list[str]:
+    """ "<pid> <program>" of each (pid, command) pair. A command's arguments may
+    carry a prompt or a credential, so none is printed."""
+    return ["%d %s" % (pid, resource_limits.program_name(cmd)) for pid, cmd in pairs]
+
+
 def _end_hint(escaped: Sequence[str]) -> str:
     """What to do about the processes outside make's session that
-    run_target's ``escaped`` names ("<pid> <command>", or "(unlisted)" when
+    run_target's ``escaped`` names ("<pid> <program>", or "(unlisted)" when
     /proc did not show them): the kill command, else how to find them."""
     pids = [entry.split()[0] for entry in escaped if entry[:1].isdigit()]
     if not pids:
@@ -431,7 +438,7 @@ def _probe_python(
         raise ValueError(
             "it leaked processes (%s); %s%s"
             % (
-                "; ".join("%d %s" % pair for pair in exc.leftovers) or "unlisted",
+                "; ".join(_named(exc.leftovers)) or "unlisted",
                 "they were ended" if exc.ended else "they may still run",
                 _probe_holders(exc.holders),
             )
@@ -439,7 +446,7 @@ def _probe_python(
     except OutputHeld as exc:
         raise ValueError(_probe_holders(exc.holders).lstrip("; ")) from None
     except MakeReaped as exc:
-        leftovers = ["%d %s" % pair for pair in exc.leftovers] or ["(unlisted)"]
+        leftovers = _named(exc.leftovers) or ["(unlisted)"]
         raise ValueError(
             "another waiter reaped it; its status is unknown; processes may still "
             "run: %s; %s%s"
@@ -463,7 +470,7 @@ def _probe_holders(holders: Sequence[tuple[int, str]] | None) -> str:
     """The probe's escaped output holders and how to end them, or no suffix."""
     if holders is None:
         return ""
-    escaped = ["%d %s" % pair for pair in holders] or ["(unlisted)"]
+    escaped = _named(holders) or ["(unlisted)"]
     return "; processes outside its session still hold its output: %s; %s" % (
         "; ".join(escaped),
         _end_hint(escaped),
@@ -526,6 +533,7 @@ def _refusal(target: str, why: str, effects: Sequence[str] = ()) -> dict[str, ob
         "effects": list(effects),
         "changed": [],
         "refused": why,
+        "verdict": False,
         "timed_out": False,
         "leaked": [],
         "escaped": [],
@@ -582,10 +590,13 @@ def run_target(
     The result holds target, ok, returncode, output, effects (the target's
     closed-over label), changed (sorted paths and readable tree-identity labels
     whose snapshot state differs after the run), refused (None, or why the run
-    never started) and timed_out
-    (True when make ran past ``timeout``), leaked ("<pid> <command>" of each
+    never started), verdict
+    (True when the run judged the tree: make exited or overran its limit and
+    the tree was read again; False for a refusal, a make that could not be run
+    or was reaped elsewhere, or a tree that cannot be re-read) and timed_out
+    (True when make ran past ``timeout``), leaked ("<pid> <program>" of each
     process left in make's session after it exited; any makes ok False) and
-    escaped ("<pid> <command>" of each process outside make's session still
+    escaped ("<pid> <program>" of each process outside make's session still
     holding its output, never signalled; any makes ok False) and reaped (True
     when another waiter in this process reaped make, so its status is unknown:
     returncode is None and ok False). A refusal never calls the runner, and
@@ -607,7 +618,9 @@ def run_target(
     """
     if not is_safe_target(target):
         raise ValueError("unsafe make target: %r" % target)
-    root = os.path.abspath(cwd or os.getcwd())
+    if cwd == "":
+        return _refusal(target, "the checkout directory is empty")
+    root = os.path.abspath(os.getcwd() if cwd is None else cwd)
     extra = list(extra or [])
     for arg in extra:
         if not _VARIABLE_ARG.fullmatch(arg):
@@ -716,7 +729,9 @@ def run_target(
             "tree and shared state alone" % (target, ",".join(labels), ",".join(gate)),
             labels,
         )
-    snap = snapshot or tree_snapshot
+    # The tree is read under the policy of the project being gated, the one
+    # make's own environment is built from.
+    snap = snapshot or functools.partial(tree_snapshot, policy_root=root)
     try:
         before = snap(root)
     except NoGitError as exc:
@@ -758,7 +773,7 @@ def run_target(
         return _refusal(target, str(exc), labels)
     except MakeReaped as exc:
         reaped, code, holders = True, None, exc.holders
-        leaked = ["%d %s" % pair for pair in exc.leftovers]
+        leaked = _named(exc.leftovers)
         if not exc.listed:
             left = (
                 "what make left in its session could not be listed (no /proc) and "
@@ -786,7 +801,7 @@ def run_target(
         code, output, holders = exc.returncode, exc.output, exc.holders
     except LeftRunning as exc:
         code, holders = exc.returncode, exc.holders
-        leaked = ["%d %s" % pair for pair in exc.leftovers]
+        leaked = _named(exc.leftovers)
         if exc.ended:
             fate = "they were ended (SIGTERM, then SIGKILL after %d s)" % grace
         else:
@@ -834,11 +849,7 @@ def run_target(
                 exc,
             ),
         )
-    escaped = (
-        []
-        if holders is None
-        else ["%d %s" % pair for pair in holders] or ["(unlisted)"]
-    )
+    escaped = [] if holders is None else _named(holders) or ["(unlisted)"]
     if escaped:
         output = (
             "%srun_make_target: `make %s` left %s outside its session "
@@ -858,7 +869,7 @@ def run_target(
         after = snap(root)
     except (NoGitError, GitFailedError, child_env.ChildEnvError) as exc:
         # The run may have broken git or the allowlist itself; either way its
-        # read-only claim is unproven, so the verdict is red, never a crash.
+        # read-only claim is unproven: red with no verdict, never a crash.
         return {
             "target": target,
             "ok": False,
@@ -868,6 +879,7 @@ def run_target(
             "effects": list(labels),
             "changed": [],
             "refused": refused,
+            "verdict": False,
             "timed_out": timed_out,
             "leaked": leaked,
             "escaped": escaped,
@@ -891,6 +903,8 @@ def run_target(
         "effects": list(labels),
         "changed": changed,
         "refused": refused,
+        # make's own status, or the time limit it overran, is what judges.
+        "verdict": code is not None or timed_out,
         "timed_out": timed_out,
         "leaked": leaked,
         "escaped": escaped,
@@ -943,7 +957,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "pass a whole number of seconds in that range, or leave it out to use "
             "config/project.json make_targets.gate_timeout_seconds",
         )
-    root = os.path.abspath(args.dir or os.getcwd())
+    if args.dir is not None and not args.dir.strip():
+        return report(
+            ExitCode.USAGE,
+            "run_make_target: the checkout directory is empty",
+            "--dir",
+            "pass --dir an existing checkout directory, or omit it to use cwd",
+        )
+    root = os.path.abspath(os.getcwd() if args.dir is None else args.dir)
     timeout: int | None = args.timeout
     grace: int | None = None
     try:

@@ -1,0 +1,1 @@
+- Give make recipes one persistent, ignored npm cache and preserve the lower-case `npm_config_cache` override through Python children, including npm audit; the exported default outranks `cache=` in `~/.npmrc`.

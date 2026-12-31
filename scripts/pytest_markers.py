@@ -181,9 +181,62 @@ def _scope(body):
     return {id(stmt) for stmt in last.values()}, off, set(last)
 
 
-def _mark_items(stmt):
-    value = stmt.value
+def _items(value):
     return value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
+
+
+def _added(value):
+    """The growth that adds each mark of *value*: what a name or a call holds
+    cannot be read."""
+    readable = isinstance(value, (ast.List, ast.Tuple))
+    return (None, value.elts) if readable else (_UNREADABLE, [])
+
+
+def _mark_items(stmt):
+    return _items(stmt.value)
+
+
+# Stands for a change to `pytestmark` whose result cannot be read from source.
+_UNREADABLE = ast.Constant(value="unreadable pytestmark")
+
+
+def _pytestmark_growth(stmt):
+    """(position, items) when *stmt* changes the list `pytestmark` holds in place;
+    None for any other statement. *position* is the literal index `.insert` names,
+    None for the end, or _UNREADABLE when the resulting order cannot be read."""
+    for target in getattr(stmt, "targets", ()):
+        if (
+            isinstance(target, ast.Subscript)
+            and getattr(target.value, "id", None) == "pytestmark"
+        ):
+            return _UNREADABLE, []
+    if isinstance(stmt, ast.AugAssign):
+        named = isinstance(stmt.target, ast.Name) and stmt.target.id == "pytestmark"
+        return _added(stmt.value) if named and isinstance(stmt.op, ast.Add) else None
+    call = stmt.value if isinstance(stmt, ast.Expr) else None
+    if not (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "pytestmark"
+    ):
+        return None
+    args = call.args
+    # A keyword or an unpacked argument hides what the call adds or moves.
+    hidden = call.keywords or any(isinstance(a, ast.Starred) for a in args)
+    method = None if hidden else call.func.attr
+    if method == "append" and len(args) == 1:
+        return None, [args[0]]
+    if method == "extend" and len(args) == 1:
+        return _added(args[0])
+    if method == "insert" and len(args) == 2:
+        # Read by shape: evaluating an odd literal can raise.
+        node, sign = args[0], 1
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            node, sign = node.operand, -1 if isinstance(node.op, ast.USub) else 1
+        index = getattr(node, "value", None)
+        return sign * index if type(index) is int else _UNREADABLE, [args[1]]
+    return None if method in ("count", "index", "copy") else (_UNREADABLE, [])
 
 
 def full_rule(config):
@@ -223,9 +276,9 @@ def dir_recursed(path, rel, patterns):
 
 
 def _is_pytestmark(stmt):
-    """Whether *stmt* assigns to `pytestmark` or adds to it."""
+    """Whether *stmt* assigns to `pytestmark`; _pytestmark_growth reads a change
+    in place, `+=` included."""
     targets = [target for target, _ in _plain_assignments(stmt)]
-    targets += [stmt.target] if isinstance(stmt, ast.AugAssign) else []
     return any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets)
 
 
@@ -407,8 +460,11 @@ def marked_tests(tree, marker, rule):
 
     def visit_dead(body):
         for stmt in body:
+            growth = _pytestmark_growth(stmt)
             if _is_pytestmark(stmt):
                 take(_mark_items(stmt), [])
+            elif growth:
+                take(growth[1], [])
             elif isinstance(stmt, _DEFS + (ast.ClassDef,)):
                 take(stmt.decorator_list, [])
                 if isinstance(stmt, ast.ClassDef):
@@ -440,9 +496,17 @@ def marker_ids(call):
 def _scope_marks(body, decorators=()):
     marks = []
     for stmt in body:
+        growth = _pytestmark_growth(stmt)
         if _is_pytestmark(stmt):
-            before = marks if isinstance(stmt, ast.AugAssign) else []
-            marks = before + _mark_items(stmt)
+            marks = _mark_items(stmt)
+        elif growth:
+            position, items = growth
+            if position is _UNREADABLE or any(
+                isinstance(i, ast.Starred) for i in items
+            ):
+                items, position = items + [_UNREADABLE], None
+            at = len(marks) if position is None else position
+            marks = marks[:at] + items + marks[at:]
         elif "pytestmark" in _bound(stmt):
             marks = []
     # Pytest appends decorators, innermost first, to a class's own pytestmark.
@@ -536,6 +600,8 @@ def _applies(mark, name):
 def _nonrunning_marks(marks, resolve):
     xfail_decided = False
     for node in marks:
+        if node is _UNREADABLE:
+            return True
         name = resolve(node)
         applies = _applies(node, name)
         if name in ("pytest.mark.skip", "pytest.mark.skipif") and applies:
@@ -595,7 +661,8 @@ def _case_marks(decorators, outer_marks, resolve):
 
 def nonrunning_tests(tree, rule):
     """The tests a skip or an `xfail(run=False)` with no condition, or a literal
-    one, always stops; docs/guides/limits-and-troubleshooting.md has the limits."""
+    one, always stops. A test under a pytestmark whose order cannot be read is
+    reported too; docs/guides/limits-and-troubleshooting.md has the limits."""
     out = set()
     resolve = _import_resolver(tree)
     module_skip = any(
@@ -809,7 +876,12 @@ def skippable_tests(tree, rule, rel, owed, conftest):
         ]
         stops.append(_stop_in(node, view, last, seen, "test"))
         cases = [
-            [_stop_in(_called(mark), view, last, set()) for mark in case]
+            [
+                ("%s:%d" % (rel, node.lineno), "an unreadable pytestmark")
+                if mark is _UNREADABLE
+                else _stop_in(_called(mark), view, last, set())
+                for mark in case
+            ]
             for case in _case_marks(node.decorator_list, marks, resolve)
         ] or [[("%s:%d" % (rel, node.lineno), "an empty set")]]
         stops += cases[0] if all(map(any, cases)) else []

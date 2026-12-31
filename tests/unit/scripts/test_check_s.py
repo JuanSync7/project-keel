@@ -60,6 +60,60 @@ def test_a_roster_after_blank_line_html_is_checked(start):
     assert "build_corpus.py" in errs[0] and "Not for" in errs[0], errs
 
 
+_QUOTED = {
+    "quote": "> ",
+    "quote and tab": ">\t",
+    "tab in a nested quote": "> >\t",
+    "tab and spaces in a nested quote": "> >\t  ",
+}
+
+
+@pytest.mark.parametrize("mark", sorted(_QUOTED.values()))
+def test_a_quoted_roster_is_judged(mark):
+    text = "\n".join(
+        mark + line if line.startswith("|") else line for line in _README.split("\n")
+    )
+    assert text != _README
+    assert _find(text) == []
+    errs = _find(text, members=_MEMBERS | {"new_thing.py"})
+    assert len(errs) == 1 and "new_thing.py" in errs[0], errs
+
+
+@pytest.mark.parametrize("slashes", [1, 2])
+def test_a_header_pipe_splits_after_an_even_run_of_backslashes(slashes):
+    """One rule finds the table and splits its cells: an escaped backslash
+    leaves the pipe after it a border, an escaped pipe does not."""
+    mark = chr(92) * slashes
+    columns = 3 if slashes == 2 else 2
+    text = "## What ships here\n\nMember | Purpose %s| Not for\n%s\n" % (
+        mark,
+        "|".join(["---"] * columns),
+    )
+    text += "`a.py` | does a | b.py\n" if slashes == 2 else "`a.py` | b.py\n"
+    header, rows = cs._roster_table(text)
+    assert len(header) == len(rows[0]) == columns
+    assert header[0] == "member"
+    assert ("not for" in header) == (slashes == 2)
+
+
+def test_a_row_deeper_than_its_header_in_a_list_item_is_a_row():
+    """The header's line carries no list marker, so only its own indent says
+    how deep the list item is."""
+    row = "| `link_corpus.py` |"
+    text = _README.replace("\n|", "\n  |").replace("\n  |", "\n- Roster\n\n  |", 1)
+    text = text.replace("  " + row, "    " + row)
+    assert "\n    " + row in text
+    assert _find(text) == []
+
+
+def test_a_line_indented_as_code_ends_the_roster():
+    row = "| `link_corpus.py` |"
+    text = _README.replace(row, "    " + row)
+    assert text != _README
+    errs = _find(text)
+    assert len(errs) == 1 and "does not name link_corpus.py" in errs[0], errs
+
+
 def test_a_readme_without_the_heading_is_not_a_roster():
     """Opt-in: a README that never claims to list its directory is not held to it."""
     assert _find("# Scripts\n\nProse only.\n") == []
@@ -80,6 +134,49 @@ def test_a_row_naming_a_non_member_errors():
 def test_a_directory_member_matches_with_or_without_its_slash():
     text = _README.replace("| `jobs/` |", "| `jobs` |")
     assert _find(text) == []
+
+
+def _reshaped(text, shape):
+    """`text` with every pipe row redrawn as another GFM spelling of it."""
+    rows = [shape(line) if line.startswith("|") else line for line in text.split("\n")]
+    assert rows != text.split("\n")
+    return "\n".join(rows)
+
+
+_SHAPES = {
+    "borderless": lambda line: line.strip("|").strip(),
+    "indented": lambda line: "  " + line,
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_a_roster_table_reads_in_every_gfm_shape(shape):
+    assert _find(_reshaped(_README, _SHAPES[shape])) == []
+
+
+def test_a_borderless_wrong_header_names_the_first_column():
+    text = _reshaped(_README.replace("| Member |", "| Name |"), _SHAPES["borderless"])
+    errs = _find(text)
+    assert len(errs) == 1, errs
+    assert "must be 'Member' (got 'Name')" in errs[0], errs
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_a_continuation_row_without_the_border_is_judged(shape):
+    last = "| adds edges | building nodes (that is `build_corpus.py`) |"
+    row = _SHAPES[shape]("| `ghost.py` | haunts | nothing |")
+    text = _README.replace(last, last + "\n" + row)
+    assert text != _README
+    errs = _find(text)
+    assert len(errs) == 1, errs
+    assert "names 'ghost.py', which is not a member" in errs[0], errs
+
+
+def test_a_delimiter_of_another_width_makes_no_table():
+    text = _README.replace("|--------|---------|---------|", "|--------|---------|")
+    assert text != _README
+    errs = _find(text)
+    assert len(errs) == 1 and "no table follows it" in errs[0], errs
 
 
 def test_a_member_named_twice_errors():

@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -90,7 +90,8 @@ two lines *true*:
 ## 2. Docstrings say WHAT; comments say WHY
 
 **Docstrings**: every name in `__all__` has one. The gate (`check_E`) proves
-this for symbols *defined in the exporting module*; a re-exported name is held
+this for symbols *defined in the exporting module*, and warns about an `__all__` that
+is not one plain assignment of a literal list or tuple; a re-exported name is held
 to the same rule at its definition site by convention — the gate does not yet
 follow it there. The first line is the summary an agent retrieves, so make
 it a sentence about behavior, not a restatement of the signature:

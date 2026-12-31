@@ -7,7 +7,9 @@ summary: Reads the project's Python files for the gate tests: which files belong
 The file list is check_structure's own walk, so vendored and installed code stays out. A
 file that cannot be parsed raises SourceTreeError naming it. unresolved_imports lets a
 caller fail loudly on a project import that loads no file, instead of taking it for an
-installed package.
+installed package. star_import gives the file a `from module import *` loads. It raises
+SourceTreeError for a project module that loads no file, and returns None for a module
+outside the project or a compiled extension.
 
 It cannot see an import made through importlib, `__import__` or a `sys.path` entry that
 no search root names. Such a name counts as external.
@@ -35,6 +37,7 @@ _OWN_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _PY = ".py"
 _INIT = "__init__.py"
+_COMPILED = (".so", ".pyd")
 # A comment that ends a sentence, so the comment line after it opens a new one.
 _SENTENCE_ENDS = (".", ":", ";", "?", "!")
 _NOQA = "noqa:"
@@ -272,9 +275,7 @@ def _targets(node, importer, root, search_roots):
         if alias.name != "*":
             found = _resolve(root, roots, module_parts + [alias.name])
         if found is None:
-            found = _resolve(root, roots, module_parts)
-            if found is None and node.level and not module_parts:
-                found = _resolve_package(root, roots[0])
+            found = _resolve_from(root, node, roots, module_parts)
         if found:
             out.append(found)
         elif node.level or _is_project_head(root, roots, module_parts[0]):
@@ -450,10 +451,68 @@ def bindings(
             if module:
                 out[local] = (module, None)
                 continue
-            found = _resolve(root, roots, module_parts)
+            found = _resolve_from(root, node, roots, module_parts)
             if found:
                 out[local] = (found, alias.name)
     return out
+
+
+def star_import(
+    root: str, importer: str, node: ast.ImportFrom, search_roots: List[str]
+) -> Optional[str]:
+    """The project file `from <module> import *`, the statement *node* of
+    *importer*, loads; None for a module outside the project and for a
+    compiled extension, which has no source to read a fixture from. Raises
+    SourceTreeError for any other module of the project that loads no file,
+    the importer's sibling included, because the names it binds cannot be
+    read."""
+    found, missing = _targets(node, importer, root, search_roots)
+    if found:
+        return found[0]
+    if _is_compiled(root, importer, node, search_roots):
+        return None
+    head = (node.module or "").split(".")[0]
+    beside = os.path.join(str(root), os.path.dirname(importer), head)
+    # pytest's rootdir insertion imports a sibling no search root names.
+    sibling = head not in sys.stdlib_module_names and (
+        os.path.isfile(beside + _PY) or os.path.isfile(os.path.join(beside, _INIT))
+    )
+    if missing or node.level or sibling:
+        raise SourceTreeError(
+            "%s:%d: `from %s%s import *` names a module of the project that no "
+            "search root resolves; import it by a name one does"
+            % (importer, node.lineno, "." * node.level, node.module or "")
+        )
+    return None
+
+
+def _is_compiled(root, importer, node, search_roots):
+    """True when the module of `from <module> import`, the statement *node*
+    of *importer*, is a compiled extension: `<name>.so` or `<name>.pyd`,
+    with or without an interpreter tag, whichever interpreter it is built
+    for."""
+    anchored = _from_roots(node, importer, search_roots)
+    if anchored is None or not anchored[1]:
+        return False
+    roots, parts = anchored
+    for search_root in roots:
+        directory = os.path.join(str(root), search_root, *parts[:-1])
+        if os.path.isdir(directory) and any(
+            name.split(".")[0] == parts[-1] and os.path.splitext(name)[1] in _COMPILED
+            for name in os.listdir(directory)
+        ):
+            return True
+    return False
+
+
+def _resolve_from(root, node, roots, module_parts):
+    """The file the module of the `from` statement *node* loads, which for
+    `from . import name` is the package's own `__init__.py`; None when the
+    project holds neither."""
+    found = _resolve(root, roots, module_parts)
+    if found is None and node.level and not module_parts:
+        found = _resolve_package(root, roots[0])
+    return found
 
 
 def _resolve_package(root, anchor):
@@ -548,7 +607,8 @@ def comment_starts(root, relpath):
         )
         if opens:
             out.append((lineno, text))
-        previous = (lineno, body)
+        if not trailing:
+            previous = (lineno, body)
     return out
 
 

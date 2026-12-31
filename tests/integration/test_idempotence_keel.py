@@ -183,7 +183,9 @@ def test_stamp_docs_is_a_fixed_point(tmp_path):
     assert stamped, "the first run stamped nothing -- the case proves nothing"
 
 
-def test_apply_refactor_leaves_the_tree_alone_on_a_second_apply(tmp_path, monkeypatch):
+def test_apply_refactor_leaves_the_tree_alone_on_a_second_apply(
+    tmp_path, monkeypatch, capsys
+):
     """@covers scripts/apply_refactor.py
 
     The doer applies a proposal by unique search/replace, so the anchor is gone
@@ -244,13 +246,31 @@ def test_apply_refactor_leaves_the_tree_alone_on_a_second_apply(tmp_path, monkey
     assert first["recovered"] == ["mod.py"]
     assert first["applied"], first
     after_first = target.read_bytes()
-    repeated = apply_refactor.apply_and_gate(
-        {"edits": [{"file": "mod.py", "content": after_first.decode("utf-8")}]},
-        str(root),
-        gate="none",
+    # A spec that changes nothing is refused, through the CLI's exit and report.
+    same = tmp_path / "same.json"
+    same.write_text(
+        json.dumps(
+            {"edits": [{"file": "mod.py", "content": after_first.decode("utf-8")}]}
+        ),
+        encoding="utf-8",
     )
-    assert repeated["recovered"] == []
-    assert target.read_bytes() == after_first
+
+    def tree():
+        return {
+            path.relative_to(root).as_posix(): (path.read_bytes(), path.stat().st_mode)
+            for path in root.rglob("*")
+            if path.is_file() and path.relative_to(root).parts[0] != ".git"
+        }
+
+    before = tree()
+    capsys.readouterr()
+    argv = ["--spec", str(same), "--root", str(root), "--gate", "none", "--json"]
+    assert apply_refactor.main(argv) == apply_refactor.ExitCode.USAGE
+    refusal = json.loads(capsys.readouterr().out)
+    assert refusal["applied"] is False and refusal["recovered"] == []
+    assert "spec changes nothing" in refusal["error"]
+    assert tree() == before
+    assert not (root / ".evidence/refactor-journal.json").exists()
 
     # Refused because the anchor is gone, not for any other reason.
     with pytest.raises(apply_refactor.RefactorError, match="find text not present"):

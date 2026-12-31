@@ -8,7 +8,7 @@ owner: TBD
 summary: Two or more real components together, named by scenario.
 id: tests-integration-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---

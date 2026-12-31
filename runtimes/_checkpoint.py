@@ -37,6 +37,9 @@ _SAFE = frozenset(string.ascii_lowercase + string.digits + "._-")
 # refused here by name rather than failing later with an OS error.
 MAX_KEY_LENGTH = 128
 
+# What a state that JSON cannot carry raises.
+_UNSERIALIZABLE = (TypeError, ValueError, OverflowError, RecursionError)
+
 
 def initial_context(state):
     """Keep the initial public JSON state for a marker with no prior snapshot.
@@ -46,7 +49,7 @@ def initial_context(state):
     """
     try:
         return json.loads(json.dumps(state))
-    except (TypeError, ValueError, OverflowError, RecursionError):  # noqa: DROP001 -- an unserializable initial state cannot be marker context
+    except _UNSERIALIZABLE:  # noqa: DROP001 -- an unserializable initial state cannot be marker context
         return {}
 
 

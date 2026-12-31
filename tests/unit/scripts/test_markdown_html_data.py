@@ -1,6 +1,6 @@
 """
 title: Unit — CommonMark HTML block tag registry
-summary: Pins the complete, nonempty type-6 tag vocabulary against CommonMark 4.6 independently of the scanners.
+summary: Pins the complete type-6 vocabulary to CommonMark 0.31.2 section 4.6 (https://spec.commonmark.org/0.31.2/#html-blocks).
 """
 
 import sys
@@ -68,7 +68,6 @@ def test_type_six_tags_match_commonmark():
         "param",
         "search",
         "section",
-        "source",
         "summary",
         "table",
         "tbody",
@@ -81,7 +80,7 @@ def test_type_six_tags_match_commonmark():
         "track",
         "ul",
     }
-    assert len(expected) == 63
+    assert len(expected) == 62
     actual = markdown_html_data.HTML_BLOCK_TYPE_6_TAGS
     assert len(actual) == len(expected)
     assert set(actual) == expected

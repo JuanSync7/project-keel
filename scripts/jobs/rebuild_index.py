@@ -9,8 +9,8 @@ rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
 
 An output outside the project, or a link as the output, is USAGE before anything is
-written; an absolute output path authorizes its own folder. A failed write leaves
-the earlier file whole.
+written; an absolute output path authorizes its own folder. An unreadable source is
+USAGE. A failed write is FAILED, names the path and leaves the earlier file whole.
 """
 
 from __future__ import annotations
@@ -26,19 +26,24 @@ import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
+from module_identity import register_module  # noqa: E402
 
 
-def _title_of(md_path: str) -> str:
-    """Pull the frontmatter `title:` from a markdown file (best-effort)."""
-    with open(md_path, encoding="utf-8") as fh:
-        fields = corpus_level.frontmatter_keys(fh.read())
-    return (
-        fields.get("title", os.path.relpath(md_path, ROOT))
-        if fields
-        else os.path.relpath(md_path, ROOT)
-    )
+def _title_of(md_path: str, root: str = ROOT) -> str:
+    """Read the frontmatter title, falling back to the path under root."""
+    try:
+        with open(md_path, encoding="utf-8-sig") as fh:
+            fields = corpus_level.frontmatter_keys(fh.read())
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            "%s: cannot read README as UTF-8 (%s)" % (md_path, exc)
+        ) from exc
+    title = fields.get("title", "") if fields else ""
+    if len(title) >= 2 and title[0] in "\"'" and title[-1] == title[0]:
+        title = title[1:-1]
+    return title or os.path.relpath(md_path, root)
 
 
 def build_index(root: str, output_dir: str | None = None) -> str:
@@ -48,16 +53,8 @@ def build_index(root: str, output_dir: str | None = None) -> str:
     rows = []
     # The trees the checkout declares left out hold no document of this project.
     left_out = changed_cache.left_out_trees(root).dirs
-    if os.path.realpath(root) in left_out:
-        return "# Doc index\n\n\n"
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if not d.startswith(".")
-            and d != "__pycache__"
-            and os.path.realpath(os.path.join(dirpath, d)) not in left_out
-        ]
+    for dirpath, dirnames, filenames in corpus_level.sorted_tree(root, left_out):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         if "README.md" in filenames:
             p = os.path.join(dirpath, "README.md")
             rows.append(
@@ -65,7 +62,7 @@ def build_index(root: str, output_dir: str | None = None) -> str:
                 % (
                     os.path.relpath(dirpath, root) or ".",
                     os.path.relpath(p, output_dir),
-                    _title_of(p),
+                    _title_of(p, root),
                 )
             )
     rows.sort()
@@ -77,9 +74,15 @@ def main(argv: list[str] | None = None) -> int:
         description="Regenerate a Markdown document index from the project tree."
     )
     ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
-    ap.add_argument("--out", default="-", help="output file, or '-' for stdout")
+    ap.add_argument(
+        "--out",
+        type=path_argument,
+        default="-",
+        help="output file, or '-' for stdout",
+    )
     ap.add_argument(
         "--link-base",
+        type=path_argument,
         default=None,
         help="folder links are relative to (default: output folder, or root for stdout)",
     )
@@ -118,13 +121,30 @@ def main(argv: list[str] | None = None) -> int:
             str(exc),
             "correct the config file it names, then run it again",
         )
+    except (OSError, ValueError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "rebuild_index: the index source cannot be read",
+            str(exc),
+            "repair the named README or directory, then rerun",
+        )
     if out is None:
         sys.stdout.write(index)
     else:
-        write_if_changed(out, index)
+        try:
+            write_if_changed(out, index)
+        except OSError as exc:
+            return report(
+                ExitCode.FAILED,
+                "rebuild_index: the index could not be published",
+                "%s (%s)" % (args.out, exc),
+                "restore output directory access and free space, then rerun",
+            )
         print("wrote %s" % args.out)
     return ExitCode.OK
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())

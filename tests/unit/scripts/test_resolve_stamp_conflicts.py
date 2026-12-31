@@ -456,8 +456,8 @@ def test_parent_escape(escaped, monkeypatch, first):
         + ">" * 7
         + " theirs\n---\n"
     ).encode()
-    sentinel = outside / "z.md"
-    sentinel.write_bytes(before)
+    witness = outside / "z.md"
+    witness.write_bytes(before)
     paths = ["linked/z.md"]
     if first:
         (root / "a.md").write_bytes(before)
@@ -471,7 +471,7 @@ def test_parent_escape(escaped, monkeypatch, first):
     )
     monkeypatch.setattr(rsc, "_git", lambda *args: b"")
     rc = rsc.main(["--root", str(root)])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     if first:
         assert (root / "a.md").read_bytes() == before
     assert rc == ExitCode.USAGE
@@ -855,3 +855,38 @@ def test_run_names_any_stamped_document_fault(
     message = capsys.readouterr().err
     assert name in message and reason in message
     assert doc.read_text(encoding="utf-8") == text
+
+
+def test_marker_free_unmerged_file_requires_manual_staging(tmp_path, monkeypatch):
+    (tmp_path / "d.md").write_text(_doc("2026-03-03"))
+    stages = {str(i): ("100644", str(i) * 40) for i in range(1, 4)}
+    monkeypatch.setattr(rsc, "unmerged", lambda root: {"d.md": stages})
+    monkeypatch.setattr(rsc, "_git", lambda *a, **k: b"unused")
+    monkeypatch.setattr(rsc, "_merged_sides", lambda *a: (b"unused", b"unused"))
+    resolved, left, failed = rsc.run(str(tmp_path))
+    assert resolved == [] and left == []
+    assert len(failed) == 1 and "git add" in failed[0] and "d.md" in failed[0]
+
+
+def test_failed_index_update_and_retry_both_name_manual_recovery(tmp_path, monkeypatch):
+    doc = tmp_path / "d.md"
+    doc.write_text(_stamp_conflict("2026-02-02", "2026-03-03"))
+    project, template, base = (
+        _doc(date).encode() for date in ("2026-02-02", "2026-03-03", "2026-01-01")
+    )
+    blobs = {str(i) * 40: data for i, data in enumerate((base, project, template), 1)}
+    stages = {str(i): ("100644", str(i) * 40) for i in range(1, 4)}
+    monkeypatch.setattr(rsc, "unmerged", lambda root: {"d.md": stages})
+    monkeypatch.setattr(rsc, "_merged_sides", lambda *a: (project, template))
+
+    def git(root, args, stdin=None):
+        if args[0] == "update-index":
+            raise rsc.JobError("index is locked")
+        return blobs[args[-1]]
+
+    monkeypatch.setattr(rsc, "_git", git)
+    for _ in range(2):
+        resolved, left, failed = rsc.run(str(tmp_path))
+        assert resolved == [] and left == []
+        assert len(failed) == 1 and "git add -- d.md" in failed[0]
+        assert doc.read_bytes() == template

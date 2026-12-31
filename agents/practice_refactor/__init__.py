@@ -5,6 +5,8 @@ public_api: yes
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 """
 
+from agents.gated_edits import ApplyStopped
+
 from ._brain import RefactorReport, WalkRefused, propose, refactor
 
-__all__ = ["refactor", "propose", "RefactorReport", "WalkRefused"]
+__all__ = ["refactor", "propose", "RefactorReport", "WalkRefused", "ApplyStopped"]

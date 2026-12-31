@@ -456,6 +456,34 @@ def test_an_unreadable_document_is_named_and_the_rest_still_listed_or_written(
     assert "updated: 2026-01-01" in locked.read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root lists mode-000 folders"
+)
+def test_a_tracked_document_in_a_locked_folder_is_an_error(tmp_path, capsys):
+    """Git still lists it, so its stamp is unknown, never current."""
+    locked = tmp_path / "docs" / "locked"
+    locked.mkdir(parents=True)
+    (locked / "a.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "init")
+    argv = ["--root", str(tmp_path), "--today", TODAY.isoformat()]
+    locked.chmod(0)
+    try:
+        statuses = [restamp_docs.main(argv + ["--check"]), restamp_docs.main(argv)]
+        errors = capsys.readouterr().err
+        records = review_docs.collect(str(tmp_path))
+        strict = review_docs.main(argv + ["--strict"])
+    finally:
+        locked.chmod(0o755)
+    assert strict == ExitCode.FAILED
+    assert statuses == [ExitCode.USAGE, ExitCode.USAGE], errors
+    assert errors.count("Permission denied") == errors.count("docs/locked/a.md") == 2
+    (finding,) = review_docs.stale_findings(records, TODAY.isoformat())
+    assert finding["path"] == "docs/locked/a.md"
+    assert "cannot be read" in finding["reason"]
+
+
 def test_pending_reports_a_twin_and_skips_what_is_current(tmp_path):
     """pending() is the public read of what `--check` would list: the document,
     its template twin, and nothing already on or after the target."""
@@ -803,16 +831,16 @@ def test_conflicted_manifest_exits_2_cleanly(tmp_path, check):
 
 def test_parent_escape(escaped, monkeypatch):
     root, outside = escaped
-    sentinel = outside / "a.md"
+    witness = outside / "a.md"
     before = b"---\nupdated: 2020-01-01\n---\n"
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     monkeypatch.setattr(
         restamp_docs,
         "worklist",
         lambda *args, **kwargs: [("linked/a.md", datetime.date(2026, 11, 7))],
     )
     rc = restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 
@@ -1374,6 +1402,52 @@ def test_restamp_duplicate_keys_follow_file_branch_scope(
     if refused:
         assert "duplicate" in error
         assert path.read_text(encoding="utf-8") == text
+
+
+def _unlistable(monkeypatch, blocked):
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(13, "Permission denied", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+
+
+@pytest.mark.parametrize("flags", [("--check",), ()])
+def test_an_unlistable_directory_is_refused_by_name(
+    tmp_path, monkeypatch, capsys, flags
+):
+    monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
+    doc = tmp_path / "README.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    (tmp_path / "locked").mkdir()
+    _unlistable(monkeypatch, tmp_path / "locked")
+
+    code = restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02", *flags])
+
+    assert code == ExitCode.USAGE
+    error = capsys.readouterr().err
+    assert os.path.join(tmp_path.name, "locked") in error
+    assert "make it readable" in error
+    assert doc.read_text(encoding="utf-8") == _doc("2026-01-01")
+
+
+@pytest.mark.parametrize("flags", [("--check",), ()])
+def test_an_empty_root_is_refused_and_not_read_as_the_working_directory(
+    tmp_path, monkeypatch, capsys, flags
+):
+    monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
+    doc = tmp_path / "README.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    code = restamp_docs.main(["--root", "", "--today", "2026-09-02", *flags])
+
+    assert code == ExitCode.USAGE
+    assert "--root is empty" in capsys.readouterr().err
+    assert doc.read_text(encoding="utf-8") == _doc("2026-01-01")
 
 
 @pytest.mark.parametrize("flags", [(), ("--check",)])

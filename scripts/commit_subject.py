@@ -16,7 +16,7 @@ import os
 import re
 
 import config_loader
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, path_argument, report
 
 __all__ = ["load_policy", "subject_findings"]
 
@@ -67,7 +67,12 @@ class _Parser(argparse.ArgumentParser):
 def main(argv=None):
     """Judge the first non-comment, nonblank line in the message file."""
     parser = _Parser(description="Judge a commit subject using commit_subject policy.")
-    parser.add_argument("--message-file", required=True, help="commit message to judge")
+    parser.add_argument(
+        "--message-file",
+        type=path_argument,
+        required=True,
+        help="commit message to judge",
+    )
     try:
         args = parser.parse_args(argv)
     except _UsageError as exc:

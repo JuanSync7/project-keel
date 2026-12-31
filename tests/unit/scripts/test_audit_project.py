@@ -21,9 +21,11 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,122 @@ def _judged(afters, choices=None, stderr=""):
     for index, found in enumerate(afters):
         judged.add(found, choices[index] if choices else {})
     return judged
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (
+            "docs/plan.md:12: CMP-1.S1 is also declared at line 8",
+            "docs/plan.md:14: CMP-1.S1 is also declared at line 10",
+        ),
+        (
+            "docs/plan.md:12: the heading at line 8 scoping this Slice table names 2 campaigns",
+            "docs/plan.md:14: the heading at line 10 scoping this Slice table names 2 campaigns",
+        ),
+        (
+            "a.md:2: CMP-1.S1 sits under CMP-2 (line 1)",
+            "a.md:4: CMP-1.S1 sits under CMP-2 (line 3)",
+        ),
+        (
+            "Makefile:2: two recipes (first at Makefile:1)",
+            "Makefile:4: two recipes (first at Makefile:3)",
+        ),
+        (
+            "a.md:2: CMP-1 is also declared at docs/other.md:8; once only",
+            "a.md:4: CMP-1 is also declared at docs/other.md:10; once only",
+        ),
+        ("line 2: invalid declaration", "line 4: invalid declaration"),
+        (
+            "a.py:2: SyntaxError at line 3: invalid syntax",
+            "a.py:4: SyntaxError at line 5: invalid syntax",
+        ),
+        (
+            "target: [read] at Makefile:2 and [tree] at rules/build.mk:3 -- once only",
+            "target: [read] at Makefile:4 and [tree] at rules/build.mk:5 -- once only",
+        ),
+        ("a.py:2: see scripts/check.py:3", "a.py:4: see scripts/check.py:5"),
+    ],
+)
+def test_finding_key_discounts_only_locations(before: str, after: str) -> None:
+    assert ap._finding_key(("Z", "error", before)) == ap._finding_key(
+        ("Z", "error", after)
+    )
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (
+            "holds 2 merge-conflict marker line(s)",
+            "holds 3 merge-conflict marker line(s)",
+        ),
+        (
+            "the heading at line 8 names 2 campaigns",
+            "the heading at line 10 names 3 campaigns",
+        ),
+        ("limit 16", "limit 32"),
+        ("version 3.11", "version 3.14"),
+        ("version:3", "version:4"),
+        ("section 8", "section 10"),
+        ("CMP-1.S1 is also declared at line 8", "CMP-1.S2 is also declared at line 10"),
+        ("K-0011", "K-0012"),
+        ("a.md:8", "b.md:10"),
+        ("at line 3.11", "at line 3.14"),
+        ("at line 8th", "at line 10th"),
+        ("deadline 8", "deadline 10"),
+    ],
+)
+def test_finding_key_preserves_nonlocation_numbers(before: str, after: str) -> None:
+    assert ap._finding_key(
+        ("Z", "error", "docs/plan.md:12: " + before)
+    ) != ap._finding_key(("Z", "error", "docs/plan.md:14: " + after))
+
+
+@pytest.mark.parametrize("status", [0, 7])
+def test_child_output_replaces_invalid_utf8(tmp_path: Path, status: int) -> None:
+    argv = [
+        sys.executable,
+        "-c",
+        "import os; os.write(1, b'out\\xff'); os.write(2, b'err\\xff'); raise SystemExit("
+        + str(status)
+        + ")",
+    ]
+    proc = ap._run_child(argv, str(tmp_path), {})
+    assert (proc.returncode, proc.stdout, proc.stderr) == (
+        status,
+        "out\ufffd",
+        "err\ufffd",
+    )
+    if status:
+        with pytest.raises(ap.AuditError, match="exit 7.*err\ufffd"):
+            ap._child(argv, str(tmp_path), {}, str(tmp_path), "child")
+    else:
+        assert ap._child(argv, str(tmp_path), {}, str(tmp_path), "child") == "out\ufffd"
+
+
+@pytest.mark.parametrize(
+    "binary,nul_paths", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_git_output_replaces_invalid_utf8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, binary: bool, nul_paths: bool
+) -> None:
+    monkeypatch.setattr(
+        ap.review_docs,
+        "git_argv",
+        lambda *args: [
+            sys.executable,
+            "-c",
+            "import os; os.write(1, b'out\\xff'); os.write(2, b'err\\xff')",
+        ],
+    )
+    status, out, err = ap._git(
+        str(tmp_path), *(["-z"] if nul_paths else []), binary=binary
+    )
+    expected = (
+        b"out\xff" if binary else os.fsdecode(b"out\xff") if nul_paths else "out\ufffd"
+    )
+    assert (status, out, err) == (0, expected, "err\ufffd")
 
 
 @pytest.mark.parametrize("reader_kind", ["worktree", "git"])
@@ -681,6 +799,141 @@ def test_retired_prefers_rendered_twin_over_plain_file(tmp_path, monkeypatch, pl
     assert "template renders" in findings[0]["message"]
 
 
+@pytest.mark.parametrize("base", [{}, None])
+@pytest.mark.parametrize("nested", [False, True])
+def test_config_without_a_base_value_is_an_update(base, nested):
+    ours, predicted = {"k": 1}, {"k": 2}
+    if nested:
+        ours, predicted = {"object": ours}, {"object": predicted}
+    changes = ap._config_changes("config.json", base, ours, predicted)
+    assert len(changes) == 1
+    assert changes[0]["kind"] == "updates"
+    assert "will change" in changes[0]["message"]
+
+
+@pytest.mark.parametrize("base", [None, {}])
+def test_prediction_reads_a_file_absent_at_a_known_base_as_empty(
+    tmp_path, monkeypatch, base
+):
+    monkeypatch.setattr(ap, "git_reader", lambda sha: None)
+    monkeypatch.setattr(ap, "render_configs", lambda *a: ({"config.json": base}, []))
+    monkeypatch.setattr(ap, "update_refusal", lambda dest: None)
+    monkeypatch.setattr(ap, "_read_dest_json", lambda *a: {"k": 1, "own": True})
+    monkeypatch.setattr(
+        ap.tempfile, "TemporaryDirectory", lambda **kw: nullcontext(str(tmp_path))
+    )
+    uncopied = frozenset(["left-out"])
+    monkeypatch.setattr(
+        ap,
+        "predict",
+        lambda *a: ap.Prediction(
+            str(tmp_path),
+            [],
+            _judged([[]]),
+            [],
+            {"config.json": {"k": 2}},
+            None,
+            uncopied=uncopied,
+        ),
+    )
+    not_checked = []
+
+    def retired(*args):
+        assert args[6] is not_checked
+        assert args[7] is uncopied
+        return []
+
+    monkeypatch.setattr(ap, "_retired", retired)
+    groups = {name: [] for name in ap.GROUPS}
+    assert (
+        ap._judged_after_update(
+            str(tmp_path),
+            None,
+            {},
+            "base",
+            {},
+            {},
+            datetime.date.fromisoformat(TODAY),
+            groups,
+            not_checked,
+        )
+        == []
+    )
+    assert {row["key"]: row["kind"] for row in groups["config"]} == {
+        "k": "updates",
+        "own": "removed-upstream",
+    }
+
+
+def test_no_base_reports_no_removal(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap.check_structure, "run_checks", lambda *a, **kw: [])
+    monkeypatch.setattr(ap, "_read_dest_json", lambda *a: {"k": 1, "own": True})
+    groups = {name: [] for name in ap.GROUPS}
+    ap._judged_as_it_stands(
+        str(tmp_path), {}, {"config.json": {"k": 2}}, "0000000", groups, []
+    )
+    assert {row["key"]: row["kind"] for row in groups["config"]} == {"k": "updates"}
+
+
+def test_retired_unreadable_input_is_not_judged(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap, "_dest_paths", lambda dest: ["unreadable.md"])
+
+    def unreadable(dest, rel):
+        raise PermissionError("invented read failure")
+
+    monkeypatch.setattr(ap, "_dest_bytes", unreadable)
+    assert (
+        ap._retired(str(tmp_path), "base", {"unreadable.md": "blob"}, str(tmp_path))
+        == []
+    )
+    not_checked = []
+    assert (
+        ap._retired(
+            str(tmp_path),
+            "base",
+            {"unreadable.md": "blob"},
+            str(tmp_path),
+            not_checked=not_checked,
+        )
+        == []
+    )
+    assert not_checked[0]["item"] == "unreadable.md"
+    assert "unreadable" in not_checked[0]["reason"]
+
+
+def test_retired_skips_inputs_the_copy_did_not_judge(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap, "_dest_paths", lambda dest: ["skipped.md"])
+    (tmp_path / "skipped.md").write_text("edited", encoding="utf-8")
+    monkeypatch.setattr(ap, "_blob", lambda *args: b"base")
+    assert (
+        ap._retired(
+            str(tmp_path),
+            "base",
+            {"skipped.md": "blob"},
+            str(tmp_path / "after"),
+            uncopied=frozenset(["skipped.md"]),
+        )
+        == []
+    )
+
+
+def test_retired_judges_a_copied_file_that_has_a_not_checked_row(tmp_path, monkeypatch):
+    dest, copy, after = tmp_path / "dest", tmp_path / "copy", tmp_path / "after"
+    for folder in (dest, copy, after):
+        folder.mkdir()
+    (tmp_path / "outside").write_text("edited", encoding="utf-8")
+    (dest / "old.py").symlink_to(tmp_path / "outside")
+    monkeypatch.setattr(ap, "_dest_paths", lambda root: ["old.py"])
+    monkeypatch.setattr(ap, "_blob", lambda *args: b"base")
+    not_checked = []
+    ap._copy_entry(str(dest), "old.py", str(copy), not_checked)
+    assert [row["item"] for row in not_checked] == ["old.py"]
+    found = ap._retired(
+        str(dest), "base", {"old.py": "blob"}, str(after), not_checked=not_checked
+    )
+    assert [(f["tier"], f["path"]) for f in found] == [("error", "old.py")]
+
+
 def test_classify_names_what_the_update_did_to_each_key():
     """The audit merges nothing: copier's own update produced *predicted*, and
     classify reads each key's story from base (the template at `_commit`),
@@ -960,6 +1213,7 @@ def test_audit_builds_origin_matcher_once_from_validated_answers(
 
     dest = _dest(tmp_path, template)
     (dest / "demo.md").write_text("project\n", encoding="utf-8")
+    _commit_dest(dest)
     spec = _COPIER_YML.replace('"copier.yml"', '"{{ project_slug }}.md"')
     load_dest = ap._load_dest
 
@@ -1256,6 +1510,36 @@ def test_a_pass_over_zero_files_fails(
 @pytest.mark.parametrize(
     "before,afters,expected",
     [
+        (
+            [
+                "a.md:12: CMP-1.S1 is also declared at line 8",
+                "a.md:3: CMP-1.S1 is also declared at line 1",
+            ],
+            [["a.md:3: CMP-1.S1 is also declared at line 1"]],
+            [
+                ("a.md:3: CMP-1.S1 is also declared at line 1", False, False),
+                ("a.md:12: CMP-1.S1 is also declared at line 8", False, True),
+            ],
+        ),
+        (
+            ["a.md:12: CMP-1.S1 is also declared at line 8"] * 2,
+            [
+                ["a.md:14: CMP-1.S1 is also declared at line 10"],
+                ["a.md:16: CMP-1.S1 is also declared at line 12"],
+            ],
+            [
+                ("a.md:14: CMP-1.S1 is also declared at line 10", False, False),
+                ("a.md:12: CMP-1.S1 is also declared at line 8", False, True),
+            ],
+        ),
+        (
+            ["a.md:12: heading at line 8 names 2 campaigns"],
+            [["a.md:14: heading at line 10 names 3 campaigns"]],
+            [
+                ("a.md:12: heading at line 8 names 2 campaigns", False, True),
+                ("a.md:14: heading at line 10 names 3 campaigns", False, False),
+            ],
+        ),
         (
             ["a.py:3: same", "a.py:12: same"],
             [["a.py:3: same"]],
@@ -2673,7 +2957,7 @@ def _malformed_config(dest):
 
 
 def _forget_head_commit(repo):
-    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    """Move the loose object HEAD's commit lives in: the ref stays and its
     commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
     silently, as it does for no commit at all. Built in the test's own tmp tree."""
     sha = subprocess.run(
@@ -2683,7 +2967,9 @@ def _forget_head_commit(repo):
         text=True,
         check=True,
     ).stdout.strip()
-    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+    (repo / ".git" / "objects" / sha[:2] / sha[2:]).rename(
+        repo.parent / "missing-commit"
+    )
 
 
 def _objects_gone(dest):
@@ -2693,7 +2979,7 @@ def _objects_gone(dest):
 def _bare(dest):
     # The bare layout by hand: DEST's own `config/` directory is where a bare
     # repository keeps its `config` file, so `git init --bare` cannot run here.
-    shutil.rmtree(str(dest / ".git"))
+    (dest / ".git").rename(dest.parent / "saved-git")
     (dest / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (dest / "objects").mkdir()
     (dest / "refs").mkdir()
@@ -2746,24 +3032,24 @@ def test_dest_code_is_never_imported_or_run(tmp_path, template, capsys):
     (`.git/hooks`, a `core.hooksPath`) or the commands its git config names."""
     sha = _template_commits(template, {"config/project.json.jinja": _TWIN}, {})
     dest = _generated(tmp_path, template, sha)
-    sentinel = tmp_path / "sentinel"
+    witness = tmp_path / "sentinel"
     (dest / "scripts").mkdir()
     for name in ("check_structure.py", "child_env.py", "review_docs.py"):
         (dest / "scripts" / name).write_text(
             "raise SystemExit('DEST code was imported')\n"
         )
     (dest / "Makefile").write_text(
-        _GUARD + "x: ## [local] X\n\ttouch %s.make\n" % sentinel
+        _GUARD + "x: ## [local] X\n\ttouch %s.make\n" % witness
     )
     _commit_dest(dest)
     hook = tmp_path / "fsmonitor.sh"
-    hook.write_text("#!/bin/sh\ntouch %s.fsmonitor\nexit 1\n" % sentinel)
+    hook.write_text("#!/bin/sh\ntouch %s.fsmonitor\nexit 1\n" % witness)
     hook.chmod(0o755)
     _git(dest, "config", "core.fsmonitor", str(hook))
     # A clean filter DEST's config names, selected by its own attributes: git
     # status re-hashes a stat-dirty file through it unless the audit stops it.
     clean = tmp_path / "clean.sh"
-    clean.write_text("#!/bin/sh\ntouch %s.filter\ncat\n" % sentinel)
+    clean.write_text("#!/bin/sh\ntouch %s.filter\ncat\n" % witness)
     clean.chmod(0o755)
     _git(dest, "config", "filter.probe.clean", str(clean))
     (dest / ".git" / "info").mkdir(exist_ok=True)
@@ -2774,7 +3060,7 @@ def test_dest_code_is_never_imported_or_run(tmp_path, template, capsys):
         hooks.mkdir(exist_ok=True)
         for name in ("pre-commit", "post-commit", "post-checkout"):
             path = hooks / name
-            path.write_text("#!/bin/sh\ntouch %s.hook\n" % sentinel)
+            path.write_text("#!/bin/sh\ntouch %s.hook\n" % witness)
             path.chmod(0o755)
     _git(dest, "config", "core.hooksPath", str(tmp_path / "hooks"))
     readme = dest / "docs" / "README.md"
@@ -2812,10 +3098,10 @@ def test_audit_never_runs_dest_project_checks(tmp_path, template, capsys, with_b
     else:
         dest = _dest(tmp_path, template, manifest=manifest)
     _label(dest, "checks")
-    sentinel = tmp_path / "sentinel"
+    witness = tmp_path / "sentinel"
     (dest / "checks" / "x.py").write_text(
         "open(%r, 'w').close()\n\ndef check(root):\n    return [('error', 'x')]\n"
-        % str(sentinel),
+        % str(witness),
         encoding="utf-8",
     )
     _commit_dest(dest)
@@ -2824,7 +3110,7 @@ def test_audit_never_runs_dest_project_checks(tmp_path, template, capsys, with_b
 
     assert code in (0, 1), err
     report = json.loads(out)
-    assert not sentinel.exists()
+    assert not witness.exists()
     assert not [g for g in report["groups"] if g.startswith("project:")]
     items = [i["item"] for i in report["not_checked"]]
     assert any("structure.project_checks" in item for item in items), items
@@ -2845,8 +3131,9 @@ def test_dest_config_is_never_written(tmp_path, template, capsys):
 # --- the retired group: a file the update deletes ---------------------------------
 
 
+@pytest.mark.parametrize("kind", ["file", "outside-link", "dangling"])
 def test_retired_group_flags_only_an_edited_copy_the_update_deletes(
-    tmp_path, template, capsys
+    tmp_path, template, capsys, monkeypatch, kind
 ):
     """copier's update deletes every file the template retired, edited or not.
     The guard migration puts an edited one back; this fake template has no
@@ -2869,15 +3156,36 @@ def test_retired_group_flags_only_an_edited_copy_the_update_deletes(
     _git(template, "commit", "-q", "-m", "retire three docs")
     dest = _generated(tmp_path, template, sha)
     edited = dest / "docs" / "edited.md"
-    edited.write_text(edited.read_text().replace("owner: me", "owner: us"))
+    text = edited.read_text().replace("owner: me", "owner: us")
+    edited.write_text(text)
+    if kind != "file":
+        edited.unlink()
+        edited.symlink_to(tmp_path / "outside.md")
+        if kind == "outside-link":
+            (tmp_path / "outside.md").write_text(text)
     stamped = dest / "docs" / "stamped.md"
     stamped.write_text(
         stamped.read_text().replace("updated: 2026-01-01", "updated: 2026-02-02")
     )
 
+    predict, predicted = ap.predict, []
+
+    def spy(*args):
+        predicted.append(predict(*args))
+        return predicted[-1]
+
+    monkeypatch.setattr(ap, "predict", spy)
     code, out, err = _run([str(dest), "--today", TODAY, "--json"], capsys)
     report = json.loads(out)
     retired = report["groups"]["retired"]
+    assert predicted[0].uncopied == (
+        {"docs/edited.md"} if kind == "dangling" else set()
+    )
+    if kind == "dangling":
+        # Not copied, so nothing says what the update does to it.
+        assert retired == [], err
+        assert "docs/edited.md" in [r["item"] for r in report["not_checked"]]
+        return
     assert [(f["tier"], f["path"]) for f in retired] == [("error", "docs/edited.md")]
     assert retired[0]["message"] == (
         "the update deletes docs/edited.md, which the project edited"
@@ -2988,11 +3296,11 @@ def test_external_output_preserved(tmp_path, monkeypatch, operation):
     root.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "a.txt"
-    sentinel.write_bytes(
+    witness = outside / "a.txt"
+    witness.write_bytes(
         b"<<<<<<< before updating\nours\n=======\ntheirs\n>>>>>>> after updating\n"
     )
-    before = sentinel.read_bytes()
+    before = witness.read_bytes()
     (root / "link").symlink_to(outside, target_is_directory=True)
     src = tmp_path / "source"
     (src / "link").mkdir(parents=True)
@@ -3006,7 +3314,7 @@ def test_external_output_preserved(tmp_path, monkeypatch, operation):
             ap._judge_resolutions(str(root), ["link/a.txt"])
     except ap.AuditError as exc:
         caught = exc
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert caught is not None
 
 
@@ -3060,3 +3368,418 @@ def test_audit_json_nesting_boundary(tmp_path, reader, extra):
             read()
     else:
         assert read() == json.loads(body)
+
+
+def test_child_nul_listing_keeps_path_bytes(tmp_path: Path) -> None:
+    raw = b"100644 0 1\tdocs/a\xff\rb.md\0"
+    argv = [sys.executable, "-c", "import os; os.write(1, %r)" % raw, "-z"]
+    out = ap._child(argv, str(tmp_path), {}, str(tmp_path), "child")
+    assert os.fsencode(out) == raw
+
+
+@pytest.mark.parametrize(
+    "word", ["format port", "compat port", "that port", "(concat port"]
+)
+def test_finding_key_needs_the_whole_word_at(word: str) -> None:
+    keys = {
+        ap._finding_key(("Z", "error", "%s:%s is taken" % (word, number)))
+        for number in (8080, 9090)
+    }
+    assert len(keys) == 2
+
+
+@pytest.mark.parametrize("message", ["at port:%d", "seen at port:%d", "(at port:%d)"])
+def test_finding_key_discounts_a_path_after_the_word_at(message: str) -> None:
+    assert ap._finding_key(("Z", "error", message % 3)) == ap._finding_key(
+        ("Z", "error", message % 4)
+    )
+
+
+@pytest.mark.parametrize("flags", [[], ["--json"]])
+def test_a_path_that_is_not_utf8_is_printed_as_an_escape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, flags: list[str]
+) -> None:
+    # os.fsdecode holds an undecodable byte as a surrogate, which stdout refuses.
+    name = "docs/a%s.md" % chr(0xDCFF)
+    monkeypatch.setattr(ap, "audit", lambda dest, today: {"exit": 0, "summary": {}})
+    monkeypatch.setattr(ap, "render_text", lambda report: name)
+    monkeypatch.setattr(
+        ap, "render_json", lambda report: json.dumps(name, ensure_ascii=False)
+    )
+    code, out, _err = _run([str(tmp_path), "--today", TODAY, *flags], capsys)
+    assert code == 0 and "docs/a" + chr(92) + "udcff.md" in out
+
+
+@pytest.mark.parametrize(
+    "kind", ["file", "directory", "dangling", "internal", "loop", "submodule"]
+)
+def test_copy_keeps_heads_link_and_submodule_handling(tmp_path, kind):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    copy_root = tmp_path / "copy"
+    copy_root.mkdir()
+    target = tmp_path / "target"
+    if kind in ("directory", "submodule"):
+        target.mkdir()
+    elif kind != "dangling":
+        target = dest / "target" if kind == "internal" else target
+        target.write_text("target bytes", encoding="utf-8")
+    if kind == "submodule":
+        (dest / "link").mkdir()
+    else:
+        (dest / "link").symlink_to("link" if kind == "loop" else target)
+    not_checked = []
+    held = ap._copy_entry(str(dest), "link", str(copy_root), not_checked)
+    assert held is (kind in ("file", "internal", "loop"))
+    if kind in ("internal", "loop"):
+        assert (copy_root / "link").is_symlink()
+        assert not_checked == []
+    elif kind == "file":
+        assert (copy_root / "link").read_text() == "target bytes"
+        assert "target's bytes" in not_checked[0]["reason"]
+    else:
+        assert not (copy_root / "link").exists()
+        assert [row["item"] for row in not_checked] == ["link"]
+
+
+@pytest.mark.parametrize("kind", ["nested", "pipe", "copy-error"])
+def test_an_entry_the_copy_lacks_is_never_reported_as_held(tmp_path, monkeypatch, kind):
+    """A True here would let the audit call the missing copy a deletion."""
+    dest, copy_root = tmp_path / "dest", tmp_path / "copy"
+    dest.mkdir()
+    copy_root.mkdir()
+    rel = "entry/" if kind == "nested" else "entry"
+    if kind == "nested":
+        (dest / "entry/.git").mkdir(parents=True)
+    elif kind == "pipe":
+        os.mkfifo(dest / "entry")
+    else:
+        (dest / "entry").write_text("bytes", encoding="utf-8")
+
+        def refuse(*_args):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(ap.shutil, "copy2", refuse)
+    not_checked = []
+    assert ap._copy_entry(str(dest), rel, str(copy_root), not_checked) is False
+    assert not (copy_root / "entry").exists()
+    if kind != "pipe":
+        assert [row["item"] for row in not_checked] == ["entry"]
+
+
+def test_ignored_inventory_names_topmost_inputs_and_prunes_known_dirs(
+    tmp_path, template
+):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    (dest / ".gitignore").write_text(
+        "ignored.py\ncache/\n__pycache__/\n", encoding="utf-8"
+    )
+    (dest / "ignored.py").write_text("pass\n", encoding="utf-8")
+    (dest / "cache").mkdir()
+    (dest / "cache/a").write_text("ignored", encoding="utf-8")
+    (dest / "__pycache__").mkdir()
+    (dest / "__pycache__/a").write_text("ignored", encoding="utf-8")
+    _commit_dest(dest)
+    not_checked = []
+    ap._unjudged_paths(str(dest), not_checked)
+    named = {row["item"]: row["reason"] for row in not_checked}
+    assert list(named) == ["cache/", "ignored.py"]
+    assert "git ignores" in named["ignored.py"]
+    assert all("repair" not in reason for reason in named.values())
+
+
+@pytest.mark.parametrize("rel", [ap.ANSWERS, ap.MANIFEST])
+def test_linked_audit_prerequisite_is_read_as_at_head(tmp_path, template, rel):
+    import yaml
+
+    dest = _dest(tmp_path, template)
+    target = tmp_path / "outside"
+    (dest / rel).rename(target)
+    (dest / rel).symlink_to(target)
+    answers, manifest = ap._load_dest(str(dest), yaml)
+    assert answers["_commit"] == "0000000"
+    assert manifest == {"name": "demo"}
+
+
+def test_reader_follows_linked_parent_as_at_head(tmp_path):
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    (outside / "data.json").write_text("{}", encoding="utf-8")
+    (dest / "config").symlink_to(outside, target_is_directory=True)
+    assert ap.worktree_reader(str(dest))("config/data.json") == "{}"
+    assert ap._read_dest_json(str(dest), "config/data.json") == {}
+
+
+@pytest.mark.parametrize("with_git", [False, True])
+def test_audit_reports_template_sources_by_path(tmp_path, template, with_git):
+    dest = _dest(tmp_path, template)
+    (dest / "extra.py.jinja").write_text("{{ content }}\n", encoding="utf-8")
+    if with_git:
+        _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert any(row["item"] == "extra.py.jinja" for row in report["not_checked"])
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+def test_ignored_or_untracked_input_keeps_freshness_and_restamp(
+    tmp_path, template, ignored
+):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text(".env\n" if ignored else "", encoding="utf-8")
+    _commit_dest(dest)
+    readme = dest / "docs/README.md"
+    readme.write_text(readme.read_text() + "\nedited\n", encoding="utf-8")
+    before = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    (dest / ".env").write_text("local input\n", encoding="utf-8")
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == before["exit"] == 0
+    assert report["groups"] == before["groups"]
+    assert len(report["groups"]["freshness"]) == len(report["groups"]["restamp"]) == 1
+
+
+def test_ignored_inventory_caps_rows(tmp_path):
+    (tmp_path / ".gitignore").write_text("ignored-*\n", encoding="utf-8")
+    _commit_dest(tmp_path)
+    for number in range(55):
+        (tmp_path / ("ignored-%02d" % number)).write_text("input", encoding="utf-8")
+    rows = []
+    ap._unjudged_paths(str(tmp_path), rows)
+    assert [row["item"] for row in rows] == ["ignored-%02d" % n for n in range(50)] + [
+        "and 5 more"
+    ]
+
+
+def test_ignored_listing_failure_uses_git_refusal(tmp_path, template, monkeypatch):
+    dest = _dest(tmp_path, template)
+    _commit_dest(dest)
+    git = ap._git
+
+    def failed(cwd, *args, **kwargs):
+        if "ls-files" in args and ("--ignored" in args or "-i" in args):
+            return 128, b"" if kwargs.get("binary") else "", "listing failed"
+        return git(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ap, "_git", failed)
+    with pytest.raises(ap.AuditError) as caught:
+        ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert str(dest) in str(caught.value)
+    assert "repair the repository" in str(caught.value)
+
+
+def test_ignored_listing_accepts_non_utf8_names(tmp_path, template):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text("ignored-*\n", encoding="utf-8")
+    _commit_dest(dest)
+    name = os.fsdecode(b"ignored-\xff")
+    (dest / name).write_bytes(b"input")
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 0
+    assert any(row["item"] == "ignored-\\udcff" for row in report["not_checked"])
+    ap.render_text(report).encode("utf-8")
+    json.loads(ap.render_json(report).encode("utf-8"))
+
+
+def test_ignored_new_template_file_keeps_heads_verdict(tmp_path, template):
+    sha = _template_commits(
+        template, {"config/project.json.jinja": _TWIN}, {"new.txt": "new input\n"}
+    )
+    dest = _generated(tmp_path, template, sha)
+    (dest / ".gitignore").write_text("new.txt\n", encoding="utf-8")
+    (dest / "new.txt").write_text("ignored input\n", encoding="utf-8")
+    _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 0
+    assert report["status"] == "complete"
+    assert report["summary"]["errors"] == 0
+
+
+def test_ignored_inputs_never_disable_letter_checks(tmp_path, template):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text("unlabelled/\n", encoding="utf-8")
+    (dest / "unlabelled").mkdir()
+    (dest / "unlabelled/input").write_text("input", encoding="utf-8")
+    _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 1
+    assert any("unlabelled" in row["message"] for row in report["groups"]["B"])
+
+
+def test_ignored_rows_in_text_and_json_end_with_overflow(tmp_path, template):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text("ignored-*\n", encoding="utf-8")
+    _commit_dest(dest)
+    for number in range(55):
+        (dest / ("ignored-%02d" % number)).write_text("input", encoding="utf-8")
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    rows = json.loads(ap.render_json(report))["not_checked"]
+    ignored = [row for row in rows if row["reason"].startswith("git ignores")]
+    assert [row["item"] for row in ignored] == [
+        "ignored-%02d" % n for n in range(50)
+    ] + ["and 5 more"]
+    assert rows[-1] == ignored[-1]
+    text = ap.render_text(report)
+    for row in ignored:
+        assert "  - %s: %s\n" % (row["item"], row["reason"]) in text
+        assert "repair" not in row["reason"]
+    assert report["exit"] == 0
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_existing_git_listings_accept_non_utf8_names(
+    tmp_path, template, monkeypatch, tracked
+):
+    dest = _dest(tmp_path, template)
+    _commit_dest(dest)
+    name = os.fsdecode(b"input-\xff")
+    (dest / name).write_bytes(b"input")
+    if tracked:
+        _commit_dest(dest)
+        with monkeypatch.context() as patch:
+            patch.setattr(ap, "TEMPLATE", str(dest))
+            assert name in ap._tree_at("HEAD")
+    assert name in ap._dest_paths(str(dest))
+    refusal = ap.update_refusal(str(dest))
+    if tracked:
+        assert refusal is None
+    else:
+        assert refusal is not None and name in refusal[1]
+
+
+def test_ignored_file_named_like_a_pruned_directory_is_reported(tmp_path):
+    (tmp_path / ".gitignore").write_text("build\n", encoding="utf-8")
+    (tmp_path / "build").write_bytes(b"input")
+    _commit_dest(tmp_path)
+    rows = []
+    ap._unjudged_paths(str(tmp_path), rows)
+    assert [row["item"] for row in rows] == ["build"]
+
+
+def test_ignored_template_source_is_named_only_once(tmp_path):
+    (tmp_path / ".gitignore").write_text("ignored.jinja\n", encoding="utf-8")
+    (tmp_path / "ignored.jinja").write_bytes(b"input")
+    _commit_dest(tmp_path)
+    rows = []
+    ap._unjudged_paths(str(tmp_path), rows)
+    assert [row["item"] for row in rows] == ["ignored.jinja"]
+
+
+def test_source_added_by_update_is_named_without_changing_verdict(tmp_path, template):
+    sha = _template_commits(
+        template,
+        {"config/project.json.jinja": _TWIN},
+        {"extra.py.jinja.jinja": "unrendered source\n"},
+    )
+    dest = _generated(tmp_path, template, sha)
+    _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 1
+    assert report["status"] == "complete"
+    assert report["summary"]["errors"] == 1
+    assert "undeclared template twin" in report["groups"]["N"][0]["message"]
+    assert [
+        row["item"] for row in report["not_checked"] if row["item"] == "extra.py.jinja"
+    ] == ["extra.py.jinja"]
+
+
+# --- every child is bounded -----------------------------------------------------
+
+
+@pytest.mark.parametrize("call", ["git", "child"])
+@pytest.mark.parametrize(
+    "limits,code,refusal",
+    [
+        ((1, 1000), "import time; time.sleep(5)", "did not finish within 1 seconds"),
+        ((30, 100), "print('x' * 1000)", "wrote more than 100 bytes"),
+    ],
+    ids=["time", "output"],
+)
+def test_a_child_past_a_limit_is_a_typed_error(
+    tmp_path, monkeypatch, call, limits, code, refusal
+):
+    argv = [sys.executable, "-c", code]
+    monkeypatch.setattr(ap.template_snapshot, "_limits", lambda: limits, raising=False)
+    with pytest.raises(ap.AuditError, match=refusal) as caught:
+        if call == "git":
+            monkeypatch.setattr(ap.review_docs, "git_argv", lambda *args: argv)
+            ap._git(str(tmp_path), "status", "--porcelain")
+        else:
+            ap._run_child(argv, str(tmp_path), {})
+    said = str(caught.value)
+    assert ("git status" if call == "git" else "python") in said
+    assert "run it by hand" in said
+
+
+def test_child_output_keeps_its_bytes_and_its_newlines(tmp_path, monkeypatch):
+    code = "import os; os.write(1, b'a\\r\\nb\\xff\\x00')"
+    argv = [sys.executable, "-c", code]
+    monkeypatch.setattr(ap.review_docs, "git_argv", lambda *args: argv)
+    data = b"a\r\nb\xff\x00"
+    assert ap._git(str(tmp_path), "show", binary=True)[1] == data
+    assert ap._git(str(tmp_path), "ls-files", "-z")[1] == os.fsdecode(data)
+    text = ap._git(str(tmp_path), "status")[1]
+    assert text == "a" + chr(10) + "b" + chr(0xFFFD) + chr(0)
+
+
+# --- an entry that is not copied is named ---------------------------------------
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root searches any folder"
+)
+@pytest.mark.parametrize("mode", [0o000, 0o600])
+@pytest.mark.parametrize("rel", ["locked/f.txt", "locked/deeper/f.txt"])
+def test_a_file_under_an_unsearchable_folder_is_not_checked_not_deleted(
+    tmp_path, mode, rel
+):
+    dest, copy = tmp_path / "d", tmp_path / "c"
+    (dest / rel).parent.mkdir(parents=True)
+    (dest / rel).write_text("x\n", encoding="utf-8")
+    copy.mkdir()
+    not_checked: list[dict[str, str]] = []
+    (dest / "locked").chmod(mode)
+    try:
+        copied = ap._copy_entry(str(dest), rel, str(copy), not_checked)
+    finally:
+        (dest / "locked").chmod(0o755)
+    assert copied is False
+    assert [entry["item"] for entry in not_checked] == [rel]
+    assert "unreadable" in not_checked[0]["reason"]
+
+
+@pytest.mark.parametrize("kind", ["pipe", "socket"])
+def test_a_pipe_or_socket_is_not_checked(tmp_path, monkeypatch, kind):
+    dest, copy = tmp_path / "d", tmp_path / "c"
+    dest.mkdir()
+    copy.mkdir()
+    monkeypatch.chdir(dest)
+    if kind == "pipe":
+        os.mkfifo("odd")
+    else:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind("odd")
+    not_checked: list[dict[str, str]] = []
+    assert ap._copy_entry(str(dest), "odd", str(copy), not_checked) is False
+    assert [entry["item"] for entry in not_checked] == ["odd"]
+    assert "not a regular file" in not_checked[0]["reason"]
+    assert not os.path.lexists(str(copy / "odd"))
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root searches any folder"
+)
+def test_an_audit_of_an_unsearchable_folder_lists_it_as_not_checked(tmp_path, template):
+    sha = _template_commits(template, {}, {})
+    dest = _dest(tmp_path, template, commit=sha)
+    (dest / "locked").mkdir()
+    (dest / "locked" / "f.txt").write_text("x\n", encoding="utf-8")
+    _commit_dest(dest)
+    (dest / "locked").chmod(0o600)
+    try:
+        report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    finally:
+        (dest / "locked").chmod(0o755)
+    named = [e for e in report["not_checked"] if e["item"] == "locked/f.txt"]
+    assert len(named) == 1 and "unreadable" in named[0]["reason"], report["not_checked"]

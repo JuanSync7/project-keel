@@ -6,6 +6,8 @@ summary: Fails code that gets round the banned functions listed in pyproject.tom
 
 A `TID251` suppression with a reason is accepted. Names built at run time and unrelated
 objects are not judged. An empty policy or tree fails.
+
+test_banned_api_gate_proof.py plants each fault and stays in the template.
 """
 
 import ast
@@ -154,57 +156,6 @@ def banned_findings(root):
                 continue
             findings.append("%s:%d: TID251 banned API %s" % (path, node.lineno, name))
     return sorted(findings)
-
-
-def _project(tmp_path, text):
-    root = tmp_path / "project"
-    (root / "src").mkdir(parents=True)
-    # The fixture uses the real policy too: adding a banned API must exercise it.
-    (root / "pyproject.toml").write_bytes((_ROOT / "pyproject.toml").read_bytes())
-    (root / "src" / "probe.py").write_text(text, encoding="utf-8")
-    return root
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        'import functools\ngetattr(functools, "cache")\n',
-        'import functools as ft\ngetattr(ft, "lru_cache")\n',
-        "from functools import *\n",
-        'import functools\ngetattr(functools, "cache", None)\n',
-        'import functools\ngetattr(\n functools, "cache"\n)\n',
-        'import functools\ngetattr(functools, "cache")  # noqa: TID251\n',
-    ],
-)
-def test_literal_bypasses_are_findings(tmp_path, text):
-    findings = banned_findings(_project(tmp_path, text))
-    assert len(findings) == 1 and "src/probe.py:" in findings[0], findings
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "import functools\ngetattr(functools, name)\n",
-        'getattr(obj, "cache")\n',
-        'import functools\ngetattr(functools, "reduce")\n',
-        'import functools\ngetattr(functools, "cache")  # noqa: TID251 -- tests the adapter\n',
-        "from functools import *  # noqa: TID251 -- tests wildcard compatibility\n",
-        "text = 'getattr(functools, \"cache\")'\n",
-    ],
-)
-def test_dynamic_names_objects_and_reasoned_waivers_are_clean(tmp_path, text):
-    assert banned_findings(_project(tmp_path, text)) == []
-
-
-def test_policy_is_read_from_pyproject(tmp_path):
-    root = _project(tmp_path, 'import example\ngetattr(example, "blocked")\n')
-    (root / "pyproject.toml").write_text(
-        "[tool.ruff.lint.flake8-tidy-imports.banned-api]\n"
-        '"example.blocked".msg = "fixture policy"\n',
-        encoding="utf-8",
-    )
-    findings = banned_findings(root)
-    assert len(findings) == 1 and "example.blocked" in findings[0], findings
 
 
 def test_tree_has_no_literal_banned_api_bypasses():

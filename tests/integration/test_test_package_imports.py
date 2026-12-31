@@ -2,8 +2,7 @@
 title: Integration — test packages cannot shadow project imports
 summary: Fail when a test package shadows a module or package in scripts, src or a root a test module or conftest adds to sys.path; unresolved path expressions fail with their source location.
 
-The cases that plant each fault are in test_test_package_imports_proof.py, which stays
-in the template.
+test_test_package_imports_proof.py plants each fault and stays in the template.
 """
 
 import ast

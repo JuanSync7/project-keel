@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 import config_loader  # noqa: E402
 import optional_import  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
 # These are the only two environment gaps the check recognises: one of these
@@ -65,7 +65,10 @@ def main(argv=None) -> int:
         description="Generate the AAD JSON Schema from the model"
     )
     ap.add_argument(
-        "--out", default=None, help="output path (default: agent_surface.schema)"
+        "--out",
+        type=path_argument,
+        default=None,
+        help="output path (default: agent_surface.schema)",
     )
     ap.add_argument(
         "--check",

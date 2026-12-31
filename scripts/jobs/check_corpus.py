@@ -3,7 +3,7 @@
 title: Check corpus job
 kind: script
 layer: n/a
-summary: Deterministic: validate wiki/corpus.json integrity and that build is reproducible. An unlistable visibility-chain directory or an unreadable corpus source exits CONFIG naming that directory or source.
+summary: Empty corpora fail validation; negative link limits exit USAGE. Deterministic: validate wiki/corpus.json integrity and that build is reproducible. An unlistable visibility-chain directory or an unreadable corpus source exits CONFIG naming that directory or source.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,10 +24,11 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import config_loader  # noqa: E402
 from build_corpus import build_corpus, config_fault  # noqa: E402
 from check_structure import VISIBILITY_ORDER  # noqa: E402
+from child_env import ChildEnvError, build_child_env  # noqa: E402
 from corpus_level import ChainWalkRefused, shape_fault  # noqa: E402
 from corpus_vocabulary import OWNER_SOURCES  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from link_corpus import link_corpus  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
+from link_corpus import DEFAULT_MAX_LINKS, link_corpus  # noqa: E402
 
 # Allowed enum values for the corpus contract (CONVENTIONS section 11/12).
 KINDS = {"doc", "section", "module", "symbol"}
@@ -128,6 +130,8 @@ def validate(corpus: dict) -> list:
     nodes = corpus.get("nodes")
     if not isinstance(nodes, list):
         return errs + ["'nodes' missing or not a list"]
+    if not nodes:
+        return errs + ["'nodes' is empty; no corpus nodes were judged"]
 
     # Retrieval's shared shape check runs before hashing ids, sorting tags or
     # following edges, so malformed JSON fields become findings, not crashes.
@@ -259,6 +263,33 @@ def _fresh(root: str, max_links: int) -> dict:
     return link_corpus(build_corpus(root), max_links=max_links)
 
 
+# The second build's program: scripts/jobs, the root and the link limit are argv.
+_SECOND_BUILD = (
+    "import sys; sys.path.insert(0, sys.argv[1]); import check_corpus as c; "
+    "sys.stdout.write(c._dumps(c._fresh(sys.argv[2], int(sys.argv[3]))))"
+)
+
+
+def _rebuilt(root: str, max_links: int) -> "subprocess.CompletedProcess[str] | None":
+    """A fresh build printed by a child under its own random PYTHONHASHSEED:
+    one process iterates a set in one order, so two builds inside it cannot
+    differ by it. None where config/project.json is absent, since no child may
+    start without its allowlist."""
+    try:
+        env = build_child_env(extra={"PYTHONHASHSEED": "random"})
+    except ChildEnvError as exc:
+        if isinstance(config_loader.refusal_cause(exc), config_loader.ConfigAbsent):
+            return None
+        raise
+    return subprocess.run(
+        [sys.executable, "-B", "-c", _SECOND_BUILD, _HERE, root, str(max_links)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+        env=env,
+    )
+
+
 def _invalid(what, count):
     """The line a red run ends on, after its ERROR lines."""
     return report(
@@ -277,12 +308,25 @@ def main(argv=None) -> int:
     ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
     ap.add_argument(
         "--corpus",
+        type=path_argument,
         default=None,
         help="validate this existing corpus file instead of a fresh "
         "build; also warns if it is stale vs a fresh build",
     )
-    ap.add_argument("--max-links", type=int, default=8, help="max edges per node")
+    ap.add_argument(
+        "--max-links",
+        type=int,
+        default=DEFAULT_MAX_LINKS,
+        help="max edges per node (nonnegative)",
+    )
     args = ap.parse_args(argv)
+    if args.max_links < 0:
+        return report(
+            ExitCode.USAGE,
+            "check_corpus: --max-links is negative",
+            "--max-links",
+            "pass a nonnegative integer",
+        )
     if not os.path.isdir(args.root):
         return report(
             ExitCode.USAGE,
@@ -292,6 +336,13 @@ def main(argv=None) -> int:
         )
     try:
         return _check(args)
+    except ChildEnvError as exc:
+        return report(
+            ExitCode.CONFIG,
+            "check_corpus: the second build's environment is refused",
+            str(exc),
+            "fix config/project.json child_env, then rerun",
+        )
     except ChainWalkRefused as exc:
         return report(
             ExitCode.CONFIG,
@@ -310,8 +361,9 @@ def main(argv=None) -> int:
 
 
 def _check(args: argparse.Namespace) -> int:
-    """Validate --corpus, or build fresh twice and validate and compare; a
-    refused config value raises config_loader.ConfigError to main."""
+    """Validate --corpus, or build fresh twice (the second in a child under
+    another hash seed) and validate and compare; a refused config value raises
+    config_loader.ConfigError to main."""
 
     # How many ERROR lines were written; the last line of a red run counts them.
     problems = 0
@@ -366,8 +418,24 @@ def _check(args: argparse.Namespace) -> int:
     for m in errs:
         sys.stderr.write("ERROR check_corpus: %s\n" % m)
     problems += len(errs)
-    second = _fresh(args.root, args.max_links)
-    if _dumps(first) != _dumps(second):
+    second = _rebuilt(args.root, args.max_links)
+    if second is None:
+        sys.stderr.write(
+            "WARN  check_corpus: config/project.json is absent, so both builds ran "
+            "in this process and a result that follows hash order is not seen\n"
+        )
+        if _dumps(first) != _dumps(_fresh(args.root, args.max_links)):
+            sys.stderr.write(
+                "ERROR check_corpus: build is NOT deterministic (two builds differ)\n"
+            )
+            problems += 1
+    elif second.returncode != 0:
+        sys.stderr.write(second.stderr)
+        sys.stderr.write(
+            "ERROR check_corpus: the second build failed, so determinism is unproven\n"
+        )
+        problems += 1
+    elif _dumps(first) != second.stdout:
         sys.stderr.write(
             "ERROR check_corpus: build is NOT deterministic (two builds differ)\n"
         )
@@ -382,7 +450,16 @@ def _check(args: argparse.Namespace) -> int:
     # Present-but-stale is an ERROR. scripts/refresh.py rebuilds it before a gate;
     # a check that writes is not a check, so nothing here does.
     local = os.path.join(args.root, "wiki", "corpus.json")
-    if not os.path.exists(local):
+    # Only a missing file is absent: a dangling link or a path that cannot be
+    # searched goes to the read below, which names why.
+    try:
+        os.lstat(local)
+        absent = False
+    except FileNotFoundError:  # noqa: DROP001 -- absent is a reported state, printed below
+        absent = True
+    except OSError:  # noqa: DROP001 -- the read below meets the same error and names it
+        absent = False
+    if absent:
         print(
             "check_corpus: no local wiki/corpus.json yet (generated view) -- "
             "agents build one with `make site-data`"

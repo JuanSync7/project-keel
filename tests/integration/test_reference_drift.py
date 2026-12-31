@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import check_structure as cs  # noqa: E402
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
 from test_doc_drift import (  # noqa: E402
     DocDriftConfigError,
@@ -275,17 +276,29 @@ def row_covers(segments, path):
     )
 
 
+def _open_map(row):
+    """A row for a map keel ships empty: its one row describes an entry whole."""
+    return row["Type"] in ("object", "any") and _first_span(row["Default"]) == "{}"
+
+
 def json_row_findings(doc, heading, rows, paths, exhaustive):
     """Each path matches exactly one row. With *exhaustive* (the template,
     where every key ships somewhere) each row matches a path unless it ships
     to keel maintainers only; without it (a generated project, whose answers
-    left some keys out) the rows need only cover the paths."""
+    left some keys out) the rows need only cover the paths, and a path inside a
+    map keel ships empty and the project filled is covered by that map's row."""
     findings = []
     if not paths:
         return ["%s: `## %s` is judged over zero key paths" % (doc, heading)]
     parsed = [(row, row_segments(row["key"])) for row in rows]
     for path in sorted(paths):
         hits = [row["key"] for row, segs in parsed if row_matches(segs, path)]
+        if not hits and not exhaustive:
+            hits = [
+                row["key"]
+                for row, segs in parsed
+                if _open_map(row) and row_covers(segs, path)
+            ]
         if len(hits) != 1:
             findings.append(
                 "%s: `## %s` key path %s matches %d rows (%s); it must match exactly one"
@@ -753,18 +766,21 @@ def env_readers(root, manifest):
 def env_unjudged(root, manifest):
     """Each unjudged environment site outside the loader or an exact counted
     config_reads.generic exception. A changed count exposes every site; a
-    stale code-root exception with zero sites is a finding too."""
+    stale code-root exception with zero sites is a finding too. A packaged
+    copy that verifies as current is judged as its source."""
     excused = (manifest.get("config_reads") or {}).get("generic") or {}
     roots = [r for r in cs.CODE_ROOTS if (Path(root) / r).is_dir()]
+    copies = child_env_copy.current_sources(str(root), manifest)
     found = []
     for path in _py_files(root, roots):
         if _TEST_MODULE.match(path.name):
             continue
         rel = path.relative_to(root).as_posix()
-        if rel == _LOADER:
+        source = copies.get(rel, rel)
+        if source == _LOADER:
             continue
         _names, unjudged = st.python_env_reads(path)
-        entry = excused.get(rel)
+        entry = excused.get(source)
         if entry is not None and len(unjudged) == entry["sites"]:
             continue
         if entry is not None and not unjudged:

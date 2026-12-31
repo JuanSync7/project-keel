@@ -1,0 +1,1 @@
+- `scripts/apply_refactor.py` refuses a spec whose second run would turn a file into a third text, and matches a spec written with CRLF newlines.

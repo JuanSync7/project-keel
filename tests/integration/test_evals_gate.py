@@ -504,9 +504,8 @@ def _no_git_on_path(tmp_path, env):
 
 
 @pytest.mark.parametrize("absent", ["no-repository", "git-not-installed", "both"])
-def test_no_git_and_no_repository_still_run_and_write_the_report(tmp_path, absent):
-    """The two "no git" answers keep their path: with nothing tracked there is
-    no tree to dirty, so the ignore rule has nothing to protect."""
+def test_missing_git_is_safe_only_outside_a_repository(tmp_path, absent):
+    """Only repository absence proves there is no tracked tree to dirty."""
     repo, env = build_scratch(tmp_path)
     env = dict(env, GIT_CEILING_DIRECTORIES=str(tmp_path))
     if absent in ("no-repository", "both"):
@@ -514,5 +513,10 @@ def test_no_git_and_no_repository_still_run_and_write_the_report(tmp_path, absen
     if absent in ("git-not-installed", "both"):
         env = _no_git_on_path(tmp_path, env)
     out = _run_apart(repo, env)
+    if absent == "git-not-installed":
+        assert out.returncode == 2, out.stderr
+        assert "git is not installed" in out.stderr
+        assert not report_path(repo).exists()
+        return
     assert out.returncode == 0, out.stderr
     assert read_report(repo)["result"] == "pass"

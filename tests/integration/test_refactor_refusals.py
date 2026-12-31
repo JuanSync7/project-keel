@@ -26,7 +26,15 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import apply_refactor as ar  # noqa: E402
 
 pytestmark = pytest.mark.integration
-_CASES = ["find", "protected", "lock", "journal", "config"]
+_CASES = [
+    "find",
+    "protected",
+    "lock",
+    "lock-find",
+    "journal",
+    "config",
+    "policy",
+]
 # Refused after the startup journal check, so the tool can vouch for the tree.
 _CHECKED = ("find", "protected")
 _ORIGINAL, _EDITED = b"keep = 1\n", b"keep = 2\n"
@@ -98,7 +106,7 @@ def refusal(tmp_path, monkeypatch, request):
         "edits": [
             {
                 "file": "m.py",
-                "find": "absent" if case == "find" else "keep = 1",
+                "find": "absent" if case in ("find", "lock-find") else "keep = 1",
                 "replace": "keep = 2",
             }
         ]
@@ -107,8 +115,10 @@ def refusal(tmp_path, monkeypatch, request):
         "find": "find text not present",
         "protected": "is protected by",
         "lock": "is locked; retry",
+        "lock-find": "is locked; retry",
         "journal": "preserve the journal",
         "config": "config/project.json",
+        "policy": "protected_paths",
     }[case]
     with ExitStack() as stack:
         if case == "protected":
@@ -116,7 +126,10 @@ def refusal(tmp_path, monkeypatch, request):
             (tmp_path / "AGENTS.md").write_bytes(target.read_bytes())
         elif case == "config":
             config.write_text("{")
-        elif case in ("lock", "journal"):
+        elif case == "policy":
+            manifest["agents"]["protected_paths"] = {}
+            config.write_text(json.dumps(manifest))
+        elif case in ("lock", "lock-find", "journal"):
             evidence = tmp_path / ".evidence"
             evidence.mkdir()
             if case == "journal":

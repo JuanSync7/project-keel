@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -61,6 +61,10 @@ the directory taxonomy is **[`CONVENTIONS.md`](CONVENTIONS.md)**; read it first.
 - copier, at the version floor
   [generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) states, to
   generate or update a project.
+- shellcheck, shfmt and bats, the tools `config/project.json` `shell.linter`,
+  `shell.formatter` and `shell.test_runner` name, once the project has a shell
+  script and `shell.enabled` is `true`; keel installs none of them
+  ([shell-style.md](docs/guides/shell-style.md)).
 
 ## Quickstart
 

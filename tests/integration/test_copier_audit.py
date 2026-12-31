@@ -18,6 +18,7 @@ committed on top. A dirty checkout would never reach copier's 3-way path. copier
 prunes this file from every project.
 """
 
+import datetime
 import json
 import os
 import re
@@ -178,6 +179,56 @@ def _owed(report, group):
 
 def _letters(report):
     return report["summary"]["checks_run"]
+
+
+def test_cli_names_ignored_inputs_and_template_sources(tmp_path):
+    dest = tmp_path / "project"
+    (dest / "config").mkdir(parents=True)
+    (dest / "src").mkdir()
+    (dest / "config/project.json").write_text("{}\n", encoding="utf-8")
+    (dest / ".copier-answers.yml").write_text(
+        yaml.safe_dump({"_src_path": str(_ROOT), "_commit": "unresolvable"}),
+        encoding="utf-8",
+    )
+    (dest / ".gitignore").write_text("src/ignored.py\n", encoding="utf-8")
+    (dest / "src/ignored.py").write_text("pass\n", encoding="utf-8")
+    (dest / "src/source.py.jinja").write_text("{{ content }}\n", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "data.py").write_text("outside bytes\n", encoding="utf-8")
+    (dest / "src/link.py").symlink_to(outside / "data.py")
+    (dest / "src/linked").symlink_to(outside, target_is_directory=True)
+    env = dict(os.environ, **hermetic_git.git_env_vars(tmp_path))
+    _git(dest, "init", "-q", env=env)
+    _git(dest, "add", "-A", env=env)
+    _git(dest, "commit", "-q", "-m", "audit inputs", env=env)
+    sha = _git(dest, "rev-parse", "HEAD", env=env).strip()
+    _git(
+        dest,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        "160000," + sha + ",module",
+        env=env,
+    )
+    before = _tree(dest)
+    result = _audit(dest, datetime.date(2026, 12, 25), tmpdir=tmp_path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    named = {row["item"]: row["reason"] for row in report["not_checked"]}
+    assert {
+        "src/ignored.py",
+        "src/source.py.jinja",
+    } <= named.keys()
+    assert all(
+        "not judged" in named[path]
+        for path in (
+            "src/ignored.py",
+            "src/source.py.jinja",
+        )
+    )
+    assert _tree(dest) == before
+    assert (outside / "data.py").read_text(encoding="utf-8") == "outside bytes\n"
 
 
 @pytest.fixture(scope="module")

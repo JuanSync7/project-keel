@@ -200,6 +200,13 @@ _exclude:
   - "tests/integration/test_transport_edges.py"
   - "tests/integration/test_update_without_app.py"
   - "tests/integration/test_write_guard.py"
+  # The end-to-end runs of the document reviewer and the practice refactorer,
+  # their commands and stop hooks, with the tools and the model replaced on
+  # scratch trees. tests/unit/agents ships and judges each agent's steps.
+  - "tests/integration/test_agent_resume_approval.py"
+  - "tests/integration/test_agent_stop_exits.py"
+  - "tests/integration/test_doc_reviewer.py"
+  - "tests/integration/test_practice_refactor.py"
   # Never shipped: split from test_idempotence.py, which does ship.
   - "tests/integration/test_idempotence_keel.py"
   # The other half of a gate that ships: `test_<name>.py` judges the project's
@@ -245,6 +252,10 @@ _exclude:
   # project's added documents may rightly rank above them. Never shipped, so no
   # `_migrations` removal.
   - "tests/integration/test_corpus_ranking.py"
+  # Keel tests its own suite on a second Python release; a project chooses its own
+  # coverage. Never shipped, so no `_migrations` removal.
+  - "tests/integration/test_python_next_wiring.py"
+  - ".github/workflows/python-next.yml"
   # Answer-driven pruning: keep only the chosen frontend stack (the two reference
   # apps are self-contained under src/frontend/<stack>/, so pruning one is clean).
   - "{% if frontend_stack != 'react-vite' %}src/frontend/react-vite{% endif %}"
@@ -280,6 +291,8 @@ _exclude:
   # modules) goes with it.
   - "{% if 'grpc' not in transports %}tests/unit/api/test_grpc_server.py{% endif %}"
   - "{% if 'edge_nginx' not in transports %}api/edge_nginx{% endif %}"
+  # The test that reads that add-on's nginx.conf leaves with it.
+  - "{% if 'edge_nginx' not in transports %}tests/unit/api/test_edge_nginx.py{% endif %}"
   # Containers hold labels only: no target, config block or test depends on them.
   # On update copier deletes old labels before migrations. The prune job restores
   # missing HEAD labels when project files stay, without replacing occupied paths.
@@ -393,9 +406,11 @@ backend_python:
   # the JSON/TOML strings even where PEP 440 permits it as whitespace.
   validator: |-
     {%- set digits = '0123456789' -%}
-    {%- set ns = namespace(op='', ok=true, unjudged=[], spec=[], specs=[], candidates=[[3, 10, 0]], possible=false) -%}
+    {%- set ns = namespace(op='', ok=true, unjudged=[], spec=[], specs=[], candidates=[[3, 10, 0]], possible=false, empty=false) -%}
     {%- for raw in backend_python.split(',') -%}
       {%- set clause = raw | trim(' ') -%}
+      {# requires-python takes the answer as typed, and ruff refuses an empty clause. #}
+      {%- if not clause and backend_python -%}{%- set ns.empty = true -%}{%- endif -%}
       {%- if clause -%}
         {%- set ns.op = '' -%}
         {%- for op in ['~=', '==', '!=', '<=', '>=', '<', '>'] -%}
@@ -425,10 +440,13 @@ backend_python:
         {%- endif -%}
       {%- endif -%}
     {%- endfor -%}
+    {%- if ns.empty -%}
+    backend_python has an empty clause; remove the leading, doubled or trailing comma.
+    {% endif -%}
     {%- for raw in ns.unjudged -%}
     backend_python clause {{ raw | tojson | replace('\\u003e', '>') | replace('\\u003c', '<') }}: cannot judge it; answer with one of ~= == != <= >= < > and up to three ASCII-digit parts, with a trailing .* only after == or != (at least two parts after ~=). Use ASCII spaces only around a clause or between its operator and version, never inside the version.
     {% endfor -%}
-    {%- if not ns.unjudged -%}
+    {%- if not ns.unjudged and not ns.empty -%}
       {# A nonempty release interval starts at the floor, a clause boundary,
          or the release just after an excluded point or wildcard prefix. #}
       {%- for py in ns.candidates if py >= [3, 10, 0] -%}
@@ -480,6 +498,7 @@ toolchain_python:
       {%- endif -%}
       {%- for raw in backend_python.split(',') -%}
         {%- set clause = raw | trim(' ') -%}
+        {%- if not clause and backend_python -%}{%- set ns.unjudged = ns.unjudged + ['(empty)'] -%}{%- endif -%}
         {%- if clause -%}
           {%- set ns.op = '' -%}
           {%- for op in ['~=', '==', '!=', '<=', '>=', '<', '>'] -%}
@@ -684,6 +703,8 @@ _migrations:
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "tests/unit/api/test_grpc_server.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'grpc' not in transports }}"
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/edge_nginx", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' and 'edge_nginx' not in transports }}"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "tests/unit/api/test_edge_nginx.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'edge_nginx' not in transports }}"
   # Mirror the surface exclusion; keep project-authored and edited files.
   # Prune removes labels last after other removals succeed; a surviving file

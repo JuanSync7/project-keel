@@ -4,10 +4,15 @@ kind: tests
 layer: n/a
 summary: Proves that the gate on what the test gates cover catches each planted fault: code too new for the oldest Python, a test that skips in silence, and an imported package that installing `.[dev]` does not bring.
 
+It also plants a frontend option hidden in a comment, a hook entry the gate cannot read
+and a tool pin that is not an exact requirement.
+
 The sources, Makefiles and requirements are made up. The gate itself,
 test_gate_scope.py, ships to projects; its proof stays in the template (ADR K-0033).
 """
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,13 +24,19 @@ sys.path.insert(0, str(_ROOT / "tests"))
 import test_gate_scope as gate  # noqa: E402
 from test_gate_scope import (  # noqa: E402
     _brought_by,
+    _dev_pins,
     _floor_exempt,
     _floor_message,
     _floor_report,
     _folded_ast_uses,
     _imported_names,
+    _old_python3,
     _old_python_safe,
+    _option,
+    _python3_hook_commands,
+    _ruff_hook_revs,
     _silent_skip_calls,
+    _too_new_syntax,
 )
 
 import optional_deps  # noqa: E402
@@ -323,6 +334,12 @@ def test_floor_message_branch_choice_without_make(tmp_path, template, target):
         ('import pytest\npytest.importorskip("x", reason="langgraph")\n', [2]),
         ('import pytest\npytest.importorskip(\n    "x"\n)\n', [2]),
         ('import pytest\npytest.importorskip(modname="x")\n', [2]),
+        ('import pytest\nf, g = pytest.importorskip, 1\nf("x")\n', [3]),
+        ('import pytest\nfor s in (pytest.importorskip,):\n    s("x")\n', [3]),
+        ('import pytest\ngetattr(pytest, "importorskip")("x")\n', [2]),
+        ('import pytest\n(s := pytest.importorskip)("x")\n', [2]),
+        ('from pytest import *\nimportorskip("x")\n', [2]),
+        ('import pytest\n[s("x") for s in [pytest.importorskip]]\n', [2]),
     ],
 )
 def test_silent_skip_judges_code(text, lines):
@@ -428,6 +445,7 @@ def test_check_range_selection_respects_copier_exclusions(tmp_path, monkeypatch)
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     (scripts / "check_structure.py").write_text("def check_Z(): pass\n")
+    (scripts / "README.md").write_text("checks A" + "-Z\n")
     private = tmp_path / "docs" / "private"
     private.mkdir(parents=True)
     record = private / "record.md"
@@ -439,3 +457,275 @@ def test_check_range_selection_respects_copier_exclusions(tmp_path, monkeypatch)
     config.write_text('_exclude: ["scripts/"]\n')
     with pytest.raises(AssertionError, match="record.md"):
         gate.test_every_shipped_description_of_the_gate_names_the_real_check_range()
+
+
+@pytest.mark.parametrize("texts", [[], [("README.md", "No range here\n")]])
+def test_check_range_scan_refuses_empty_sources_or_claims(tmp_path, monkeypatch, texts):
+    import test_doc_drift
+
+    (tmp_path / "copier.yml").touch()
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/check_structure.py").write_text("def check_Z(): pass\n")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    monkeypatch.setattr(test_doc_drift, "shipped_sources", lambda root: (texts, []))
+    with pytest.raises(AssertionError, match="no .*sources|no .*claims"):
+        gate.test_every_shipped_description_of_the_gate_names_the_real_check_range()
+
+
+def test_check_range_scan_reads_labels_after_z(tmp_path, monkeypatch):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/check_structure.py").write_text(
+        "def check_Z(): pass\ndef check_AA(): pass\n"
+    )
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert gate._highest_check_letter() == "AA"
+
+
+@pytest.mark.parametrize(
+    "source,key,expected",
+    [
+        ("// forbidOnly: true\nforbidOnly: false", "forbidOnly", "false"),
+        (
+            "/* passWithNoTests: false */ passWithNoTests: true",
+            "passWithNoTests",
+            "true",
+        ),
+        ("// forbidOnly: true", "forbidOnly", None),
+        ("/* forbidOnly: true */", "forbidOnly", None),
+        ('url: "http:///path/*literal*/", forbidOnly: true', "forbidOnly", "true"),
+        ('testDir: "a//b", /* why */ forbidOnly: true', "testDir", '"a//b"'),
+        (
+            "a: `one\ntwo`, // forbidOnly: true\nforbidOnly: false",
+            "forbidOnly",
+            "false",
+        ),
+        (
+            "a: 'one\\\ntwo', // forbidOnly: true\nforbidOnly: false",
+            "forbidOnly",
+            "false",
+        ),
+    ],
+)
+def test_frontend_options_ignore_comment_shadows(source, key, expected):
+    assert _option(source, key) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "const r = /[\"']/\n// forbidOnly: true\nforbidOnly: false",
+        "const r = /'/\n// forbidOnly: true\nforbidOnly: false",
+        "name: 'unterminated",
+        "name: `unterminated",
+    ],
+)
+def test_an_unterminated_quote_in_a_frontend_config_fails_loudly(source):
+    with pytest.raises(ValueError):
+        _option(source, "forbidOnly")
+
+
+@pytest.mark.parametrize(
+    "hook",
+    [
+        '  entry: "python3 a.py"\n',
+        "  entry: 'python3 a.py --check'\n",
+        "- entry: python3 a.py\n",
+        "  - {id: a, entry: python3 a.py, language: system}\n",
+        "  entry:\n    python3 a.py\n",
+        "  entry: >-\n    python3 a.py\n",
+        "  entry: |  # why\n    python3 a.py\n",
+        "  entry: python3\n    a.py\n",
+        "  entry: python3 scripts/project_python.py\n    a.py\n",
+        "  entry: python3 a.py\n    # a note\n\n    --check\n",
+        "  entry: [python3, a.py]\n",
+        "  entry:\n  - python3\n  - a.py\n",
+        '  "entry": python3 a.py\n',
+        "  entry: bash -c 'true # ' python3 a.py\n",
+    ],
+)
+def test_a_python3_hook_the_gate_cannot_read_fails(hook):
+    with pytest.raises(AssertionError, match="on one line"):
+        _python3_hook_commands(hook)
+
+
+def test_the_one_readable_python3_hook_form():
+    text = (
+        "# entry: python3 commented.py\n"
+        "- id: python3-compat\n"
+        "  args: [--target, python3]\n"
+        "  files: ^python3/\n"
+        "  entry: python3.11 b.py\n"
+        "- id: a\n"
+        "  name: runs under python3\n"
+        "  entry: python3 a.py --check  # python3 here is a note\n"
+        "  language_version: python3\n"
+        "  language: system\n"
+    )
+    assert _python3_hook_commands(text) == [["python3", "a.py", "--check"]]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(x, /): pass\n",
+        'x = 1\nprint(f"{x=}")\n',
+        "match x:\n    case 1: pass\n",
+        "with (open('a') as a, open('b') as b): pass\n",
+        "value = {} | {}\n",
+        "value = dict(a=1) | dict(b=2)\n",
+        'value = f"{dict(a=1)=}"\n',
+        "def f(a):\n    return 1, *a\n",
+        "def f(a):\n    return *a,\n",
+        "def f(a):\n    yield (1), *a\n",
+        "for x in *a, *b:\n    pass\n",
+        "for x in lambda a=1: a, *b:\n    pass\n",
+        "def f(b):\n    return lambda a=1: a, *b\n",
+        "@a[0]\ndef f(): pass\n",
+        "@a().b\nclass C: pass\n",
+        "for x in a:\n    try:\n        pass\n    finally:\n        continue\n",
+        "while a:\n    try:\n        pass\n    finally:\n        if a:\n            continue\n",
+    ],
+)
+def test_old_python_scan_rejects_later_grammar_and_literal_apis(tmp_path, source):
+    path = tmp_path / "entry.py"
+    path.write_text(source)
+    assert _too_new_syntax(path), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "value = 1 | 2\n",
+        "value = {1} | {2}\n",
+        'value = "literal.removeprefix()"\n',
+        "with (open('a')) as a: pass\n",
+        "with (open('a')), open('b'): pass\n",
+        'value = f"{dict(a=1)}"\n',
+        'value = f"{1 == 2}"\n',
+        'value = f"{1:1=2}"\n',
+        "def f(a):\n    return (1, *a)\n",
+        "def f(a):\n    return f(1, *a), [*a]\n",
+        "def f(a):\n    x = yield\n    return x\n",
+        "for x in (*a, *b):\n    y = x in a, *b\n",
+        "@a.b\ndef f(): pass\n@a.b(c[0])\ndef g(): pass\n",
+        "try:\n    pass\nfinally:\n    for x in a:\n        continue\n",
+    ],
+)
+def test_old_python_scan_accepts_existing_operators_and_grouped_expressions(
+    tmp_path, source
+):
+    path = tmp_path / "entry.py"
+    path.write_text(source)
+    assert _too_new_syntax(path) == []
+
+
+@pytest.mark.parametrize(
+    "version,at_least,found",
+    [
+        ("3 10", (), True),
+        ("3 11", (), False),
+        ("3 8", (3, 8), True),
+        ("3 7", (3, 8), False),
+    ],
+)
+def test_old_python_probe_uses_the_declared_project_minimum(
+    tmp_path, monkeypatch, version, at_least, found
+):
+    (tmp_path / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.11"\n')
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    monkeypatch.setattr(os.path, "exists", lambda path: True)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args, 0, version + "\n", ""
+        ),
+    )
+    assert (_old_python3(at_least) is not None) is found
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        '# "mypy==2.1.0",\n"mypy>=1",',
+        '"mypy>=1",  # was "mypy==2.1.0"',
+        '"mypy==2.*",',
+        '"mypy==2.1.0,<3",',
+        '"mypy==2.1.0; python_version < \'3\'", "mypy>=1",',
+    ],
+    ids=["commented line", "trailing comment", "wildcard", "range", "marker"],
+)
+def test_a_pin_is_read_only_from_a_requirement(tmp_path, monkeypatch, items):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n[project.optional-dependencies]\ndev = [\n'
+        '"ruff==1.0",\n%s\n]\n' % items
+    )
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert _dev_pins() == {"ruff": "1.0"}
+
+
+@pytest.mark.parametrize("ending", ["", "/", ".git", ".git/"])
+def test_the_hook_rev_is_read_from_the_ruff_repository(tmp_path, monkeypatch, ending):
+    (tmp_path / ".pre-commit-config.yaml").write_text(
+        "repos:\n# ruff-pre-commit\n- repo: https://example.invalid/other\n"
+        "  rev: v9\n- repo: https://example.invalid/ruff-pre-commit%s\n  rev: v1.0\n"
+        % ending
+    )
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert _ruff_hook_revs() == ["1.0"]
+
+
+@pytest.mark.parametrize(
+    "statement, module",
+    [
+        ("from . import newer", "jobs/newer.py"),
+        ("from .. import newer", "newer.py"),
+        ("from ..pkg import newer", "pkg/newer.py"),
+        ("import pkg.newer", "pkg/newer.py"),
+        ("from pkg import newer", "pkg/__init__.py"),
+        ("from pkg.newer import name", "pkg/newer.py"),
+        ("import scripts.newer", "newer.py"),
+    ],
+)
+def test_every_import_form_reaches_the_module_it_loads(
+    tmp_path, monkeypatch, statement, module
+):
+    target = tmp_path / "scripts" / module
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("", encoding="utf-8")
+    entry = tmp_path / "scripts/jobs/entry.py"
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text(statement + "\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert target in gate._local_imports(entry)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "      entry: ./lint # replaces python3\n",
+        "  - id: lint  # entry: python3 was here\n",
+        '      entry: ./lint # "python3" was used\n',
+        "      entry: ./lint\t# replaces python3\n",
+    ],
+)
+def test_a_comment_does_not_make_a_python_hook(text):
+    assert _python3_hook_commands(text) == []
+
+
+@pytest.mark.parametrize(
+    "entry", ["sh -c 'echo \" #\"; python3 x.py'", '"a \\" #b"; python3 x.py']
+)
+def test_a_hash_inside_quotes_hides_no_python3(entry):
+    with pytest.raises(AssertionError, match="on one line"):
+        _python3_hook_commands("      entry: %s\n" % entry)
+
+
+@pytest.mark.parametrize("dots", [4, 100])
+def test_an_import_from_above_the_root_reaches_nothing(tmp_path, monkeypatch, dots):
+    (tmp_path / "newer.py").write_text("", encoding="utf-8")
+    entry = tmp_path / "root/scripts/jobs/entry.py"
+    entry.parent.mkdir(parents=True)
+    entry.write_text("from %s import newer\n" % ("." * dots), encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path / "root")
+    assert gate._local_imports(entry) == []

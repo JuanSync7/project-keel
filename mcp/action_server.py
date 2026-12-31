@@ -26,7 +26,7 @@ sys.path.insert(2, str(_ROOT / "scripts"))
 
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server  # noqa: E402
-from scripts import config_loader  # noqa: E402
+from scripts import config_loader, corpus_level  # noqa: E402
 from scripts.resource_limits import run_tool, tool_limits  # noqa: E402
 
 __all__ = ["build_action_server", "main"]
@@ -66,6 +66,38 @@ def _run_doer(root: str, args: list, limits_root: str | None = None) -> tuple:
     return proc.returncode, proc.stdout, proc.stderr
 
 
+def _in_name(char: str) -> bool:
+    """True when *char* can continue a file name."""
+    return char.isalnum() or char in ("-", "_")
+
+
+def _no_host_path(message: str, *roots: str) -> str:
+    """*message* with each of *roots* written as config_loader.checkout_name and
+    the home folder as ``~``, under the given and the resolved spelling. Only a
+    whole path is replaced, never part of a longer name, and every other
+    character stays."""
+    found = [(os.path.expanduser("~"), "~")]
+    found += [(root, config_loader.checkout_name(root)) for root in roots]
+    names = {}
+    for path, name in found:
+        for spelled in (path, os.path.realpath(path)):
+            # The filesystem root names no host folder and begins every path.
+            if os.path.dirname(spelled) != spelled:
+                names[spelled] = name
+    # Longest first: a checkout below the home folder is named as the checkout.
+    for path in sorted(names, key=len, reverse=True):
+        parts = message.split(path)
+        message = parts[0]
+        for left, right in (parts[i : i + 2] for i in range(len(parts) - 1)):
+            longer = (
+                _in_name(left[-1:])
+                or _in_name(right[:1])
+                or (right[:1] == "." and _in_name(right[1:2]))
+            )
+            message += (path if longer else names[path]) + right
+    return message
+
+
 def _check_out(tree: str, out: str) -> None:
     """ValueError unless *out* is the index path itself and no part of that
     path below *tree* is a symlink, which would send the write elsewhere. It
@@ -77,6 +109,16 @@ def _check_out(tree: str, out: str) -> None:
     entry = os.path.join(os.path.realpath(tree), *_INDEX.split("/"))
     if os.path.realpath(entry) != entry:
         raise ValueError("%s is reached through a symlink; refused" % _INDEX)
+
+
+def _checkout_root(root: str | None) -> str:
+    """Resolve the requested checkout, refusing an explicitly blank root."""
+    if isinstance(root, str) and not root.strip():
+        root = ""
+    tree, _ = corpus_level.checkout(
+        root, None, str(_ROOT), name=config_loader.checkout_name
+    )
+    return tree
 
 
 def build_action_server(
@@ -92,8 +134,8 @@ def build_action_server(
     ``limits_root`` is the checkout whose config bounds the doer (default:
     this one), made absolute at the same moment.
     """
-    tree = os.path.abspath(root or str(_ROOT))
-    limits = None if limits_root is None else os.path.abspath(limits_root)
+    tree = _checkout_root(root)
+    limits = None if limits_root is None else _checkout_root(limits_root)
 
     def rebuild_index(args: dict) -> dict:
         out = args.get("out", _INDEX)
@@ -106,7 +148,10 @@ def build_action_server(
             tree, ["--out", "-", "--link-base", link_base], limits
         )
         if rc != 0:
-            raise RuntimeError("rebuild_index failed: %s" % err.strip())
+            raise RuntimeError(
+                "rebuild_index failed: %s"
+                % _no_host_path(err.strip(), tree, str(_ROOT))
+            )
         n_bytes = len(content.encode("utf-8"))
         if not execute:
             return {
@@ -118,7 +163,10 @@ def build_action_server(
         # The doer does the write; the relative path keeps it inside the tree.
         rc, _, err = _run_doer(tree, ["--out", _INDEX], limits)
         if rc != 0:
-            raise RuntimeError("rebuild_index write failed: %s" % err.strip())
+            raise RuntimeError(
+                "rebuild_index write failed: %s"
+                % _no_host_path(err.strip(), tree, str(_ROOT))
+            )
         return {"executed": True, "target": out, "bytes": n_bytes}
 
     return ToolServer(
@@ -136,13 +184,17 @@ def build_action_server(
 
 def main(root: str | None = None) -> ExitCode:
     """Serve the action tools over stdio under *root*'s limits (this checkout
-    when None), the doer's included, until stdin ends or a stop signal; USAGE for a manifest hunk, CONFIG
+    when None), the doer's included, until stdin ends or a stop signal; USAGE for a blank root or manifest hunk, CONFIG
     for another refused setting or tool schema, before anything serves."""
     try:
+        root = _checkout_root(root)
         # Read once here so a refused tool limit stops the server before it
         # serves; each doer call reads it again, as a model call reads its own.
         tool_limits(root)
         run_stdio_server(build_action_server(limits_root=root), root=root)
+    except corpus_level.NotACheckout as exc:
+        what, on, next_step = exc.parts
+        return report(ExitCode.USAGE, what, on, next_step)
     except InvalidSchema as exc:
         return report(
             ExitCode.CONFIG,

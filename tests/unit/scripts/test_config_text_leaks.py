@@ -9,6 +9,7 @@ and the full traceback. The tree is not touched. In a generated project, a row w
 block the project lacks is skipped by name.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -532,7 +533,7 @@ def test_gate_evidence_hides_an_evidence_dir_in_a_red_record_line(
 ):
     monkeypatch.setattr(gate_evidence, "write_record", lambda *_args: None)
     monkeypatch.setattr(gate_evidence, "run_goals", lambda *_a, **_k: [])
-    monkeypatch.setattr(gate_evidence, "check_findings", lambda _root: [])
+    monkeypatch.setattr(gate_evidence, "check_findings", lambda _root: {})
     monkeypatch.setattr(gate_evidence, "_changed", lambda _root, _before: None)
     evidence_dir()
     _hides(capsys.readouterr().err, "/probe.json is red: ", "/probe.json (")
@@ -544,6 +545,45 @@ def test_gate_evidence_hides_an_evidence_dir_in_a_red_record_line(
         monkeypatch.setattr(gate_evidence, "write_record", broken)
         evidence_dir()
         _hides(capsys.readouterr().err, "/probe.json")
+
+
+def test_gate_evidence_hides_the_configured_text_of_a_goal_that_left_processes(
+    monkeypatch, capsys
+):
+    class Session:
+        def __init__(self, _grace):
+            pass
+
+        def wait_exit(self, _limit):
+            return 0
+
+        def settled(self):
+            return True, [(7, "/opt/%s --flag" % _AT), (8, "sleep 9")]
+
+        def held(self):
+            return True
+
+        def end(self):
+            pass
+
+    limits = gate_evidence.resource_limits
+    monkeypatch.setattr(limits, "ChildSession", Session)
+    monkeypatch.setattr(limits, "supervised", contextlib.nullcontext)
+    monkeypatch.setattr(limits, "start_child", lambda *_a, **_k: None)
+
+    (goal,) = gate_evidence.run_goals(
+        "make",
+        ["check"],
+        str(_ROOT),
+        _AT,
+        keep_going=False,
+        forward=["X=" + _AT],
+        dry_run=True,
+        grace=1,
+    )
+
+    assert goal["result"] == "fail"
+    _hides(capsys.readouterr().err, "`check` left processes", "8 sleep)")
 
 
 # --- scripts/shell_gate.py, scan_secrets.py, install_scanner.py -------------

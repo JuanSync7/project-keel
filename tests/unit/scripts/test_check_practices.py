@@ -101,8 +101,11 @@ def test_hot_path_with_slots_is_clean():
     assert cp.find_hotpath_no_slots(tree, markers) == []
 
 
-def test_hot_path_dataclass_slots_true_is_clean():
-    tree, markers = _hotpath("@dataclass(slots=True)\nclass Chunk:\n    x: int = 0\n")
+@pytest.mark.parametrize("decorator", ["dataclass", "dataclasses.dataclass"])
+def test_hot_path_dataclass_slots_true_is_clean(decorator):
+    tree, markers = _hotpath(
+        "@%s(slots=True)\nclass Chunk:\n    x: int = 0\n" % decorator
+    )
     assert cp.find_hotpath_no_slots(tree, markers) == []
 
 
@@ -115,8 +118,8 @@ def test_unmarked_class_is_never_flagged():
 
 
 def test_acquire_outside_with_is_flagged():
-    """Matches the last dotted segment, so 'torch.cuda.stream' catches stream()."""
-    tree = ast.parse("def f():\n    s = stream()\n    return s\n")
+    """A dotted registry token matches its full call path."""
+    tree = ast.parse("def f():\n    s = torch.cuda.stream()\n    return s\n")
     found = cp.find_acquire_no_cm(tree, ["torch.cuda.stream"])
     assert found and found[0]["kind"] == "resource-context-manager"
 
@@ -220,3 +223,314 @@ def test_a_config_it_cannot_use_is_refused_with_the_config_exit(
     captured = capsys.readouterr()
     assert said in captured.err, captured.err
     assert "no smells" not in captured.out, captured.out
+
+
+@pytest.mark.parametrize("flag", ["true", 1, "on", None])
+def test_wrong_profile_values_are_already_refused(project, flag):
+    (project / "config" / "project.json").write_text(
+        json.dumps({"practices": {"profiles": {"cuda": flag}}}), encoding="utf-8"
+    )
+    assert cp.main([]) == ExitCode.CONFIG
+
+
+@pytest.mark.parametrize("status", ["only-docs", "one-day", "On", True, None])
+def test_unknown_status_is_refused(project, capsys, status):
+    (project / "config" / "practices.json").write_text(
+        json.dumps(
+            {
+                "practices": [
+                    {"id": "dependency-injection", "tier": "advisory", "status": status}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert cp.main([]) == ExitCode.CONFIG
+    assert "status" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("contents", [None, "def broken(", b"\xff"])
+@pytest.mark.parametrize("args", [[], ["--json"]])
+def test_zero_parsed_files_are_refused(project, capsys, contents, args):
+    registry = {
+        "practices": [
+            {"id": "dependency-injection", "tier": "advisory", "status": "on"}
+        ]
+    }
+    (project / "config" / "practices.json").write_text(
+        json.dumps(registry), encoding="utf-8"
+    )
+    if contents is not None:
+        (project / "src").mkdir()
+        (project / "src" / "example.py").write_bytes(
+            contents if isinstance(contents, bytes) else contents.encode()
+        )
+    assert cp.main(args) == ExitCode.NOTHING_JUDGED
+    assert "no smells" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "practices",
+    [
+        [],
+        [{"id": "dependency-injection", "tier": "advisory", "status": "deferred"}],
+        [
+            {
+                "id": "resource-context-manager",
+                "tier": "advisory",
+                "status": "on",
+                "profile": "cuda",
+            }
+        ],
+        [{"id": "unknown", "tier": "advisory", "status": "on"}],
+    ],
+)
+@pytest.mark.parametrize("args", [[], ["--json"]])
+def test_no_active_detector_is_the_project_choice(project, capsys, practices, args):
+    (project / "config" / "practices.json").write_text(
+        json.dumps({"practices": practices}), encoding="utf-8"
+    )
+    (project / "src").mkdir()
+    (project / "src" / "example.py").write_text("pass\n", encoding="utf-8")
+    assert cp.main(args) == ExitCode.OK
+    output = capsys.readouterr()
+    said = output.err if args else output.out
+    assert said.splitlines() == [
+        "coding-practices: no advisory detector is active, so nothing was judged"
+    ]
+    if args:
+        assert json.loads(output.out) == []
+    else:
+        assert output.err == ""
+
+
+@pytest.mark.parametrize("args", [[], ["--json"]])
+def test_clean_scan_reports_coverage(project, capsys, args):
+    (project / "config" / "practices.json").write_text(
+        json.dumps(
+            {
+                "practices": [
+                    {"id": "dependency-injection", "tier": "advisory", "status": "on"}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project / "src").mkdir()
+    (project / "src" / "example.py").write_text("pass\n", encoding="utf-8")
+    (project / "src" / "bad.py").write_text("def broken(", encoding="utf-8")
+    assert cp.main(args) == ExitCode.OK
+    output = capsys.readouterr()
+    assert "1 parsed, 1 skipped; 1 practices" in (output.err if args else output.out)
+    if args:
+        assert json.loads(output.out) == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "f: IO[str] = open(p)",
+        "self.f = open(p)",
+        "a = b = open(p)",
+        "open(p).read()",
+        "return open(p)",
+        "if (f := open(p)): pass",
+    ],
+)
+def test_acquisition_is_independent_of_binding_shape(statement):
+    found = cp.find_acquire_no_cm(
+        ast.parse("def f():\n    " + statement + "\n"), ["open"]
+    )
+    assert len(found) == 1
+
+
+@pytest.mark.parametrize("call", ["other.stream()", "stream()", "a().cuda.stream()"])
+def test_a_dotted_token_needs_the_full_dotted_name(call):
+    assert cp.find_acquire_no_cm(ast.parse("x = " + call), ["torch.cuda.stream"]) == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "sqlite3.connect(p)",
+        "requests.Session()",
+        "aiohttp.ClientSession()",
+        "io.open(p)",
+        "Path(p).open()",
+        "self.lock.acquire()",
+    ],
+)
+def test_a_bare_token_matches_the_last_segment(call):
+    tokens = ["connect", "Session", "ClientSession", "open", "acquire"]
+    assert len(cp.find_acquire_no_cm(ast.parse("x = " + call), tokens)) == 1
+
+
+@pytest.mark.parametrize("call", ["openai.OpenAI()", "anthropic.Anthropic()"])
+def test_a_provider_is_found_through_its_module(call):
+    tree = ast.parse("x = " + call)
+    assert len(cp.find_di_inline(tree, ["OpenAI", "Anthropic"])) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "with closing(connect(p)) as c: pass",
+        "with contextlib.closing(sqlite3.connect(p)) as c: pass",
+        "async def f():\n    async with aclosing(connect(p)) as c: pass",
+    ],
+)
+def test_a_call_handed_to_a_closing_adapter_is_managed(source):
+    assert cp.find_acquire_no_cm(ast.parse(source), ["connect"]) == []
+
+
+def test_another_wrapper_does_not_manage_its_argument():
+    tree = ast.parse("with redirect_stdout(open(p, 'w')): pass")
+    assert len(cp.find_acquire_no_cm(tree, ["open"])) == 1
+
+
+def test_with_exempts_only_its_managed_call():
+    source = "with open(p) as f:\n    other = open(q)\n"
+    assert [f["line"] for f in cp.find_acquire_no_cm(ast.parse(source), ["open"])] == [
+        2
+    ]
+
+
+def test_a_provider_token_is_compared_with_the_last_segment_only():
+    tree = ast.parse("a = service.Provider()\n")
+    assert cp.find_di_inline(tree, ["service.Provider"]) == []
+    assert len(cp.find_di_inline(tree, ["Provider"])) == 1
+
+
+_DEFERRED = {"id": "dependency-injection", "tier": "advisory", "status": "deferred"}
+
+
+@pytest.mark.parametrize(
+    "registry, named",
+    [
+        ({}, "must be a list"),
+        ({"practices": "x"}, "must be a list"),
+        ({"practices": [_DEFERRED, "x"]}, "practices[1]"),
+        ({"practices": [{"tier": "advisory", "status": "on"}]}, "string id"),
+        ({"practices": [dict(_DEFERRED, tier="advisry")]}, "tier must be one of"),
+        ({"practices": [dict(_DEFERRED, enforced_by=1)]}, "enforced_by must be a list"),
+        (
+            {
+                "practices": [
+                    dict(_DEFERRED, id="slots-hotpath", enforced_by=[cp._THIS_SCRIPT])
+                ]
+            },
+            "slots-hotpath",
+        ),
+    ],
+)
+def test_an_unusable_practice_list_is_no_deferral(project, capsys, registry, named):
+    (project / "config" / "practices.json").write_text(
+        json.dumps(registry), encoding="utf-8"
+    )
+    assert cp.main([]) == ExitCode.CONFIG
+    assert named in capsys.readouterr().err
+
+
+def test_the_shipped_registry_names_only_real_detectors():
+    practices = config_loader.read(str(_ROOT), config_loader.PRACTICES_FILE)
+    named = {
+        p["id"]
+        for p in practices["practices"]
+        if cp._THIS_SCRIPT in p.get("enforced_by", [])
+    }
+    assert named == set(cp._DETECTORS)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from tempfile import NamedTemporaryFile\nNamedTemporaryFile()\n",
+        "from tempfile import NamedTemporaryFile as N\nN()\n",
+        "import tempfile as tf\ntf.NamedTemporaryFile()\n",
+        "from torch import cuda\ncuda.stream(x)\n",
+        "import torch.cuda as tc\ntc.stream(x)\n",
+        "import tempfile as t\ndef f():\n import os as t\nt.NamedTemporaryFile()\n",
+    ],
+)
+def test_a_dotted_token_is_found_through_an_import_alias(source):
+    tokens = ["tempfile.NamedTemporaryFile", "torch.cuda.stream"]
+    assert len(cp.find_acquire_no_cm(ast.parse(source), tokens)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from av import stream\nstream(x)\n",
+        "from .tempfile import NamedTemporaryFile\nNamedTemporaryFile()\n",
+        "NamedTemporaryFile()\n",
+    ],
+)
+def test_the_same_last_segment_from_elsewhere_is_not_a_dotted_token(source):
+    tokens = ["tempfile.NamedTemporaryFile", "torch.cuda.stream"]
+    assert cp.find_acquire_no_cm(ast.parse(source), tokens) == []
+
+
+@pytest.mark.parametrize(
+    ("tokens", "named"),
+    [
+        ({"provider_constructors": "OpenAI"}, "tokens.provider_constructors"),
+        ({"provider_constructors": ["OpenAI", 1]}, "tokens.provider_constructors"),
+        ({"provider_constructors": {}}, "tokens.provider_constructors"),
+        ({"acquire_apis": "open"}, "tokens.acquire_apis"),
+        ({"acquire_apis": 0}, "tokens.acquire_apis"),
+        ({"acquire_apis": None}, "tokens.acquire_apis"),
+        ([], "tokens"),
+        (None, "tokens"),
+    ],
+)
+def test_a_token_list_of_the_wrong_shape_is_refused(project, capsys, tokens, named):
+    (project / "config" / "practices.json").write_text(
+        json.dumps({"practices": [], "tokens": tokens}), encoding="utf-8"
+    )
+    assert cp.main([]) == ExitCode.CONFIG
+    captured = capsys.readouterr()
+    assert "config/practices.json: %s is " % named in captured.err, captured.err
+    assert "no smells" not in captured.out, captured.out
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from contextlib import closing as managed\nwith managed(connect(p)): pass",
+        "from contextlib import aclosing as a\nasync def f():\n"
+        "    async with a(connect(p)): pass",
+    ],
+)
+def test_a_closing_adapter_imported_under_another_name_is_managed(source):
+    assert cp.find_acquire_no_cm(ast.parse(source), ["connect"]) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from contextlib import closing as m, nullcontext\nm = nullcontext\n"
+        "with m(connect(p)): pass",
+        "def f():\n    from contextlib import closing as m\nwith m(connect(p)): pass",
+        "from contextlib import closing as m\ndef f(m):\n    with m(connect(p)): pass",
+        "from contextlib import closing as m\nfrom x import *\n"
+        "with m(connect(p)): pass",
+    ],
+)
+def test_an_alias_bound_elsewhere_too_is_not_a_closing_adapter(source):
+    assert len(cp.find_acquire_no_cm(ast.parse(source), ["connect"])) == 1
+
+
+def test_a_rebound_alias_is_not_dataclass():
+    source = (
+        "from dataclasses import dataclass as dc\ndc = other\n"
+        "# hot-path\n@dc(slots=True)\nclass A:\n    x: int\n"
+    )
+    assert len(cp.find_hotpath_no_slots(ast.parse(source), [3])) == 1
+
+
+def test_a_dataclass_imported_under_another_name_declares_slots():
+    source = (
+        "from dataclasses import dataclass as dc\n"
+        "# hot-path\n@dc(slots=True)\nclass A:\n    x: int\n"
+    )
+    assert cp.find_hotpath_no_slots(ast.parse(source), [2]) == []

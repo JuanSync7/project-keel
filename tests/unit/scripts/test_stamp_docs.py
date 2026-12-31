@@ -932,6 +932,48 @@ def test_any_stamped_document_names_stamp_fault(
     assert name in message and reason in message
 
 
+def _unlistable(monkeypatch, blocked):
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(13, "Permission denied", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+
+
+@pytest.mark.parametrize("flags", [("--check",), ()])
+def test_an_unlistable_directory_is_refused_by_name(
+    tmp_path, monkeypatch, capsys, flags
+):
+    _write(tmp_path, "README.md", _FM)
+    (tmp_path / "locked").mkdir()
+    _unlistable(monkeypatch, tmp_path / "locked")
+    before = (tmp_path / "README.md").read_bytes()
+
+    assert _run(tmp_path, *flags) == ExitCode.USAGE
+
+    error = capsys.readouterr().err
+    assert os.path.join(tmp_path.name, "locked") in error
+    assert "make it readable" in error
+    assert (tmp_path / "README.md").read_bytes() == before
+
+
+@pytest.mark.parametrize("flags", [("--check",), ()])
+def test_an_empty_root_is_refused_and_not_read_as_the_working_directory(
+    tmp_path, monkeypatch, capsys, flags
+):
+    _write(tmp_path, "README.md", _FM)
+    monkeypatch.chdir(tmp_path)
+    before = _tree(tmp_path)
+
+    assert stamp_docs.main(["--root", "", *flags]) == ExitCode.USAGE
+
+    assert "--root is empty" in capsys.readouterr().err
+    assert _tree(tmp_path) == before
+
+
 @pytest.mark.parametrize("flags", [(), ("--check",)])
 def test_a_directory_that_cannot_be_listed_refuses_before_any_write(
     tmp_path, monkeypatch, capsys, flags

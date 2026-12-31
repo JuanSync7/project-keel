@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -93,8 +93,8 @@ everything and therefore expect the project interpreter.
 | Derived files | `scripts/refresh.py` | report | ≥3.10 | Runs before a gate and in the commit hook, and judges nothing a gate judges: it rebuilds each derived file whose source changed and names it. "Derived files rebuild themselves" below says when it only checks and when it stops |
 | Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
 | Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. A failed git stops the gate with its status; a repository discovery mismatch stops it naming both directories. A gate a person runs, or a commit, writes the date first (`scripts/jobs/restamp_docs.py`) |
-| Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
-| Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — never fails the build (see [coding-practices](coding-practices.md)) |
+| Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — a finding never fails it; exit 13 when nothing parses, 14 on a config fault |
+| Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — a finding never fails it; exit 13 when an active detector has no parsed file, 14 on a config fault (see [coding-practices](coding-practices.md)) |
 
 Judged errors exit **1 = FAILED** and a clean run exits **0 = OK**.
 The structure gate refuses a loader-refused project or practices file with
@@ -234,7 +234,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `tomllib` or `tomli`, the reader scans uncommented literal assignment lines.
   Only `check_python_version.py` applies the 3.10 minimum to that result.
 - **E. Authored coverage** — every `__all__`-exported symbol defined in-file has
-  a docstring: the corpus's symbol summaries (error since ADR-K-0008).
+  a docstring: the corpus's symbol summaries (error since ADR-K-0008). An
+  `__all__` that is not one plain assignment of a literal list or tuple warns with its
+  file and line; in an `__init__.py` check_C reports it.
 - **F. Tool specs governed** (error) + **accountability** (error) — valid
   `kind: tool` frontmatter with a resolvable `public_api`, a `tool_effect` from
   the enum of the owner file `config/tool_spec/tool-spec.schema.json`
@@ -266,7 +268,10 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   the same key the same way, so such a `TBD` document is an
   `owner_source: default` node in the corpus (CONVENTIONS §12).
 - **G. Tool↔agent binding** — `tools.md` ↔ each spec's `## Used by` agree.
-- **H. Project facts** — `config/project.json` agrees with the tree (§15). `structure.excluded_trees` names a git-ignored tree under a code home, such as a vendored checkout or a build output, with a reason; every walk of the source tree then leaves it out, so one commit judges the same in a fresh clone and where the tree exists. check_H refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank or whose shape is wrong, and a refused entry leaves nothing out.
+- **H. Project facts** — `config/project.json` agrees with the tree (§15). A
+  `layers.backend.python` that differs from the `project.requires-python` string
+  in `pyproject.toml` is an error, with or without a lower bound; when no such
+  string is read, it is a warning. `structure.excluded_trees` names a git-ignored tree under a code home, such as a vendored checkout or a build output, with a reason; every walk of the source tree then leaves it out, so one commit judges the same in a fresh clone and where the tree exists. check_H refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank or whose shape is wrong, and a refused entry leaves nothing out.
   An absent `config/project.json` is an error: copier never prunes it, so a
   tree without it has none of its facts judged.
   Among those facts, `layers.app` (the composition root `make run` runs) must
@@ -294,6 +299,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   diagnostic names its line.
   Keyed on the author-written marker, never a `*Config` name suffix (§18); it
   resolves aliased imports and honours the 3.6-vs-3.8 class-line model; waivable.
+  A marker comment that no class carries warns.
 - **L. Naked-tensor domain** (warn) — only when the `cuda` profile is enabled
   (`config/project.json` `practices.profiles`), a parameter annotated with a bare
   tensor base type (`tokens.tensor_base_types`) and no shape comment **warns**.
@@ -303,7 +309,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `extend_select` family is selected, every mypy flag is enforced, no `deferred`
   (policy-off) family is selected. Reads the selects and flags from `pyproject.toml`
   as text (3.6-safe); multi-line arrays, dotted-key/header forms, `# practice-ok`
-  all handled. Every ruff ignore is read from the parsed file (`tomllib`, or
+  all handled. A waiver for a setting the file does not declare sits on a table
+  header or on a line of its own that is not directly above a setting. Every ruff ignore is read from the parsed file (`tomllib`, or
   `tomli` on 3.10), whatever its spelling.
   An absent `pyproject.toml` is an error while `rulesets` is declared, since
   copier never prunes it.
@@ -458,9 +465,14 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   another language is reached through a `.py` adapter (CONVENTIONS §9). It
   catches a row that claims the error tier while `check-all` never runs it.
   Silent without this file; a checks table or Makefile it cannot read is a
-  WARN that says *unverified*.
+  WARN that says *unverified*. Both tables are read as GFM reads them: the
+  outer pipes are optional, a row without them is still a row, and the
+  delimiter row has as many cells as the header. A checks-table row with
+  fewer cells than the header is an error. Two shapes GFM reads are not read
+  here: a table nested under a list item, and a header without a pipe.
 - **S. Roster parity** — a README `config/project.json` `rosters.readmes`
-  lists is held to its directory: a pipe table follows the heading, its first column is
+  lists is held to its directory: a pipe table follows the heading (read as GFM
+  reads it, outer pipes optional, every continuation row judged), its first column is
   `Member` (each cell a backticked path relative to the README's directory,
   directories with a trailing `/`), every member appears exactly once and
   nothing that is not a member appears (labels and packaging — `README.md`,
@@ -786,7 +798,11 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `work_naming`: `plan_kinds`, `slice_column`, `campaign_id`, `slice_id`,
   `backlog_id`, `slice_trailer`, `backlog_trailer` and `adoption_boundary`. A
   plan doc is a Markdown document whose frontmatter `kind` is a plan kind and
-  that holds a table whose first header cell is the slice column. The check
+  that holds a table whose first header cell is the slice column. The table is
+  read as GFM reads it, as check_S's is, so its outer pipes are optional and a
+  delimiter row of another width than the header makes it no table. A campaign
+  heading is read indented or quoted too, and a quoted one scopes only a table
+  inside its quote. The check
   errors on a row whose first cell is not a slice id (the message shows the
   expected form), on a slice table under no campaign heading or under a
   heading that names two campaigns, on a row of another campaign, on a slice
@@ -926,8 +942,9 @@ the real owner there repairs every node under it. Another line counts, and
 lists, the nodes that name no owner source (missing, null, or outside the
 CONVENTIONS §12 set): their owner is unknown, which is not `none`. build_corpus
 writes that where a `README.md` above the node cannot be read, so the line
-says to repair that `README.md`, or state an owner on the node. A last line counts the nodes with a real owner. `--json` lists the unowned nodes only, the shape
-`agents/index_enforcer` reads as its owner gaps. Does not fail the build.
+says to repair that `README.md`, or state an owner on the node. A last line counts the nodes with a real owner. `--json` lists the unowned and the unknown-owner nodes, the shape
+`agents/index_enforcer` reads as its owner gaps. Ownership gaps do not fail
+the build; `--json` with no corpus exits 13 (`NOTHING_JUDGED`).
 
 **Run.** `python scripts/accountability_report.py`
 
@@ -1028,9 +1045,11 @@ general case" discipline (CONVENTIONS §18). It flags an **answer key in source*
 a distinctive literal that a test asserts as its expected value (an `==` operand
 or `assertEqual` argument) **and** that is also hardcoded in non-data `src/`
 logic. It excludes data/registry modules (`*_data.py`, fixtures, `conftest.py`),
-literals named as `ALL_CAPS` constants, and trivial literals, honours a
-`# generic-ok: <reason>` pragma, and **always exits 0** — it draws attention, it
-never gates.
+a scalar literal named as an `ALL_CAPS` constant (a table under such a name is
+still judged), and trivial literals, and honours a `# generic-ok: <reason>`
+pragma. **A finding never fails it** — it draws attention, it never gates. It
+exits 13 (`NOTHING_JUDGED`) when no test file or no non-data `src/` file parses,
+and 14 (`CONFIG`) on a config fault.
 
 **When to run.** Under Python 3.10+, especially after making a failing
 eval/golden/case pass; advisory and outside `make verify`. Literal collection
@@ -1483,10 +1502,11 @@ handler that swallows inside a helper can pass. It does not follow helpers
 through fixtures or variables, or into modules outside the roots; a test whose
 only assertion is reached that way fails as having no assertion. A bare
 `isinstance` counts as an assertion. The realness gate also reads the syntax
-tree: a class-level `usefixtures`, a `pytest_plugins` module and a fixture
-defined in a class are not read, a library or fixture absent from
-`tests/realness_data.py` contributes nothing, and a test whose tier is
-`unknown` or `in_process` passes without reaching real infrastructure.
+tree: a class-level `usefixtures`, a `pytest_plugins` module, a fixture
+defined in a class and one only a compiled extension binds are not read, a
+library or fixture absent from `tests/realness_data.py` contributes nothing, and
+a test whose tier is `unknown` or `in_process` passes without reaching real
+infrastructure.
 
 **Run.** `pytest tests/integration/test_import_layers_gate.py tests/integration/test_swallowed_error_gate.py tests/integration/test_change_comment_gate.py tests/integration/test_config_reads_gate.py tests/integration/test_assertion_quality_gate.py tests/integration/test_realness_gate.py`
 
@@ -1504,20 +1524,27 @@ config/project.json `toolchain`, and three checks hold the tree to it:
   or prints no `v<major>.<minor>.<patch>`. `make fe-install` runs it before
   any `npm install`, and only when the Makefile's `FE_APPS` names an app.
   `scripts/check_toolchain.py versions` prints `node=<toolchain.node_major>`
-  and `python=<toolchain.python>`; every workflow job that installs either
+  and `python=<toolchain.python>`, plus `python_next=<toolchain.python_next>`
+  only when set; every workflow job that installs either
   runs it first as the step with id `toolchain`, appending to
   `$GITHUB_OUTPUT`.
 - `tests/integration/test_toolchain_gate.py` fails a workflow job whose
   `runs-on` is not in `toolchain.runner_images` (a `-latest` label, which
   moves under the project, is refused there by the loader), a setup-node or
   setup-python step whose version is not `${{ steps.toolchain.outputs.node }}`
-  or `${{ steps.toolchain.outputs.python }}` from an earlier `toolchain` step
+  or, for Python, `${{ steps.toolchain.outputs.python }}` or
+  `${{ steps.toolchain.outputs.python_next }}` from an earlier `toolchain` step
   of the same job, a `toolchain.python` below `layers.backend.python` or
   `pyproject.toml` `requires-python` (judged by `packaging`, the specifier
   library pytest depends on), and an `fe-install` recipe that reaches
   `npm install` before the Node check; it then runs `make fe-install` in a
   scratch copy against a stub `node` of the wrong major and of the configured
   one, and holds that the first never reaches npm.
+  A set `toolchain.python_next` satisfies both Python constraints and is newer
+  than `toolchain.python`. At least one GitHub workflow installs it when set, and
+  keel's GitLab adapter has no such job; an
+  installer reading its output while the key is null fails the gate.
+  Null means no second release is tested.
 - `tests/integration/test_frontend_lockfile_gate.py` asks git, through
   `git ls-files`, for every `package.json` the Makefile's `FE_APPS` glob names
   and fails one whose `package-lock.json` is untracked or absent, whose
@@ -1643,7 +1670,7 @@ in a file of their own.
 **Exit codes.** 0: clean, or every finding excused. 1: a finding, one
 `file:line rule` line each (a history finding with its commit after it), and
 nothing else, so 1 always means "rotate or excuse a value". 2: a git command
-that ran and failed, or a bad command line. 11: no scanner, no matching
+that ran and failed, no git inside a repository, or a bad command line. 11: no scanner, no matching
 record, or a scanner whose status and report disagree, so it gave no verdict.
 13: no repository, no commit, `git log` options that reach no commit, or a
 `--staged` scan of a stage that adds or changes no file, because a scan over
@@ -1779,7 +1806,9 @@ diagnostic: the `error` object's `message` or `summary`, else the top-level
 `message` npm 11 writes, with `error` left blank, when the registry cannot be
 reached or refuses the request (a 401 adds `statusCode`, `uri` and `headers`
 beside it), else npm's last stderr line other than its `A complete log of
-this run can be found in:` pointer. That diagnostic is first cut to
+this run can be found in:` pointer. A report's package name and advisory title
+are each cut and redacted the same way where a finding's line is written, and
+rows are matched on the raw name. That diagnostic is first cut to
 `dependency_audit.max_shown_chars` characters (500 by default); the word the
 cut lands in is dropped, because a token's fragment can be too short for the
 last rule below, and the line ends `<cut to N characters>`. The next step is
@@ -1821,7 +1850,8 @@ authenticate`) stays readable.
   no part of it. After any other `://` the userinfo and path are hidden the
   same way and the name before it stays.
 - **An `Authorization`, `Bearer` or `Basic` scheme** keeps its name and its
-  `realm="..."` and loses its value. `Bearer` and `Basic` are then keys as a
+  `realm="..."` and loses its value, unless it follows a secret name's `=` or
+  `:`, where the rule over them all hides it too. `Bearer` and `Basic` are then keys as a
   secret word is, so the words after the hidden value are judged by the next
   rule: `Bearer <value> <value>` shows neither. A `realm=` parameter right
   after `Bearer` or `Basic`, quoted or not and up to 256 characters, is kept
@@ -1834,24 +1864,53 @@ authenticate`) stays readable.
   is kept and the clause after it is judged, so a quoted word there is hidden
   to its closing quote (`realm=<hidden>`) and a secret word opening it starts
   its own clause (`realm="password <hidden>`). Inside a kept realm no secret
-  word is read, in prose, after `:` or after `=`: `realm="password <value>"`,
-  `realm="password: <value>"` and `realm="password=<value>"` show the value.
-  Only the last rule below reaches inside a kept realm, so a run of 20 or more
-  token characters there that mixes letters and digits is hidden, and an
-  unquoted realm of that shape longer than 256 characters is hidden whole
-  (`Basic <hidden><hidden>`).
+  word opens a clause, so `realm="password <value>"` shows the value. A name
+  and its `=` or `:` there is read by the rule over them all, two bullets
+  below, so those forms read `realm="password: <hidden>` and
+  `realm="password=<hidden>`. Otherwise only the last rule below reaches inside
+  a kept realm, so a run of 20 or more token characters there that mixes
+  letters and digits is hidden, and an unquoted realm of that shape longer
+  than 256 characters is hidden whole (`Basic <hidden><hidden>`).
+- **A key name part** (`jsessionid`, `otp`, `pass`, `passcode`,
+  `passphrase`, `phpsessid`, `pwd`, `sessid`, `session`, `sessionid` or
+  `sig`, in any case) hides only a value assigned to it: after `=` or `:`,
+  with the spaces, the one closing quote and the two linking words a secret
+  word's assignment takes, and never after a bare space or another mark. The
+  value runs as an assigned secret value does, described below. The part must
+  be a whole part of the name, a run of letters, digits, `_`, `.` and `-`.
+  A part begins or ends between two characters that are not both letters, or
+  between two letters where the second is a capital and either the first is
+  lower-case or the letter after the capital is lower-case. So `db_pwd=`,
+  `SESSION-ID:`, `passPhrase=`, `DBPwd=` and `sessionIdentifier=` hide, while
+  `passed:`, `bypass=`, `SIGKILL:` and `DBpwd=` read as written. The data
+  module's `KEY_PART_WORDS` is the list. The costs:
+  - A value with no `=` or `:` before it (`otp <value>`) is shown.
+  - A name that runs a part into another word without such a change of case
+    (`userpass=`, `DBpwd=`) shows its value unless it holds a secret word.
+  - A host or file name holding a part before a port or line number
+    (`otp.example.com:443`, `session.js:12`) loses the rest of its line.
+- **Over them all, a secret name's assignment ends the line.** The first name,
+  a run of letters, digits, `_`, `.` and `-` of any length, that holds a
+  secret word (the next bullet lists them) or a key name part, and is followed
+  by `=` or `:` as above, hides everything after that assignment. It is read
+  on the line as written, before any rule rewrites it, so
+  `ENOTFOUND db_pwd_2024_production_primary: <value>` shows neither the name
+  nor the value. The rewritten line is read the same way, since a rule that
+  hides part of a long name can leave its tail standing as one. What comes before the assignment is shown only as far as the
+  other rules show it both on the whole line and on the line cut there. The
+  costs are that later text on the line is lost, another assignment and the
+  cause included, and that `Authorization: Bearer <value>` reads
+  `Authorization: <hidden>`, its scheme and realm lost with the value.
 - **A secret word** (`auth`, `token`, `password`, `passwd`, `secret`, `key`,
   `credential` or `cookie`, in any case, inside a longer key too) hides the
   value after it, by how the value is stated. After `=` or `:`, up to two
   linking words before it allowed, the value is an assignment and is hidden
-  whatever it is: a value another rule already hid, or a scheme name with
-  its `realm=` parameter, is kept, and the rest of the value is still hidden
-  (`auth=<hidden> <value>` reads `auth=<hidden>`). It runs to the end of the
-  line or to the next `name=` after
-  a space, through any quote, comma, `;` or `name:` inside it, because a
-  passphrase has spaces and any of those can sit in one; a `name=` after `; `
-  or `, ` is a cookie's next pair and is hidden with it, and a quoted value is
-  hidden at least to its closing quote. After whitespace or any mark
+  whatever it is, and after a secret word the rule above hides the rest of the
+  line whole. After `Bearer:` or `Basic:` a value another rule already hid, or
+  a scheme name with its `realm=` parameter, is kept and the rest of the value
+  is still hidden. That value runs to the line's end or to the next `name=`
+  after a space, through any quote, comma, `;` or `name:` inside it, and a
+  quoted value is hidden at least to its closing quote. After whitespace or any mark
   (`password,`, `password's`, `[token]:`, `(password)`, `password/`, a dash)
   the secret word is prose. The clause after it runs to the end of its
   sentence or of the line. A sentence ends at `!`, `?` or a period, with any
@@ -2159,22 +2218,32 @@ recipe runs `scripts/gate_evidence.py`, which runs each goal (`preflight`, `chec
 writes the record to `<evidence.dir>/<gate>.json`: `.evidence/verify.json`,
 with config/project.json `evidence.dir` = `.evidence`.
 
+**How a goal runs.** Each goal's make runs under the supervisor in
+`scripts/resource_limits.py`, which `scripts/run_make_target.py` also uses,
+with no time limit. It gets a session of its own, no input, and the writer's
+stdout and stderr. A process the goal leaves running in that session is ended,
+and it makes a goal that exited 0 a `fail`. A process that left the session (`setsid`) is
+neither ended nor reported, even while it holds the goal's output open. SIGTERM,
+SIGHUP or an interrupt ends the session of every running goal, leaves the red
+`incomplete` placeholder and exits 130. The writer waits config/project.json
+`make_targets.gate_stop_grace_seconds` for a stopped goal before it kills it.
+SIGQUIT (Ctrl-\) ends the writer at once, and the watcher of each goal kills it;
+the placeholder stays red. Ctrl-Z pauses the goals with the writer, and `fg`
+continues both.
+
 **What runs at the same time.** `before-gate` runs first and may rebuild files; the record
 describes the tree it left, and is red when it fails. `preflight` then runs alone. Once it
 has passed, `test` starts and runs beside the other goals, which still run one after another.
-Their output comes first, as they produce it; the output of `test` follows, whole and
-uncoloured. A goal cannot open `/dev/tty`: a prompt in one fails and does not wait. When the
-gate has a terminal, `PAGER` and `GIT_PAGER` are `cat` for its goals.
+Their output comes first, as they produce it; what `test` had printed when it exited
+follows, whole. It goes through a file, so pytest does not colour it. A goal
+cannot open `/dev/tty`: a prompt in one fails and does not wait. `PAGER` and `GIT_PAGER` are `cat` for its goals.
 
-- **A failing goal stops the run.** `test` and every process in its group are
-  ended, SIGTERM first and SIGKILL five seconds later, and the record says
-  `not-run` for it. With `make -k verify` nothing is stopped.
+- **A failing goal stops the run.** The session of `test` is ended, SIGTERM first
+  and SIGKILL after the grace named above, and the record says `not-run` for it.
+  With `make -k verify` nothing is stopped.
 - **The record does not depend on timing.** It is the record the same goals give
   one after another, and so is the exit code: the first failing goal's, in the
   order above.
-- **A stop signal ends every goal.** Ctrl-C exits 130. SIGTERM, SIGHUP and
-  SIGQUIT (Ctrl-\) end the goals and then the writer itself, and the record stays red.
-  Ctrl-Z pauses the goals with the writer, and `fg` continues both.
 
 The Makefile's `GATE_ALONGSIDE` names the goals that may do this.
 `make verify GATE_ALONGSIDE=` runs every goal in turn. A name that is not one of
@@ -2214,11 +2283,14 @@ it.
 |-------|--------------|
 | `schema`, `schema_version` | The schema the record follows, and its version. The schema's `schema_version.const` is the version's only owner. |
 | `gate` | The gate's name, as `--gate` gave it. |
-| `result`, `reasons` | `pass` exactly when the writer exits 0. A `fail` lists its reasons from a closed vocabulary: `target-failed`, `zero-targets`, `no-test-report`, `zero-tests`, `tests-failed`, `tree-changed`, `checks-unavailable`, `incomplete`, `writer-error`. |
+| `result`, `reasons` | `pass` exactly when the writer exits 0. A `fail` lists its reasons from a closed vocabulary: `target-failed`, `zero-targets`, `no-test-report`, `zero-tests`, `tests-failed`, `tree-changed`, `checks-unavailable`, `checks-failed`, `incomplete`, `writer-error`. |
 | `source` | `commit` names HEAD's sha. `dirty` says whether git listed any path before the goals ran. `tree_digest` is the sha256 from `scripts/git_tree.py` over HEAD's commit and branch, the index entries of paths `git status` lists, their status, working content and mode, and nested repository identity. `tree_changed` says whether that snapshot differed after the goals. |
 | `targets` | Each goal in run order, with `result` (`pass`, `fail` or `not-run`), its `returncode` and its test counts. |
 | `tests` | `passed`, `failed`, `skipped` and `errors`, summed from pytest's own junit report, each test case counted once. A goal that writes no junit report, such as `trace`, `eval` or `test-fe`, adds no counts: its exit code alone sets its `result`. |
 | `checks` | Every `scripts/check_structure.py` check letter, and each project check that reported, with its sorted errors and warnings, the repository root stripped from each message. |
+
+**Check findings.** An error in the `checks` block is `checks-failed`; a warning
+leaves the record green.
 
 **Why it is ignored.** The record is one tree's verdict, derived on every
 run, so it never belongs in a commit. `.gitignore` names `.evidence`. The
@@ -2230,12 +2302,12 @@ record path that git would list. So `make verify` keeps its `[local]` label:
 and each goal's junit report to `scripts/git_tree.py`
 `through_symlink`, and refuses with exit 2 a path that resolves through a
 symlink. The config check and the ignore rule both judge the path as text,
-and a symlink leads where neither looked. Where git is not installed, or no
-repository holds the project, nothing can be dirtied and the writer skips the
-ignore check. A git command that ran and failed is not that case: the writer
-refuses with exit 2 and quotes git's status and stderr.
-`scripts/git_tree.py` tells the two apart: `NoGitError` for the first,
-`GitFailedError` for the second.
+and a symlink leads where neither looked. Where no repository
+holds the project, nothing can be dirtied and the writer skips the ignore
+check. Inside a repository the writer refuses with exit 2 when git is not
+installed, and when a git command ran and failed, whose status and stderr it
+quotes. `scripts/git_tree.py` `inside_a_repository` decides which case holds
+without running git.
 
 **One date per run.** The writer reads the clock once, before the first goal,
 and hands that date to every goal in `KEEL_GATE_RUN_DATE`, the variable

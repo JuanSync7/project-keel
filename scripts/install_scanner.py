@@ -322,7 +322,16 @@ def _run(root, cfg, inst):
             "keep the program and archive inside the install root and the record "
             "inside the project, without escaping links",
         )
-    if not scan_secrets.record_is_ignored(root, cfg):
+    try:
+        ignored = scan_secrets.record_is_ignored(root, cfg)
+    except git_tree.GitFailedError as exc:
+        return report(
+            ExitCode.USAGE,
+            "git failed (%s)" % _shown(str(exc)),
+            _shown(root),
+            "install git if missing, fix the repository git cannot read, then rerun",
+        )
+    if not ignored:
         return report(
             ExitCode.CONFIG,
             "git would commit the scanner record %s, which names one machine's "
