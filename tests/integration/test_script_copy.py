@@ -19,6 +19,7 @@ import copy
 import runpy
 import subprocess
 import sys
+import weakref
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ from child_read import child_timeout
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import check_structure as cs  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -769,6 +771,13 @@ def _path_value(expr, definitions, root, rel, seen=frozenset()):
     return None
 
 
+@bounded(str(_ROOT))
+def _imported_module(root, rel, _text):
+    """The syntax tree of the module *rel* a scanned path comes from, remembered by
+    its text: a few helpers supply nearly every such path."""
+    return source_tree.parse(root, rel)
+
+
 def _source_tokens(
     expr,
     definitions,
@@ -825,7 +834,7 @@ def _source_tokens(
         if name in imports:
             path, attribute = imports[name]
             if attribute and path + ":" + attribute not in seen:
-                tree = source_tree.parse(root, path)
+                tree = _imported_module(root, path, source_tree.read(root, path))
                 return _source_tokens(
                     ast.Name(id=attribute),
                     _definitions(tree),
@@ -842,7 +851,7 @@ def _source_tokens(
             path = imported[0]
             if path + ":" + expr.attr in seen:
                 return set()
-            tree = source_tree.parse(root, path)
+            tree = _imported_module(root, path, source_tree.read(root, path))
             return _source_tokens(
                 ast.Name(id=expr.attr),
                 _definitions(tree),
@@ -891,16 +900,21 @@ def _source_tokens(
     )
 
 
+# {scope: what _definitions finds in it}, for as long as its tree lives.
+_DEFINITIONS = weakref.WeakKeyDictionary()
+
+
 def _definitions(scope):
-    out = {}
+    """{name: the nodes that bind it in *scope*}, read once per scope: one scan
+    asks for the same helper at each of its call sites. The caller changes
+    neither the answer nor *scope*."""
+    if scope in _DEFINITIONS:
+        return _DEFINITIONS[scope]
+    out = _DEFINITIONS[scope] = {}
     if isinstance(scope, ast.Module):
         # Cross-scope writes escape the local binding walk; keep declarations
         # separate so shadowing cannot restore a module-wide relative proof.
-        out["<shared>"] = [
-            node
-            for node in ast.walk(scope)
-            if isinstance(node, (ast.Global, ast.Nonlocal))
-        ]
+        out["<shared>"] = cs.nodes(scope, ast.Global, ast.Nonlocal)
 
     def bind(target, value):
         if isinstance(target, ast.Name):
@@ -970,7 +984,7 @@ def _definitions(scope):
         and node.func.id in {"globals", "vars"}
         and not node.args
         and not node.keywords
-        for node in ast.walk(scope)
+        for node in cs.nodes(scope, ast.Call)
     ):
         # Namespace access can rebind any module name without a declaration;
         # the shared guard also prevents shadowing from restoring that proof.
@@ -1126,23 +1140,23 @@ def _helper_facts(function, known):
     return known[function]
 
 
+class _Bind(ast.NodeTransformer):
+    def __init__(self, arguments):
+        self.arguments = arguments
+
+    def visit_Name(self, node):
+        return (
+            copy.deepcopy(self.arguments[node.id][0])
+            if node.id in self.arguments
+            else node
+        )
+
+
 def _local_copy_arguments(
     callee, call, definitions, aliases, imports, root, rel, known, seen=frozenset()
 ):
     """Propagate a local helper's parameter sources to each calling site;
     *known* holds the scan's `_helper_facts`."""
-
-    class Bind(ast.NodeTransformer):
-        def __init__(self, arguments):
-            self.arguments = arguments
-
-        def visit_Name(self, node):
-            return (
-                copy.deepcopy(self.arguments[node.id][0])
-                if node.id in self.arguments
-                else node
-            )
-
     functions = [
         value
         for value in definitions.get(callee, [])
@@ -1209,9 +1223,9 @@ def _local_copy_arguments(
                 # One substitution pass keeps caller names in the caller scope.
                 yield (
                     sink,
-                    Bind(bound).visit(source),
+                    _Bind(bound).visit(source),
                     (
-                        Bind(bound).visit(_replace_names(roster, local))
+                        _Bind(bound).visit(_replace_names(roster, local))
                         if roster is not None
                         else None
                     ),
@@ -1583,6 +1597,35 @@ def test_a_helper_is_read_once_for_all_its_callers(tmp_path, monkeypatch):
     assert len(_copy_sites(tmp_path)) == 2
     # Once for the helper's own scope and once for both of its callers.
     assert len(read) == 2
+
+
+def test_an_imported_helper_is_parsed_as_often_for_three_copies_as_for_one(
+    tmp_path, monkeypatch
+):
+    parsed = []
+    real = source_tree.parse
+    monkeypatch.setattr(
+        source_tree, "parse", lambda root, rel: parsed.append(rel) or real(root, rel)
+    )
+    counts = []
+    for copies in (1, 3):
+        root = tmp_path / str(copies)
+        _tree(
+            root,
+            {
+                "tests/roots.py": (
+                    "from pathlib import Path\nBASE = Path(__file__).parents[1]\n"
+                ),
+                "tests/test_consumer.py": (
+                    "import shutil\nfrom roots import BASE\ndef fixture(dest):\n"
+                    + "    shutil.copytree(BASE, dest)\n" * copies
+                ),
+            },
+        )
+        del parsed[:]
+        assert len(_copy_sites(root)) == copies
+        counts.append(parsed.count("tests/roots.py"))
+    assert counts[0] == counts[1] > 0, counts
 
 
 def test_repository_discovery_runs_once():
