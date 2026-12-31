@@ -1418,11 +1418,10 @@ version rather than a bare commit:
   `features.md`, and a setting filled in the shape its row documents passes. A key no
   row covers and a row that is false still fail. Your README's headings and layout tree
   are yours, and `data/` in `.gitignore` is accepted.
-- **A push to a branch with an open pull request runs CI once, not twice.** `ci.yml`
-  starts on a pull request and on a push to `main` or `master`.
-  `config/project.json` `ci_pipeline.github_on` holds the events, so a project can choose
-  its own. **A project with another default branch must name it there and in `ci.yml`**,
-  or a push to it runs no CI.
+- **A project can choose when its CI starts.** `config/project.json`
+  `ci_pipeline.github_on` holds the events of `ci.yml`'s `on:`; change both. The default is
+  still every push and every pull request. The settings reference shows the form that runs a
+  push to a branch with an open pull request once, and its two costs.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

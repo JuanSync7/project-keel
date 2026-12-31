@@ -2072,9 +2072,11 @@ through `tests/ci_adapters.py`, and fails an adapter that drops, adds,
 reorders or changes a step or its env, and an empty list.
 
 `ci_pipeline.github_on` holds the events the GitHub workflow starts on, as its
-`on:` maps them: every pull request, and a push to `main` or `master`. A push to a
-branch with an open pull request then runs once, not twice. A project with another
-default branch, or other events, writes them in the key and in `ci.yml`.
+`on:` maps them: every push and every pull request. A project that wants other events
+writes them in the key and in `ci.yml`. By default a push to a branch with an open pull
+request runs CI twice. `{"push": {"branches": ["main"]}, "pull_request": {}}` runs it
+once, at two costs: a push to a default branch it does not name gets no run, and
+neither does a pull request with a merge conflict.
 
 The GitHub parity judge requires workflow permissions of exactly
 `contents: read` and rejects job permission overrides.

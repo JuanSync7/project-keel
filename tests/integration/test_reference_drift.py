@@ -2,11 +2,10 @@
 title: Integration — the settings reference and the feature catalogue list what the code holds
 kind: tests
 layer: n/a
-summary: Holds the settings reference and the feature catalogue to the code: every config key, make variable, environment variable, command-line flag and shipped feature has exactly one true row. A project that adds a setting or a script learns here that its row is missing.
+summary: Holds the settings reference and the feature catalogue to the code: every config key, make variable, environment variable, command-line flag and shipped feature has exactly one true row. In a generated project what the project adds owes no row; a false row and a config key no row covers still fail.
 
 config/project.json `doc_drift` names both documents. Every expected set is derived from
-the code, never typed here, and a section that judges zero items fails. A test that
-judges a table also plants one fault in it and expects exactly one more finding.
+the code, never typed here, and a section that judges zero items fails.
 
 In a generated project the feature rows need only cover what the project has. A row for
 a feature it lacks must say in its Ships cell which answer brings it.

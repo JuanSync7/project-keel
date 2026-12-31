@@ -1039,6 +1039,7 @@ _FILLED = {
         "changelog_fragments.categories": ["added"],
         "child_env.credentialed_values": {"HTTPS_PROXY": _REASON},
         "ci_pipeline.github_on.pull_request": {"branches": ["main"]},
+        "ci_pipeline.github_on.push": {"branches": ["main"]},
         "defence_record.exempt": {"docs/design/old.md": _REASON},
         "dependency_audit.accepted": {
             "react-vite": {

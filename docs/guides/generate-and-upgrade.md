@@ -846,11 +846,10 @@ refused, because it is more often a misspelling. If you removed something keel s
 delete its row. `docs/adr/keel/K-0038-a-project-owes-no-row-for-what-it-adds.md` is the
 proposed decision.
 
-The update changes when `ci.yml` starts: a pull request, and a push to `main` or
-`master`. Before, a push to a branch with an open pull request ran it twice. **If your
-default branch has another name**, write it in `ci_pipeline.github_on` in
-`config/project.json` and in `on:` in `.github/workflows/ci.yml`, or a push to that
-branch runs no CI.
+Your CI trigger is a setting. If you changed `on:` in `.github/workflows/ci.yml`, write
+the same events in `ci_pipeline.github_on` in `config/project.json`; the failure prints
+the value. The update leaves `on:` as it is. The settings reference shows the form that
+runs a push to a branch with an open pull request once, and its two costs.
 
 ### Your CI runs one step list
 

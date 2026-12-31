@@ -72,6 +72,9 @@ def _template(root: Path) -> None:
 def test_only_the_template_owes_the_root_readme_headings(tmp_path: Path) -> None:
     _project(tmp_path)
     _doc(tmp_path, "README.md", "readme", "# Project\n")
+    # A README held to nothing is no document judged.
+    assert "zero documents" in "\n".join(_findings(tmp_path))
+    _doc(tmp_path, "docs/adr/keel/K-0005-held.md", "adr", _adr_body())
     assert _findings(tmp_path) == []
     _template(tmp_path)
     assert "README.md:" in "\n".join(_findings(tmp_path))

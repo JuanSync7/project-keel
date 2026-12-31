@@ -44,8 +44,9 @@ Each was found only by a full `make verify`.
 - **What a project ignores is the project's.** `tests/integration/test_ignore_patterns.py`
   stays in the template.
 - **The CI events are a setting.** `ci_pipeline.github_on` holds them, and `ci.yml`
-  must agree with it. The default is a pull request and a push to `main`
-  or `master`, so a push to a branch with an open pull request runs once.
+  must agree with it. The default stays every push and every pull request, so a push to
+  a branch with an open pull request runs twice. A project may choose the single-run
+  form, a push to its default branch and every pull request.
 
 ## Alternatives considered
 
@@ -55,6 +56,9 @@ Each was found only by a full `make verify`.
 - **Nested rows for the seven settings.** The next setting would fail the same way.
 - **Leaving the CI trigger unjudged in a project.** Smaller, but an edit that stops CI from
   starting would pass without a word.
+- **The single-run form as the default.** An unedited project whose default branch is not
+  `main` or `master` would lose CI at an update without a word, and a pull request with a
+  merge conflict gets no run. A double run is visible; a missing one is not.
 - **Skipping the pull request run instead of the push run.** A skipped job reports success
   to a required check, and the pull request's run tests the merge.
 - **One concurrency group for both runs.** The cancelled run shows as a failed check, and a
@@ -63,7 +67,4 @@ Each was found only by a full `make verify`.
 ## Consequences
 
 - A project's own variable can stay undocumented; review holds that.
-- A push to a branch with no pull request, and a tag push, no longer start `ci.yml`, in
-  keel too. keel's own suite, `suite-shards.yml`, and
-  `runtimes.yml` still run on every push.
-- A project whose default branch is neither `main` nor `master` must name it once.
+- A project that keeps the default pays for the second run.

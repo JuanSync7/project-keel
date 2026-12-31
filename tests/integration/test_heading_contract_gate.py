@@ -117,7 +117,7 @@ def _findings(root: Path) -> list[str]:
             )
             if not legacy:
                 required = _groups("adr")
-        count += bool(required) or root_readme
+        count += bool(required)
         headings = [
             (line, name)
             for line, depth, name in cs._markdown_headings(cs._unfenced_lines(text))
@@ -162,7 +162,8 @@ def _findings(root: Path) -> list[str]:
                     )
     if not count:
         findings.append(
-            ".:1: heading-contract — judged zero documents; add a root README"
+            ".:1: heading-contract — judged zero documents; restore the ADRs "
+            "config/project.json adr.template_adrs lists"
         )
     return findings
 

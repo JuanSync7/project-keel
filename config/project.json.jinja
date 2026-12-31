@@ -318,7 +318,7 @@
     "adapters": {"github": ".github/workflows/ci.yml", "gitlab": ".gitlab-ci.yml"},
     "gitlab_image": "ci-image.example.invalid/python{python}-node{node_major}",
     "marker": "# keel-adapter: {adapter}",
-    "github_on": {"push": {"branches": ["main", "master"]}, "pull_request": {}},
+    "github_on": {"push": {}, "pull_request": {}},
     "steps": [
       {"run": "index=$(python scripts/install_sources.py python_index) && pip install -e \".[dev,template]\" ${index:+--index-url \"$index\"}"},
       {"run": "make secrets-install"},
