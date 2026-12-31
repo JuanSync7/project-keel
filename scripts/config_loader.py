@@ -3341,7 +3341,7 @@ _LIST_TYPES = ("list_of_str", "list_of_str" + _NULLABLE)
 _DIAGNOSTIC_MAX_CHARS = 256
 
 
-def refusal_value(
+def refusal_value(  # noqa: C901
     value: object, loaded: Optional[Mapping[str, Any]], *, bare: bool = False
 ) -> str:
     """Show short configured text only when neither it nor its tokens match the

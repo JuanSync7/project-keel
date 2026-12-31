@@ -92,7 +92,7 @@ HTML_BLOCK_TYPE_6_TAGS = (
 _UNPARSEABLE = (SyntaxError, ValueError)
 
 
-def _fence_scan(
+def _fence_scan(  # noqa: C901
     text: str,
     *,
     for_links: bool = False,

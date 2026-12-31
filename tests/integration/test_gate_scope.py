@@ -1020,7 +1020,7 @@ def _too_new_syntax(path: Path) -> list[str]:
 # The questions below ask for the same scripts once per recipe that runs them.
 # Each answer is remembered by the text it read, so an edited file is a new question.
 @bounded_cache.bounded(str(_ROOT))
-def _too_new_lines(text: str, filename: str) -> tuple[str, ...]:
+def _too_new_lines(text: str, filename: str) -> tuple[str, ...]:  # noqa: C901
     """_too_new_syntax's findings in *text*, each without its file name."""
     try:
         tree = ast.parse(text, filename, feature_version=PRECOMMIT_PYTHON_FLOOR)

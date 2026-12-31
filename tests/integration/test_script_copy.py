@@ -914,7 +914,7 @@ def _source_tokens(
 _DEFINITIONS = weakref.WeakKeyDictionary()
 
 
-def _definitions(scope):
+def _definitions(scope):  # noqa: C901
     """{name: the nodes that bind it in *scope*}, read once per scope: one scan
     asks for the same helper at each of its call sites. The caller changes
     neither the answer nor *scope*."""

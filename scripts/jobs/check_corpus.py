@@ -113,7 +113,7 @@ def _deterministic_projection(corpus: dict) -> dict:
     return proj
 
 
-def validate(corpus: dict) -> list:
+def validate(corpus: dict) -> list:  # noqa: C901
     """Return a list of human-readable integrity errors ([] when the graph is valid)."""
     errs = []
 

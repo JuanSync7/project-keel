@@ -39,7 +39,7 @@ _TOOL = ("mcp/protocol.py", "Tool")
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
-def refusal_findings(root, *, protect=True):
+def refusal_findings(root, *, protect=True):  # noqa: C901
     """Find entry blocks with an unprotected path to an environment builder.
 
     A builder is any function named build_child_env, or an unresolved reference

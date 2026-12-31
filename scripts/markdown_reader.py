@@ -87,7 +87,7 @@ HTML_BLOCK_TYPE_7 = re.compile(
 HTML_BLOCK_TYPE_6_TAGS = markdown_html_data.HTML_BLOCK_TYPE_6_TAGS
 
 
-def _fence_scan(text):
+def _fence_scan(text):  # noqa: C901
     """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener.
 
     Its twin is `_fence_scan` in src/backend/showcase/_content.py, which no layer

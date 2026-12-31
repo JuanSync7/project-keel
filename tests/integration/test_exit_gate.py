@@ -640,7 +640,7 @@ def _packaged_entry_exits(tree: ast.Module, imports: dict[str, str]) -> set[int]
     }
 
 
-def exit_form_findings(
+def exit_form_findings(  # noqa: C901
     tree: ast.Module,
     relpath: str,
     usage_code: int | None = 2,
@@ -1593,7 +1593,7 @@ class _ShellReader:
                 self.marks.append((begin, end, end if expands else begin, False))
             self.places.append((begin, end, _SH_IN_BODY))
 
-    def run(self, closer=None):
+    def run(self, closer=None):  # noqa: C901
         """Read from i to the end, or to the unbalanced *closer*."""
         t = self.text
         while self.i < len(t):

@@ -573,7 +573,7 @@ def _self_comparison(test: ast.Compare, *, new_rules: bool) -> Optional[bool]:
     return True if all(holds) else None
 
 
-def _literal(expr: ast.expr) -> Any:
+def _literal(expr: ast.expr) -> Any:  # noqa: C901
     """Fold only literal values and operators; unsupported or costly input raises."""
     value: Any
     if isinstance(expr, ast.Constant):
@@ -964,7 +964,7 @@ class _BindingIndex:
         elif isinstance(target, ast.Starred):
             self._target(target.value, scope)
 
-    def _index(self, node: ast.AST, scope: _Scope) -> None:
+    def _index(self, node: ast.AST, scope: _Scope) -> None:  # noqa: C901
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             scope.bind(
                 node.name, kind="function" if isinstance(node, _Function) else "class"

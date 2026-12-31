@@ -28,7 +28,8 @@
         "NPY",
         "TID251",
         "ERA001",
-        "RUF100"
+        "RUF100",
+        "C901"
       ],
       "deferred": {
         "_comment": "Ruff codes kept off for good, each with its reason. See `rulesets.ruff.deferred.<code>` in docs/reference/settings.md.",

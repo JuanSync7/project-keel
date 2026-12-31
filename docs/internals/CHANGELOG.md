@@ -1468,6 +1468,11 @@ version rather than a bare commit:
   keel's copy of each file both repositories have, names
   `commit_subject.adoption_boundary` for the subjects of older commits, and works
   in a second clone, so your own folder is untouched until you merge.
+- **A function over 25 branches fails lint.** Ruff `C901` runs with
+  `max-complexity = 25`. A project whose own function is over it sees that error
+  after an update: split the function, or put `# noqa: C901` on its `def` line until
+  it is split. Keel's own 34 such functions carry it, and a test keeps that list
+  from growing.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

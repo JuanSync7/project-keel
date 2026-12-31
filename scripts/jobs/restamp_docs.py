@@ -513,7 +513,7 @@ def _refused(on, next_step=None, finish_with=None):
     return report(ExitCode.USAGE, "restamp_docs: refused", on, next_step)
 
 
-def main(argv=None):
+def main(argv=None):  # noqa: C901
     ap = argparse.ArgumentParser(
         description="Set a stale frontmatter `updated:` to today; change nothing else."
     )

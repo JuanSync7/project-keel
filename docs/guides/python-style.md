@@ -341,7 +341,8 @@ that quietly becomes load-bearing is precisely the file nobody re-reads.
 | A cache's maximum comes from config | gate | ruff `TID251`, `tests/bounded_cache.py` |
 | No commented-out code | gate | ruff `ERA001` |
 | Inline-constructed backends (DI), `isinstance` chains, hot-path `__slots__`, resources outside `with` | advisory | `make advise` |
-| Function size, complexity, naming | judgment | this guide + review |
+| A function has at most 25 branches (complexity) | gate | ruff `C901`, `max-complexity`; `# noqa: C901` on the `def` excuses one, and `RUF100` takes it back |
+| Function size, naming | judgment | this guide + review |
 | Comment quality (a change reported mid-sentence included), absent-vs-broken splits | judgment | this guide + review |
 
 The line between the tiers is principled (see

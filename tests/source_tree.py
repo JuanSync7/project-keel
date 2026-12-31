@@ -1315,7 +1315,7 @@ def config_path_reads(tree, declared, imported=None):
         ) from exc
 
 
-def _config_path_reads(tree, declared, imported):
+def _config_path_reads(tree, declared, imported):  # noqa: C901
     """`(lineno, path)` for every read in *tree* of a file in *declared*
     (repo-relative posix paths), sorted. A read is an `open`/`io.open`/`.open`
     call, or `.read_text`/`.read_bytes`/`.open` on a path object, whose path
@@ -1406,7 +1406,7 @@ def _config_path_reads(tree, declared, imported):
         for node in tree.body
     )
 
-    def visit(owner, enclosing, lexical):
+    def visit(owner, enclosing, lexical):  # noqa: C901
         nonlocal remaining
         # Independent scopes need not spend each other's analysis allowance.
         remaining = _PATH_ANALYSIS_LIMIT

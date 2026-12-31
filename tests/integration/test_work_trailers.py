@@ -65,7 +65,7 @@ def _git(root, env, *args):
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def trailer_findings(root, env=None):
+def trailer_findings(root, env=None):  # noqa: C901
     """Judge the work trailers of the commits at *root*.
 
     Returns {"skip": reason or None, "commits": n, "trailers": n, "findings":

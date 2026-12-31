@@ -442,7 +442,7 @@ def _edit_reason(node, bindings, listed):
     return None
 
 
-def _first_edit(tree, listed):
+def _first_edit(tree, listed):  # noqa: C901
     """(line, reason) of the first arbitrary namespace edit anywhere in the
     module, in a def or a class body too since a called function runs at
     import, or None."""
@@ -455,7 +455,7 @@ def _first_edit(tree, listed):
         for name in node.names
     }
 
-    def visit_scope(scope, inherited):
+    def visit_scope(scope, inherited):  # noqa: C901
         nodes = [node for statement in scope.body for node in _module_nodes(statement)]
         bindings = dict(inherited)
         for name in _scope_binds(nodes):

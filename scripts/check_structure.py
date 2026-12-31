@@ -2534,7 +2534,7 @@ def _judge_config_comments():
         (err if _in_template() else warn)(text)
 
 
-def check_H():
+def check_H():  # noqa: C901
     """Project facts in config/project.json agree with the tree.
 
     Declared facts are enforced (errors); a stack or transport present on
@@ -7813,7 +7813,7 @@ def _shell_operators(token):
     return found
 
 
-def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
+def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:  # noqa: C901
     """Return shell command argv lists and whether every part was understood.
 
     Make references stay whole while shell substitutions and command-string
@@ -7836,7 +7836,7 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
             word = word.replace(key, value)
         return word
 
-    def parse(source: str, depth: int = 0) -> None:
+    def parse(source: str, depth: int = 0) -> None:  # noqa: C901
         nonlocal complete
         if depth > 64:
             complete = False
@@ -8288,7 +8288,7 @@ def _make_arguments(text, opening, most=0):
     return found + [text[start:]]
 
 
-def _make_readings(source, variables):
+def _make_readings(source, variables):  # noqa: C901
     """(texts, shell texts): every text make can hand on for *source* once its
     functions and the relevant variables are expanded, and every command a
     `$(shell ...)` in it runs. Both branches of a condition count. `$$` and a
@@ -9062,7 +9062,7 @@ def _kept_dirs_errors(kept, where, loaded):
     return errs
 
 
-def make_targets_policy(manifest):
+def make_targets_policy(manifest):  # noqa: C901
     """config/project.json's make_targets block -> (policy, errs). Pure.
 
     Every key is required except the gate runner's two limits
@@ -10113,7 +10113,7 @@ def _unmodelled_errors(relpath, unmodelled):
     return errs
 
 
-def _effect_findings(makefiles, policy, standalone=()):
+def _effect_findings(makefiles, policy, standalone=()):  # noqa: C901
     """(errs, warns) for check_W over [(relpath, text)] under one valid policy.
 
     `standalone` holds the makefiles of the nested invocations. The empty-selection
@@ -10776,7 +10776,7 @@ def _helper_import_findings(source, path, manifest, copy_names):
     return findings
 
 
-def check_X():
+def check_X():  # noqa: C901
     """ERROR when a module at the top level or under a spawn root
     (`_spawn_roots`: every code home but tests/) starts a process
     without env= (or the os.exec*e/spawn*e/posix_spawn* environment argument)
@@ -11208,7 +11208,7 @@ def _unquote(value):
     return value
 
 
-def check_Y():
+def check_Y():  # noqa: C901
     """ERROR when config/project.json `adr` is missing (in a tree with a
     `kind: adr` document) or malformed; when a project-space ADR carries the
     template prefix or is not NNNN-<slug>.md; when a template-space ADR is not

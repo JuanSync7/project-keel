@@ -664,7 +664,7 @@ def _git_refusal(policy, exc):
 
 
 @child_env_errors
-def main(argv=None, runner=None, clock=None):
+def main(argv=None, runner=None, clock=None):  # noqa: C901
     """Run the gate and write its record; the exit status, which the record's
     `result` always agrees with. *runner* stands in for the supervised run and
     *clock* for datetime.date.today."""

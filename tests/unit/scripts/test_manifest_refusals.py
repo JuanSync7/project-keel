@@ -955,7 +955,7 @@ def _is_main_guard(stmt):
     )
 
 
-def _manifest_readers():
+def _manifest_readers():  # noqa: C901
     """Follow local symbols from every main guard, independent of reporters.
 
     Resolve absolute, relative and namespace-package imports against the entry's
@@ -992,7 +992,7 @@ def _manifest_readers():
                     return path.resolve()
         return None
 
-    def walk(entry):
+    def walk(entry):  # noqa: C901
         search = (
             entry.parent,
             _ROOT / "scripts/jobs",

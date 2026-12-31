@@ -1001,7 +1001,7 @@ class _SpawnAliases(object):
         return self.cache.get(id(root))
 
 
-def spawn_flow_module(mod, relpath):
+def spawn_flow_module(mod, relpath):  # noqa: C901
     """Add receiver findings and parent-to-extra parameter reachability only.
     What it leaves unseen is stated once, on check_structure's spawn_flow_findings."""
     calls = nodes(mod.tree, ast.Call)

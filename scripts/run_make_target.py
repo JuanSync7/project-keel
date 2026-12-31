@@ -574,7 +574,7 @@ def _admission_env_policy(root: str) -> child_env.Policy:
     return child_env.load_policy(root=root)
 
 
-def run_target(
+def run_target(  # noqa: C901
     target: str,
     cwd: str | None = None,
     timeout: int | None = None,

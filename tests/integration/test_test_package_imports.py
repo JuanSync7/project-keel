@@ -161,7 +161,7 @@ def _path_values(node, bindings, aliases, resolving=()):
     raise ValueError("unsupported path expression: " + ast.unparse(node))
 
 
-def _scope_bindings(node, before=None):
+def _scope_bindings(node, before=None):  # noqa: C901
     """Collect writes without replacing earlier or mutually exclusive values."""
     bindings = {}
 
