@@ -8,7 +8,6 @@ uvicorn and the memory cap are fakes, so no socket opens and the test process ke
 own limits. tests/e2e/test_server_shutdown.py starts the real server.
 """
 
-import asyncio
 import importlib.util
 import json
 import runpy
@@ -81,8 +80,8 @@ def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
 
 @pytest.fixture
 def serve(monkeypatch, tmp_path):
-    """serve.py loaded with a fake uvicorn; `.runs` holds each run's keyword
-    arguments and the SIGTERM handler in force during it, `.caps` each
+    """serve.py loaded with a fake uvicorn; `.runs` holds each uvicorn.run's
+    keyword arguments and the SIGTERM handler in force during it, `.caps` each
     cap asked for."""
     runs, caps = [], []
     fake = types.ModuleType("uvicorn")
@@ -90,23 +89,7 @@ def serve(monkeypatch, tmp_path):
     def run(app, **kwargs):
         runs.append(dict(kwargs, app=app, handler=signal.getsignal(signal.SIGTERM)))
 
-    fake.run = run  # what --reload calls
-
-    class Server:
-        started, should_exit = False, False
-
-        def __init__(self, config):
-            self.config = config
-
-        def run(self):
-            asyncio.run(self.serve())
-
-        async def serve(self, sockets=None):
-            self.started = True
-            run(self.config[0], **self.config[1])
-
-    fake.Config = lambda app, **kwargs: (app, kwargs)
-    fake.Server = Server
+    fake.run = run
     monkeypatch.setitem(sys.modules, "uvicorn", fake)
     monkeypatch.setattr(
         resource_limits, "cap_memory", lambda mb: caps.append(mb) or "memory cap: seen"
@@ -132,8 +115,9 @@ def test_uvicorn_gets_the_app_the_address_and_the_configured_grace(serve):
     assert serve.main(["--port", "8123"]) is ExitCode.OK
     (run,) = serve.runs
     assert run["app"] == "api.rest_fastapi.app:app"
-    assert (run["host"], run["port"]) == ("127.0.0.1", 8123)
+    assert (run["host"], run["port"], run["reload"]) == ("127.0.0.1", 8123, False)
     assert run["timeout_graceful_shutdown"] == grace
+    assert run["app_dir"] == str(_ROOT)
     assert serve.caps == [cap]
     assert run["handler"] not in (before, signal.SIG_DFL), "no owner while serving"
     assert signal.getsignal(signal.SIGTERM) is before

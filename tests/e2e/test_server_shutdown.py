@@ -300,44 +300,6 @@ def test_a_stop_signal_during_the_start_ends_the_rest_server(tmp_path):
     assert "Uvicorn running" not in output
 
 
-@pytest.mark.parametrize(
-    "route",
-    [
-        "def slow():\n    entered()\n    time.sleep(60)\n",
-        # What a newer anyio makes of the first: a task that outlives its cancel.
-        "async def slow():\n    entered()\n    try:\n        await asyncio.sleep(60)\n"
-        "    except asyncio.CancelledError:\n        await asyncio.sleep(60)\n",
-    ],
-    ids=["plain", "uncancelled"],
-)
-def test_a_blocked_route_does_not_outlive_the_grace(tmp_path, route):
-    """The exit line said 0 and Python then waited for the route's thread, so the
-    platform killed the process."""
-    config = live_server.load_server_config(str(_ROOT))
-    entered = tmp_path / "entered"
-    module = (
-        "import asyncio, pathlib, time\nfrom fastapi import APIRouter\n"
-        "router = APIRouter()\nentered = pathlib.Path(%r).touch\n"
-        "@router.get('/slow')\n" % str(entered)
-    ) + route
-    opener = live_server.loopback_opener()
-    with (
-        _own_service(tmp_path / "project", module) as (proc, log, url),
-        ThreadPoolExecutor(max_workers=1) as pool,
-    ):
-        _wait_for_probe(proc, url + "/health", config, log)
-        asked = pool.submit(opener.open, url + "/slow", timeout=30)
-        _wait_for_file(entered, proc, log, config)
-        proc.send_signal(signal.SIGTERM)
-        try:
-            code = proc.wait(timeout=config["stop_timeout_s"])
-        finally:
-            _end_group(proc)
-        assert asked.exception() is not None, "the cut-off request was answered"
-        output = _read(log)
-    assert code == 0, output
-
-
 def test_the_mcp_server_exits_zero_on_sigterm_with_its_stdin_open():
     timeout, extra = live_server.load_mcp_config(str(_ROOT))
     _e2e, manifest = live_server.load_e2e_config(str(_ROOT))

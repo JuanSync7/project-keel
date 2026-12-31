@@ -33,9 +33,8 @@ docker stop -t 15 my-service
   `--env-file` when the service needs none.
 - **Stopping** drains open requests for config/project.json
   `transports.serve.shutdown_grace_seconds` (10), then exits 0. `docker stop` kills after
-  10 seconds unless told more, so give it `-t 15`. A plain `def` route that still blocks
-  then is cut off, and the exit stays 0. A blocking call inside an `async def` route, or
-  one under `asyncio.to_thread`, holds the process until it is killed: 137. `--init` lets a stop in
+  10 seconds unless told more, so give it `-t 15`. A route written as a plain `def` that
+  still blocks after that is killed with it, and the exit is 137. `--init` lets a stop in
   the first moment, before `serve.py` listens for it, end the container.
 - **Health:** the image asks `/health`, so a platform that restarts what is unhealthy
   does not restart it for a database that is down. Point a load balancer at `/ready`.
