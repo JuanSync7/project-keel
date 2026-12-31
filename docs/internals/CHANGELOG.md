@@ -2441,6 +2441,10 @@ version rather than a bare commit:
   `api/rest_fastapi/project_api.py` was imported was noted and then forgotten: the server
   started, served on, and was killed when the platform lost patience. The import now
   ends at once and `serve.py` exits 0.
+- **`/health` answers while every worker thread is blocked.** It was a plain `def`, so it
+  waited for one of the 40 threads that plain `def` routes share: a hung database failed
+  the probe, and a platform that acts on it restarted a server that was alive. A
+  `/health` you changed in `app.py` needs the same `async def`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
