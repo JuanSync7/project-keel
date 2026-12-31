@@ -4144,8 +4144,8 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
 
     Every collected test passes and none skips, because the tests only the
     template can run stay in it; a project's own drift then reds the run,
-    in its prose, its settings reference and its feature catalogue alike. The
-    expected counts come from the project's own collection, not from here."""
+    in its prose, and in a settings row or a feature row that is false. A row
+    that is only missing is not drift there (ADR-K-0038). The expected counts come from the project's own collection, not from here."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", **answers)
 
@@ -4183,11 +4183,10 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
     )
     settings = dest / "docs" / "reference" / "settings.md"
     text = settings.read_text(encoding="utf-8")
-    kept = [
-        ln for ln in text.splitlines(keepends=True) if not ln.startswith("| `PY` |")
-    ]
-    assert len(kept) == len(text.splitlines(keepends=True)) - 1, "no `PY` row to drop"
-    settings.write_text("".join(kept), encoding="utf-8")
+    assert text.count("\n| `PY` |") == 1, "no `PY` row to falsify"
+    settings.write_text(
+        text.replace("\n| `PY` |", "\n| `PY_NOBODY_READS` |"), encoding="utf-8"
+    )
     drifted = _doc_drift_in(dest)
     assert drifted.returncode == 1, drifted.stdout[-4000:] + drifted.stderr
     assert "settings.md" in drifted.stdout, drifted.stdout[-4000:]
@@ -4197,19 +4196,19 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
     policy = json.loads((dest / "config" / "project.json").read_text(encoding="utf-8"))
     features = dest / policy["doc_drift"]["features_reference"]
     rows = features.read_text(encoding="utf-8")
-    gate_row = "| `make %s` " % policy["doc_drift"]["gate_target"]
-    kept = [ln for ln in rows.splitlines(keepends=True) if not ln.startswith(gate_row)]
-    assert len(kept) == len(rows.splitlines(keepends=True)) - 1, (
-        "no %r row to drop" % gate_row
+    gate_row = "\n| `make %s` `[local]` |" % policy["doc_drift"]["gate_target"]
+    assert rows.count(gate_row) == 1, "no %r row to falsify" % gate_row
+    features.write_text(
+        rows.replace(gate_row, gate_row.replace("[local]", "[write]")),
+        encoding="utf-8",
     )
-    features.write_text("".join(kept), encoding="utf-8")
-    unlisted = _doc_drift_in(dest)
-    assert unlisted.returncode == 1, unlisted.stdout[-4000:] + unlisted.stderr
-    assert features.name in unlisted.stdout, unlisted.stdout[-4000:]
+    mislabelled = _doc_drift_in(dest)
+    assert mislabelled.returncode == 1, mislabelled.stdout[-4000:] + mislabelled.stderr
+    assert features.name in mislabelled.stdout, mislabelled.stdout[-4000:]
     # A finding line opens with its document's path and a colon; the bare name
     # also appears in pytest's printout of any row that links the reference.
     settings_finding = policy["doc_drift"]["settings_reference"] + ":"
-    assert settings_finding not in unlisted.stdout, unlisted.stdout[-4000:]
+    assert settings_finding not in mislabelled.stdout, mislabelled.stdout[-4000:]
 
 
 @pytest.mark.parametrize("stack", ["react-vite", "astro", "none"])

@@ -5,8 +5,9 @@ layer: backend
 summary: `make run-api`: serves the REST API with uvicorn. Memory is capped, and the first SIGTERM or Ctrl-C lets open requests finish within config/project.json `transports.serve.shutdown_grace_seconds` before it exits 0.
 
 scripts/resource_limits.py shutdown_owner takes a signal until uvicorn does, and again
-when uvicorn raises it after its stop, so the process does not die by it. Under `--reload`
-uvicorn's supervisor owns the signals and the stop line is not written. A refused
+when uvicorn raises it after its stop, so the process does not die by it. Under `--reload`,
+or with several workers (`WEB_CONCURRENCY`), uvicorn's supervisor owns the signals and the
+stop line is not written. A refused
 setting, `transports.rest` and project_api.py `required_settings` included, is CONFIG before
 anything starts, or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
 FAILED.
