@@ -9218,6 +9218,18 @@ def _rule_index(makefiles):
     return index
 
 
+def _exemptions_in(exemptions, makefiles):
+    """The `makefile:target` entries of a pattern exemption map whose makefile
+    *makefiles* holds. A reader of one group of makefiles judges these alone;
+    check_W reports an entry that no group holds."""
+    paths = {path for path, _text in makefiles}
+    return {
+        name: value
+        for name, value in exemptions.items()
+        if name.rsplit(":", 1)[0] in paths
+    }
+
+
 def _closed_make_errors(makefiles, exemptions=None):
     """Refuse constructs outside the effect reader's closed grammar."""
     loaded = _read_json_config("config/project.json")
@@ -9409,7 +9421,9 @@ def target_effects(root):
         _policy, problems = make_targets_policy(manifest)
         if problems:
             return {}, diagnostics + problems
-    diagnostics.extend(_closed_make_errors(makefiles, exemptions))
+    diagnostics.extend(
+        _closed_make_errors(makefiles, _exemptions_in(exemptions or {}, makefiles))
+    )
     for path, text in makefiles:
         unmodelled = []
         make_target_rules(text, unmodelled=unmodelled)
@@ -10255,11 +10269,9 @@ def check_W():
             for name, value in policy["write_shape_exempt"].items()
             if ":" not in name
         }
-        root_policy["pattern_rule_exempt"] = {
-            name: value
-            for name, value in policy.get("pattern_rule_exempt", {}).items()
-            if name.rsplit(":", 1)[0] in included
-        }
+        root_policy["pattern_rule_exempt"] = _exemptions_in(
+            policy.get("pattern_rule_exempt", {}), makefiles
+        )
         for key, names in judged.items():
             names.update(root_policy[key])
         errs, warns_ = _effect_findings(
@@ -10271,7 +10283,6 @@ def check_W():
             warn(m)
     for path, base, group in groups:
         prefix = path + ":"
-        paths = {name for name, _text in group}
         local_policy = dict(policy)
         local_policy["area_dir"] = _AREAS_NOT_JUDGED
         # The effect sweep runs root targets only and the empty-selection guard
@@ -10289,11 +10300,9 @@ def check_W():
         judged["write_shape_exempt"].update(
             prefix + name for name in local_policy["write_shape_exempt"]
         )
-        local_policy["pattern_rule_exempt"] = {
-            name: value
-            for name, value in policy.get("pattern_rule_exempt", {}).items()
-            if name.rsplit(":", 1)[0] in paths
-        }
+        local_policy["pattern_rule_exempt"] = _exemptions_in(
+            policy.get("pattern_rule_exempt", {}), group
+        )
         judged["pattern_rule_exempt"].update(local_policy["pattern_rule_exempt"])
         nested_errs, nested_warns = _effect_findings(group, local_policy)
         for message in nested_errs:

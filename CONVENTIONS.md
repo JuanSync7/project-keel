@@ -320,15 +320,15 @@ skips a path `shell.excluded_paths` covers.
 
 ## 2. Directory taxonomy
 
-`tests/integration/test_heading_contract_gate.py` checks the root README's
+`tests/integration/test_heading_contract_gate.py` checks the template's root README's
 ordered headings and folder README skeletons against `DOCUMENT_KINDS` in
 `scripts/document_kinds_data.py`. The `heading-contract` expiring-tier check
 also judges new ADR headings, including `Alternatives considered`.
 Only template-space `K-` ADRs below `adr.template_contract_from` (5) are exempt;
 project-space ADRs are judged from 0001. `What ships here` remains check_S's.
 A kind's optional `headings` tuple supplies its ordered headings, and a nested
-tuple is a group in either order. The `readme` row holds only headings any project
-needs. A kind's
+tuple is a group in either order. The `readme` row is owed by the template's own README
+and its twin; a generated project's headings are its own. A kind's
 `defence_record` flag supplies that heading in its folder README skeleton,
 whose record is judged only by the defence-record gate.
 
@@ -363,7 +363,8 @@ that another module outside `tests/` imports. The set is derived, never typed
 here: `derived_features` in `tests/integration/test_reference_drift.py` reads
 it from the import graph, and each member has a row in
 `docs/reference/features.md`, in the `Shared script modules` section or under
-another role it plays, or that test fails. A module a hook or a copier job
+another role it plays, or that test fails in the template; a project's own
+module owes no row. A module a hook or a copier job
 imports lives here and not in `src/` because the bare `python3` that
 `.pre-commit-config.yaml` hooks and copier jobs run (the oldest python3 a
 supported host ships) cannot import `src/`, so it stays stdlib-only and safe on
@@ -1159,7 +1160,8 @@ It is keyed **by layer/concern, never one global `language`**:
   environment variable and command-line flag, each with its literal default)
   and `features_reference` (`docs/reference/features.md`, whose rows equal
   every feature the tree declares, each stating its limits and the copier
-  answers under which it ships).
+  answers under which it ships). In a generated project the rows describe what
+  keel shipped: what the project adds owes none, and a false row still fails.
 
 - `template.twins` (template repos only) — keel is itself a copier template, so
   every `*.jinja` file is declared here with what it is FOR: `parity` (must

@@ -1421,6 +1421,15 @@ version rather than a bare commit:
   `pattern_allowlist.allowed` entry that allows it. What a baseline records and is
   still a finding keeps warning after the update. An entry for something these rules
   now allow under `src/` matches no finding any more; `make gate-baseline` drops it.
+- **What a project adds owes no row in keel's reference tables.** Your own make target,
+  workflow, script, variable or flag needs no row in `docs/reference/settings.md` or
+  `features.md`, and a setting filled in the shape its row documents passes. A key no
+  row covers and a row that is false still fail. Your README's headings and layout tree
+  are yours, and `data/` in `.gitignore` is accepted.
+- **A project can choose when its CI starts.** `config/project.json`
+  `ci_pipeline.github_on` holds the events of `ci.yml`'s `on:`; change both. The default is
+  still every push and every pull request. The settings reference shows the form that runs a
+  push to a branch with an open pull request once, and its two costs.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2462,6 +2471,10 @@ version rather than a bare commit:
   its `# practice-ok` waiver counts on any line of the `raise`, where `make fmt` may
   move it. check_O prints the header lines to paste, with a title made from the path,
   and refuses the placeholder summary when it is left as it was printed.
+- **A Sphinx `docs/Makefile` passes.** Its catch-all `%:` rule, excused in
+  `make_targets.pattern_rule_exempt` as check_W asks, was then called stale by the reader
+  behind the effect tests, which walks the root Makefile alone. Both now judge an entry
+  only against the makefiles they read.
 - **An agent run that stops says so in one line.** A gated apply that may have
   left the tree unrestored, or met a busy lock or a journal conflict, ended
   `scripts/doc_review.py`, `scripts/refactor_practice.py` and the executing stop

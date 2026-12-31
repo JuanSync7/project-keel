@@ -2232,7 +2232,7 @@ def test_dropping_a_hop_a_tree_entry_or_an_audience_reds_the_entry_checks(
             return one_hop_findings(entry["one_hop"], t, known)
         if fault == "tree":
             return layout_findings(
-                readme, t[readme], entry["layout_heading"], expected, _ROOT
+                readme, t[readme], entry["layout_heading"], expected, _ROOT, owed=True
             )
         return audience_findings(roster, t[roster], entry["audiences"])
 
@@ -2255,6 +2255,19 @@ def test_dropping_a_hop_a_tree_entry_or_an_audience_reds_the_entry_checks(
     findings = judge(texts)
     assert len(findings) == 1, findings
     assert target in findings[0], findings
+
+
+def test_only_the_template_owes_a_layout_tree(entry):
+    """A project's README may leave the tree out; one it keeps must be true."""
+    heading = entry["layout_heading"]
+    for owed in (True, False):
+        bare = layout_findings(
+            "README.md", "# Shop\n", heading, {"src"}, _ROOT, owed=owed
+        )
+        assert len(bare) == int(owed), bare
+        tree = "## %s\n\n```\n├── docs/\n```\n" % heading
+        false = layout_findings("README.md", tree, heading, {"src"}, _ROOT, owed=owed)
+        assert len(false) == 1 and "omits src/" in false[0], false
 
 
 def test_dropping_a_waivers_row_reds_it_though_the_guide_names_it_elsewhere(

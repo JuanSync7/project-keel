@@ -176,6 +176,7 @@ _exclude:
   - "tests/integration/test_gate_evidence_record.py"
   - "tests/integration/test_gate_scan_work.py"
   - "tests/integration/test_hermetic_git_clone.py"
+  - "tests/integration/test_ignore_patterns.py"
   - "tests/integration/test_index_enforcer_durability.py"
   - "tests/integration/test_isolation_docs.py"
   - "tests/integration/test_isolation_gate.py"
