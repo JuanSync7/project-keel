@@ -2214,13 +2214,13 @@ _RED_FACT_MEMBERS = ("RED_RECORD", "BACKEND_ABSENT")
 # that ran and failed).
 _EVIDENCE_TEST = "tests/integration/test_gate_evidence_record.py"
 _FRESHNESS_TEST = "tests/integration/test_doc_freshness_proof.py"
+_EVALS_TEST = "tests/integration/test_evals_gate_proof.py"
 _GATE_RESIDUAL_TESTS = (
     _EVIDENCE_TEST + "::test_every_goal_of_a_run_is_handed_the_date_the_driver_read",
     _EVIDENCE_TEST + "::test_a_real_gate_refuses_an_evidence_dir_that_is_a_symlink",
     _FRESHNESS_TEST
     + "::test_a_doc_stamped_on_the_run_date_stays_fresh_after_the_clock_passes_midnight",
-    "tests/integration/test_evals_gate.py"
-    "::test_a_git_that_ran_and_failed_is_refused_and_names_its_status",
+    _EVALS_TEST + "::test_a_git_that_ran_and_failed_is_refused_and_names_its_status",
     # The model adapter's host allowlist, read from the project's own config.
     "tests/unit/models/test_openai_compatible.py",
 )
@@ -2297,7 +2297,13 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     assert (dest / _EXIT_GATE).is_file()
     _put_back(
         dest,
-        (_EXIT_CLI_TEST, _EVIDENCE_TEST, _FRESHNESS_TEST, "tests/root_config_cli.py"),
+        (
+            _EXIT_CLI_TEST,
+            _EVIDENCE_TEST,
+            _FRESHNESS_TEST,
+            _EVALS_TEST,
+            "tests/root_config_cli.py",
+        ),
     )
     ran = _project_tests(dest, _EXIT_CODE_TESTS)
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]

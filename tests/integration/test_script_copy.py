@@ -521,7 +521,7 @@ _COPY_EXEMPTIONS = {
         "_ROOT",
     ): "The outbound link itself is isolation-guard input; copying files would remove the link behavior being measured.",
     (
-        "integration/test_evals_gate.py",
+        "integration/test_evals_gate_proof.py",
         "test_a_report_dir_through_a_symlink_writes_and_deletes_nothing",
         "link",
     ): "The scratch base comes from an unpacked helper return, beyond structural scratch proof. The copied symlink is refusal input; copy_with_imports builds a runnable tree of regular files and would erase the symlink condition the gate must refuse.",

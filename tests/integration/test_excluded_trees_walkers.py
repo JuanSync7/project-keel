@@ -1114,13 +1114,17 @@ _INVENTORY = {
         "snapshots a temporary project",
     ),
     "tests/integration/test_evals_gate.py": (
+        (("_agents", "(root / 'agents').iterdir()"),),
+        "reader",
+        "_agents filters through source_tree.outside_left_out",
+    ),
+    "tests/integration/test_evals_gate_proof.py": (
         (
-            ("_agents", "(root / 'agents').iterdir()"),
             ("_dataset_files", "(repo / _CONFIG.dataset_dir).iterdir()"),
             ("_tree", "path.rglob('*')"),
         ),
-        "reader",
-        "_agents filters through source_tree.outside_left_out; _dataset_files lists the evals dataset folder and _tree snapshots a temporary tree",
+        "not-source",
+        "_dataset_files lists the evals dataset folder of a scratch repository and _tree snapshots a temporary tree",
     ),
     "tests/integration/test_evals_live_stub.py": (
         (

@@ -540,7 +540,7 @@ change to a template check upstream as an issue or a pull request.
   `<evals.report_dir>/live-candidates/`, when that path is git-ignored. When
   `evals.report_dir` itself is the refused key, it cannot find the report and
   says the earlier one may still stand; trust the exit code, not that file.
-  `tests/integration/test_evals_gate.py` holds both cases.
+  The template's `tests/integration/test_evals_gate_proof.py` holds both cases.
 - **The gate run's date trusts its caller, within a bound.**
   `scripts/gate_evidence.py` hands every goal the date the run began in
   `KEEL_GATE_RUN_DATE` (config/project.json `evidence.run_date.env`), and
@@ -573,8 +573,8 @@ change to a template check upstream as an issue or a pull request.
   holds the project, it does not check the ignore rule, because there is no
   tree to dirty. A git command that ran and failed is refused with exit 2.
   `tests/unit/models/test_openai_compatible.py`,
-  `tests/integration/test_evals_gate.py` and
-  the template's `tests/integration/test_evals_live_stub.py` hold the refusals.
+  the template's `tests/integration/test_evals_gate_proof.py` and
+  `tests/integration/test_evals_live_stub.py` hold the refusals.
 - **The live cap counts calls, not money.** config/project.json
   `evals.live.max_calls` bounds how many cases one live run may send; the price
   of one call depends on the model, the endpoint and the prompt, and nothing
