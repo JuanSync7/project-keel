@@ -359,6 +359,8 @@ def test_a_refused_body_limit_is_config_before_the_server_starts(
     copy_with_imports(
         tmp_path, _ROOT, ["api/rest_fastapi/serve.py", "scripts/import_paths.py"]
     )
+    # Without it `backend` is whichever checkout this environment installed.
+    (tmp_path / "src").symlink_to(_ROOT / "src")
     (tmp_path / "config").mkdir(exist_ok=True)
     (tmp_path / config_loader.CONFIG_FILE).write_text(
         '{"name": "x", "transports": {"rest": {"max_request_bytes": %s}}}' % value,
