@@ -351,7 +351,8 @@ def test_a_key_held_by_one_run_is_refused_to_another_and_then_free(tmp_path):
     """Two checkpointers on one directory are two runs, in this process or in
     two: the lock belongs to the open file, not to the process."""
     first, second = (FileCheckpointer(str(tmp_path / "ckpt")) for _ in range(2))
-    first.save("job", {"cursor": "s2"})
+    snapshot = {"cursor": "s2", "state": {}, "trace": []}
+    first.save("job", snapshot)
     with first.hold("job"):
         with pytest.raises(RunBusy) as raised, second.hold("job"):
             pytest.fail("the key was held twice")
@@ -363,7 +364,7 @@ def test_a_key_held_by_one_run_is_refused_to_another_and_then_free(tmp_path):
     with pytest.raises(ValueError, match="a step failed"), second.hold("job"):
         raise ValueError("a step failed")
     with first.hold("job"):
-        assert first.load("job") == {"cursor": "s2"}
+        assert first.load("job") == snapshot
 
 
 def test_a_killed_holder_blocks_nobody(tmp_path):

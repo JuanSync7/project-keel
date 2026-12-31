@@ -73,7 +73,7 @@ def test_fresh_run_overwrites_corrupt_leftover_before_pause(
     assert calls == ["effect"]
 
 
-@pytest.mark.parametrize("saved", [b"{", b"\xff", b"[]", None])
+@pytest.mark.parametrize("saved", [b"{", b"\xff", b"[]", b"{}", None])
 def test_an_unreadable_snapshot_is_refused_by_name(
     tmp_path: Path, saved: bytes | None
 ) -> None:

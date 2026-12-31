@@ -243,8 +243,10 @@ class FileCheckpointer(Checkpointer):
         try:
             with open(path, encoding="utf-8") as fh:
                 saved = json.load(fh)
-            if not isinstance(saved, dict):
-                raise ValueError("it holds no JSON object")
+            if not isinstance(saved, dict) or not {"state", "cursor", "trace"} <= set(
+                saved
+            ):
+                raise ValueError("it holds no object with a state, cursor and trace")
         except (OSError, ValueError, RecursionError) as exc:
             raise ResumeRefused(
                 "the saved run cannot be read",

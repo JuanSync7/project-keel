@@ -274,6 +274,22 @@ def test_symbol_uses_last_definition_docstring(tmp_path, definition, documented)
     assert model.markdown("run") == ("implementation" if documented else "second stub")
 
 
+@pytest.mark.parametrize("fields", [{}, {"title": None}])
+def test_a_symbol_with_no_name_shows_no_docstring(tmp_path, fields):
+    """The module's own docstring is another node's."""
+    (tmp_path / "m.py").write_text('"""\nvisibility: internal\n"""\n', "utf-8")
+    node = {"node_id": "s", "kind": "symbol", "path": "m.py", "visibility": "internal"}
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus={"leave_out": [], "nodes": [{**node, **fields}]},
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+        **_RULES,
+    )
+    assert model.markdown("s") == ""
+
+
 def test_one_reading_works_a_file_out_once_for_all_its_nodes(tmp_path):
     """The export asks for every section of a document and every symbol of a
     module inside one reading: a scan or a parse for each one made its cost grow
@@ -312,9 +328,12 @@ def test_one_reading_works_a_file_out_once_for_all_its_nodes(tmp_path):
         **_RULES,
     )
     worked: list[str] = []
+    indexed: list[int] = []
 
     def count(frame: FrameType, event: str, _arg: object) -> None:
         if event == "call":
+            if frame.f_code.co_name == "_index":
+                indexed.append(len(frame.f_locals["corpus"]["nodes"]))
             code = frame.f_code
             if code.co_name == "parse" and code.co_filename == ast.__file__:
                 worked.append("parse")
@@ -328,10 +347,13 @@ def test_one_reading_works_a_file_out_once_for_all_its_nodes(tmp_path):
         sys.setprofile(count)
         try:
             texts = [model.markdown(node) for node in [*sections, *symbols]]
+            assert all(model.node(node) for node in sections)
         finally:
             sys.setprofile(previous)
     assert texts == [part.strip() for part in parts] + ["doc %d" % n for n in range(5)]
     assert worked == ["scan"]
+    # A node with no neighbour is looked up among itself, not the whole corpus.
+    assert indexed == [1] * len(sections)
 
 
 @pytest.mark.parametrize("accessor", ["features", "principles", "llms_index"])

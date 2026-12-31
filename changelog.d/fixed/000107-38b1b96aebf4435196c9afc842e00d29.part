@@ -1,4 +1,6 @@
 - **A saved run that cannot be read is refused by name.** A damaged snapshot, or
   one another user owns, ended the next agent run in a traceback that named no
   file. `FileCheckpointer.load` raises `ResumeRefused` naming the snapshot and
-  its remedy, and the commands end at exit 2; the file is kept.
+  its remedy, and the commands end at exit 2; the file is kept. A caller of
+  `load` that catches `JSONDecodeError` or `PermissionError` must catch
+  `ResumeRefused` instead.

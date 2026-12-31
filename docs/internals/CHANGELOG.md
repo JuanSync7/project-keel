@@ -2458,11 +2458,14 @@ version rather than a bare commit:
 - **A saved run that cannot be read is refused by name.** A damaged snapshot, or
   one another user owns, ended the next agent run in a traceback that named no
   file. `FileCheckpointer.load` raises `ResumeRefused` naming the snapshot and
-  its remedy, and the commands end at exit 2; the file is kept.
+  its remedy, and the commands end at exit 2; the file is kept. A caller of
+  `load` that catches `JSONDecodeError` or `PermissionError` must catch
+  `ResumeRefused` instead.
 - **The showcase export no longer slows with the square of a file.** Every
   section scanned its whole document again and every symbol parsed its whole
   module again. Within one reading a document is scanned once and a module
-  parsed once.
+  parsed once, and a node's neighbours are found without indexing the corpus
+  again for every node.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

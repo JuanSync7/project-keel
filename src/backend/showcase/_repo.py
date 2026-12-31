@@ -487,7 +487,9 @@ class Showcase:
             # for every node in turn, and a cut of the whole corpus per node
             # is quadratic.
             near = _query.keep(
-                _query.around(self._corpus, node_id), self._served_now, self._config
+                _query.around(self._corpus, self._by_id, node_id),
+                self._served_now,
+                self._config,
             )
             return _query.node_detail(near, node_id)
 
@@ -533,7 +535,9 @@ class Showcase:
                 # Rendered AS markdown (its `backtick` terms become code), not a
                 # verbatim fenced block that would show the backticks literally.
                 name = (
-                    n.get("anchor") or n.get("title", "") if kind == "symbol" else None
+                    (n.get("anchor") or n.get("title") or "")
+                    if kind == "symbol"
+                    else None
                 )
                 return str(reading.docstrings[path].get(name, ""))
             if kind in ("doc", "section"):

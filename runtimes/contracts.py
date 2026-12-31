@@ -397,7 +397,10 @@ class Checkpointer(ABC):
 
     @abstractmethod
     def load(self, key: str) -> Optional[dict]:
-        """Return the snapshot saved under ``key``, or ``None`` if there is none."""
+        """Return the snapshot saved under ``key``, or ``None`` if there is none.
+        One that is there and cannot be used raises ResumeRefused, never the
+        store's own error: a caller catches that one, not a JSONDecodeError or
+        a PermissionError."""
         raise NotImplementedError
 
     @abstractmethod
