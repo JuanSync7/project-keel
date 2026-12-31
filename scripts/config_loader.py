@@ -2918,6 +2918,13 @@ KEYS = tuple(
     )
 )
 
+# {path: the last part of the name the key had before}. A file that still sets
+# the old name is refused: the key would do nothing, and a default would stand in
+# for the number its owner wrote. A renamed key gets its row here.
+FORMER_NAMES = {
+    ("transports", "grpc", "maximum_concurrent_rpcs"): "max_concurrent_calls",
+}
+
 # Where the config declares a variable that carries a value this process may
 # read: (path, shape). `name` is one name, `names` a list of names, `values`
 # a map whose values are lists of names, `keys` a map whose keys are names,
@@ -3539,6 +3546,14 @@ def resolve(
                         )
                     )
                 continue
+            if key.path in FORMER_NAMES:
+                former = key.path[:-1] + (FORMER_NAMES[key.path],)
+                if _lookup(loaded, former)[0] is not NONE:
+                    wrong.append(
+                        "%s: %s is not read; its name is %s: rename or delete it"
+                        % (where, _dotted(former), name)
+                    )
+                    continue
         if value is not NONE:
             if not TYPES[key.type][0](value):
                 wrong.append(_wrong_line(source, name, key, value, loaded, bound=False))
