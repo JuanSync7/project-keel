@@ -13,8 +13,6 @@ from collections.abc import Callable
 from heapq import merge
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
-# Import layers keep the checker above the domain; agreement tests hold this
-# local scan to check_structure._unfenced_lines until a shared lower-layer helper exists.
 # CommonMark 6.6 permits > inside quoted values; a whole tag ends type 7's start.
 # Type-1 open names are excluded even when self-closing; closing names qualify.
 HTML_BLOCK_TYPE_7 = re.compile(
@@ -77,7 +75,6 @@ HTML_BLOCK_TYPE_6_TAGS = (
     "param",
     "search",
     "section",
-    "source",
     "summary",
     "table",
     "tbody",
@@ -107,6 +104,10 @@ def _fence_scan(
     Section mode also blanks inline comments within one cmark-gfm paragraph.
     Link mode blanks indented code and leaves inline constructs to one scan
     where the first complete opener wins.
+
+    Its twin is `_fence_scan` in scripts/markdown_reader.py, which this layer may
+    not import: a change here is made there too, and
+    tests/integration/test_showcase_content_scan.py compares both results.
     """
 
     def leading(line: str) -> int:

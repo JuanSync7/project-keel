@@ -88,7 +88,12 @@ HTML_BLOCK_TYPE_6_TAGS = markdown_html_data.HTML_BLOCK_TYPE_6_TAGS
 
 
 def _fence_scan(text):
-    """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener."""
+    """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener.
+
+    Its twin is `_fence_scan` in src/backend/showcase/_content.py, which no layer
+    lets import this one: a change here is made there too, and
+    tests/integration/test_showcase_content_scan.py compares both results.
+    """
 
     def leading(line):
         """The number of leading spaces in a tab-expanded line."""

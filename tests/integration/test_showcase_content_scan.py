@@ -1,6 +1,6 @@
 """
 title: Integration — showcase section scanner agreement
-summary: Compare both scans over repository documents and list/HTML regressions without importing private package symbols.
+summary: Compare both results of the two scans, the blanked lines and the line an unclosed fence opens on, over repository documents and list/HTML regressions without importing private package symbols.
 """
 
 import runpy
@@ -34,12 +34,27 @@ def test_section_scan_agrees_with_checker_for_repository_documents():
             "1. ```sh\n   x\n   ```",
             "<!--\n```sh\n-->",
             "- ```sh\n  x",
+            "```sh\nx",
+            "~~~~\nx\n~~~",
+            "> ```sh\n> x",
             "<!--\n## h\n-->",
         ]
     ]
     for body in samples:
-        assert scan(body)[0] == cs._unfenced_lines(body)
+        assert scan(body) == cs._fence_scan(body)
     assert documents
+
+
+def test_both_scans_know_the_same_html_block_tags():
+    """A tag one of them lacks ends a paragraph for the other alone, so the text
+    below it is blanked in one reading and prose in the other."""
+    root = Path(__file__).resolve().parents[2]
+    twin = runpy.run_path(str(root / "src/backend/showcase/_content.py"))
+    tags = twin["HTML_BLOCK_TYPE_6_TAGS"]
+    assert sorted(tags) == sorted(cs.markdown_reader.HTML_BLOCK_TYPE_6_TAGS)
+    for tag in tags + ("source",):
+        body = "text\n<%s>\n## h\n\n## B" % tag
+        assert twin["_fence_scan"](body) == cs._fence_scan(body), tag
 
 
 @pytest.mark.parametrize("marker", ["`", "~"])
@@ -65,4 +80,4 @@ def test_section_scan_agrees_for_generated_fence_shapes(
         lines.append(prefix + " " * indent + marker * length)
     lines.extend(["", "## After", "tail"])
     body = "\n".join(lines)
-    assert scan(body)[0] == cs._unfenced_lines(body)
+    assert scan(body) == cs._fence_scan(body)

@@ -2698,6 +2698,11 @@ version rather than a bare commit:
   `effect: read-only` and opens `os.devnull` or `/dev/null` through `open`,
   `io.open` or `os.open`, as Python's own advice for a closed pipe does, passes
   the gate.
+- **The showcase reads a `<source>` line as the gates do.** Its copy of the
+  Markdown scan still counted `source` among the tags that start an HTML block,
+  which CommonMark 0.31.2 does not, so a heading below such a line inside a
+  paragraph was dropped from the page. The two scans name each other and a test
+  compares their tags, their lines and where an unclosed fence opens.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
