@@ -5,6 +5,7 @@ summary: Every way a model call can fail ends an agent's command line in one exi
 
 import importlib
 import io
+import json
 import os
 
 import pytest
@@ -15,8 +16,112 @@ from models import IncompleteReply, get_model
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture
+def caller_reply_cap(tmp_path):
+    from models import using_root
+
+    root = tmp_path / "caller"
+    (root / "config").mkdir(parents=True)
+    (root / "config/project.json").write_text(
+        json.dumps({"models": {"max_reply_bytes": 53}}), encoding="utf-8"
+    )
+    with using_root(str(root)):
+        yield 53
+
+
+def test_eval_cli_limits_follow_the_requested_root(
+    monkeypatch, tmp_path, caller_reply_cap
+):
+    from models import limits
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(
+            {
+                "models": {
+                    "timeout_seconds": {"openai-compatible": 2.5},
+                    "max_reply_bytes": 9,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli = importlib.import_module("scripts.run_evals")
+    observed = []
+
+    def run(root, cfg, mode):
+        observed.append(
+            (limits.timeout_seconds("openai-compatible"), limits.max_reply_bytes())
+        )
+        return 0
+
+    monkeypatch.setattr(cli, "load_config", lambda root: object())
+    monkeypatch.setattr(cli, "_run", run)
+    assert cli.main(["--mode", "live", "--root", str(tmp_path)]) == 0
+    assert observed == [(2.5, 9)]
+    assert limits.max_reply_bytes() == caller_reply_cap
+
+
 @pytest.mark.parametrize(
-    "error_name", ["IncompleteReply", "ModelStartError", "ModelFailed"]
+    "timeout,reply_cap,expected_code",
+    [(2.5, 9, 1), (0, 9, 14), (2.5, 0, 14)],
+)
+@pytest.mark.parametrize(
+    "module,agent,args",
+    [
+        ("scripts.doc_review", "review", []),
+        ("scripts.refactor_practice", "refactor", ["p"]),
+    ],
+)
+def test_model_limits_follow_the_requested_cli_root(
+    monkeypatch,
+    tmp_path,
+    module,
+    agent,
+    args,
+    timeout,
+    reply_cap,
+    expected_code,
+    caller_reply_cap,
+):
+    from models import IncompleteReply, limits
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(
+            {
+                "models": {
+                    "timeout_seconds": {"openai-compatible": timeout},
+                    "max_reply_bytes": reply_cap,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli = importlib.import_module(module)
+    observed = []
+
+    def call_model(*args, **kwargs):
+        observed.append(
+            (limits.timeout_seconds("openai-compatible"), limits.max_reply_bytes())
+        )
+        raise IncompleteReply("stop after reading limits")
+
+    monkeypatch.setattr(cli, agent, call_model)
+    assert cli.main([*args, "--root", str(tmp_path)]) == expected_code
+    assert observed == ([(timeout, reply_cap)] if expected_code == 1 else [])
+    assert limits.max_reply_bytes() == caller_reply_cap
+
+
+@pytest.mark.parametrize(
+    "error_name",
+    [
+        "ModelError",
+        "IncompleteReply",
+        "ModelStartError",
+        "ChildTimedOut",
+        "ChildOutputTooLarge",
+    ],
 )
 @pytest.mark.parametrize(
     "module,agent,args",
@@ -31,10 +136,13 @@ def test_named_model_errors_are_reported(
     monkeypatch, capsys, tmp_path, module, agent, args, error_name
 ):
     import models
+    from scripts import resource_limits
 
     cli = importlib.import_module(module)
     monkeypatch.setattr(cli.sys, "stdin", io.StringIO(""))
-    error = getattr(models, error_name)
+    # claude-code-headless ends its CLI at a configured limit with the Child* two.
+    home = resource_limits if error_name.startswith("Child") else models
+    error = getattr(home, error_name)
 
     def broken(*args, **kwargs):
         raise error("model failure reason")
@@ -77,7 +185,7 @@ def test_a_model_that_cannot_be_built_is_refused_before_the_agent_runs(
     ids=["exit", "timeout", "flood", "blank"],
 )
 def test_the_triage_hook_reports_each_way_the_model_process_fails(
-    monkeypatch, capsys, tmp_path, script
+    monkeypatch, capsys, tmp_path, request, script
 ):
     cli = importlib.import_module("scripts.hooks.on_stop_triage")
     adapter = importlib.import_module("models.claude_code_headless")
@@ -90,7 +198,12 @@ def test_the_triage_hook_reports_each_way_the_model_process_fails(
     monkeypatch.setattr(cli.model_budget, "cap", lambda root: 1)
     assert cli.main(["payload", "--execute", "--model", "claude-code-headless"]) == 1
     captured = capsys.readouterr()
-    assert "on_stop_triage: model call failed" in captured.err
+    said = {
+        "timeout": "the model call was ended at its limit",
+        "flood": "the model call was ended at its limit",
+    }
+    case = request.node.callspec.id
+    assert "on_stop_triage: " + said.get(case, "model call failed") in captured.err
     assert not captured.out
 
 

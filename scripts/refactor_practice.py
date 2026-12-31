@@ -4,15 +4,18 @@ title: Refactor toward a named practice (LLM-doer entrypoint)
 kind: script
 layer: n/a
 summary: Refactors existing code toward one named practice from config/practices.json with the practice_refactor agent. The default dry run shows the candidates; `--execute` asks a model for edits and keeps each one only if `make verify` stays green.
+effect: writes
+rerun: unsafe
 
 `--root` or `--corpus` names the checkout, never both. `--execute` needs an approved
 bound: `--max-nodes` over `agents.max_model_calls`, or negative, is refused before
 the agent runs. Every call is counted, and the call past the bound is never made.
 
 Exit 2: that refusal, a saved run made for another request or needing more calls, a
-refused corpus walk, or a wrong checkout. Exit 1: a tool ended at its limit, an
-unreadable tool report, an incomplete reply, or a call past the bound. Exit 14: a
-setting the config cannot give.
+refused corpus walk, an undefined practice id with `--execute`, or a wrong checkout.
+Exit 1: a tool ended at its limit, an unreadable tool report, a failed model call, a
+loop that stops early, or a call past the bound. Exit 14: a setting the config
+cannot give.
 
 The report counts the chunks the model declined apart from the skipped ones.
 """
@@ -38,17 +41,19 @@ import exit_codes  # noqa: E402
 import model_budget  # noqa: E402
 import tool_reports  # noqa: E402
 from agents.practice_refactor import (  # noqa: E402  (after sys.path setup)
+    ApplyStopped,
     WalkRefused,
     refactor,
 )
 from child_env_entry import child_env_errors  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    ModelFailed,
+    ModelError,
     ModelUnavailable,
     RunNotApproved,
+    using_root,
 )
-from runtimes import ResumeRefused, list_runtimes  # noqa: E402
+from runtimes import ResumeRefused, StepCapReached, list_runtimes  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
     ChildTimedOut,
@@ -74,6 +79,10 @@ def _as_dict(report):
 
 @child_env_errors
 def main(argv=None):
+    """Run one refactor pass. With --execute, a red baseline returns FAILED, and
+    a green baseline with no candidate, refactored or skipped chunk returns
+    NOTHING_JUDGED. A preview keeps its successful status.
+    """
     ap = argparse.ArgumentParser(
         description="Review one coding practice across the corpus; preview by default."
     )
@@ -99,6 +108,7 @@ def main(argv=None):
     )
     ap.add_argument(
         "--corpus",
+        type=exit_codes.path_argument,
         default=None,
         help="the corpus, read only at its checkout's %s, which is the "
         "checkout refactored; not with --root" % corpus_level.CORPUS_PATH,
@@ -158,26 +168,32 @@ def main(argv=None):
             )
 
     try:
-        if args.execute:
-            chosen = model_budget.announce("refactor_practice", args.model)
-            if chosen is not None:
-                sys.stderr.write(chosen + "\n")
-        report = refactor(
-            args.practice,
-            execute=args.execute,
-            model=args.model,
-            gate=args.gate,
-            max_nodes=args.max_nodes,
-            root=root,
-            runtime=args.runtime,
-            max_model_calls=args.max_nodes if args.execute else None,
-        )
+        with using_root(root):
+            if args.execute:
+                chosen = model_budget.announce("refactor_practice", args.model)
+                if chosen is not None:
+                    sys.stderr.write(chosen + "\n")
+            report = refactor(
+                args.practice,
+                execute=args.execute,
+                model=args.model,
+                gate=args.gate,
+                max_nodes=args.max_nodes,
+                root=root,
+                runtime=args.runtime,
+                max_model_calls=args.max_nodes if args.execute else None,
+            )
     except (RunNotApproved, ResumeRefused, WalkRefused) as exc:
         what, on, next_step = exc.parts
         return exit_codes.report(
             exit_codes.ExitCode.USAGE, "refactor_practice: " + what, on, next_step
         )
     except tool_reports.ToolReportUnreadable as exc:
+        what, on, next_step = exc.parts
+        return exit_codes.report(
+            exit_codes.ExitCode.FAILED, "refactor_practice: " + what, on, next_step
+        )
+    except (ApplyStopped, StepCapReached) as exc:
         what, on, next_step = exc.parts
         return exit_codes.report(
             exit_codes.ExitCode.FAILED, "refactor_practice: " + what, on, next_step
@@ -210,7 +226,7 @@ def main(argv=None):
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
-    except ModelFailed as exc:
+    except ModelError as exc:
         return exit_codes.report(
             exit_codes.ExitCode.FAILED,
             "refactor_practice: model call failed",
@@ -248,6 +264,22 @@ def main(argv=None):
                 "  (no corpus nodes matched — is the practice id right and the "
                 "corpus built? `make site-data` builds the first one)\n"
             )
+    if args.execute and not report.baseline_green:
+        return exit_codes.report(
+            exit_codes.ExitCode.FAILED,
+            "refactor_practice: the baseline gate is red",
+            args.gate,
+            "fix the baseline gate, then rerun --execute",
+        )
+    # A resumed run reports no candidate and still carries the chunks it judged.
+    judged = report.candidates or report.refactored or report.skipped
+    if args.execute and not judged:
+        return exit_codes.report(
+            exit_codes.ExitCode.NOTHING_JUDGED,
+            "refactor_practice: no candidates were judged",
+            args.practice,
+            "check the practice id and rebuild the corpus, then rerun --execute",
+        )
     return exit_codes.ExitCode.OK
 
 

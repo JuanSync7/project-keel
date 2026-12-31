@@ -38,7 +38,9 @@ def harness(request, tmp_path, monkeypatch):
     (tmp_path / "config/project.json").write_text(
         '{"corpus": {"served_visibilities": ["internal"]}}'
     )
-    (tmp_path / "config/practices.json").write_text('{"practices": []}')
+    (tmp_path / "config/practices.json").write_text(
+        '{"practices": [{"id": "practice"}]}'
+    )
     (tmp_path / "docs/guides").mkdir(parents=True)
     for path in ["docs/a.md", "docs/b.md", "docs/guides/doc-style.md"]:
         (tmp_path / path).write_text("---\nvisibility: internal\n---\na\n")
@@ -249,7 +251,9 @@ def test_apply_fields_refused_before_next_chunk(harness, field, bad):
 @pytest.mark.parametrize(
     "harness", ["practice_refactor", "doc_reviewer"], indirect=True
 )
-@pytest.mark.parametrize("field", ["journal_conflict", "lock_busy", "error"])
+@pytest.mark.parametrize(
+    "field", ["journal_conflict", "lock_busy", "gate_error", "error"]
+)
 def test_apply_optional_fields_are_typed_when_present(harness, field):
     _, replies, _, model, invoke = harness
     report = {"applied": False, "files": [], "recovered": [], field: ["false"]}
@@ -257,3 +261,40 @@ def test_apply_optional_fields_are_typed_when_present(harness, field):
     with pytest.raises(ToolReportUnreadable, match=field):
         invoke()
     assert model.calls == 1
+
+
+@pytest.mark.parametrize(
+    "harness", ["practice_refactor", "doc_reviewer"], indirect=True
+)
+def test_a_gate_error_stops_before_next_chunk(harness):
+    _, replies, tools, model, invoke = harness
+    report = {
+        "applied": False,
+        "gate_error": True,
+        "gate_output": "runner refused the target",
+        "files": ["docs/a.md"],
+        "recovered": [],
+    }
+    replies["scripts/apply_refactor.py"] = (1, report)
+    with pytest.raises(RuntimeError, match=r"gate error.*runner refused the target"):
+        invoke()
+    assert model.calls == 1
+    assert tools.count("scripts/apply_refactor.py") == 1
+
+
+@pytest.mark.parametrize(
+    "harness", ["practice_refactor", "doc_reviewer"], indirect=True
+)
+def test_a_landed_edit_with_an_error_is_logged(harness, caplog):
+    _, replies, _, _, invoke = harness
+    replies["scripts/apply_refactor.py"] = (
+        1,
+        {
+            "applied": True,
+            "error": "cleanup denied",
+            "files": ["docs/a.md"],
+            "recovered": [],
+        },
+    )
+    invoke()
+    assert "cleanup denied" in caplog.text

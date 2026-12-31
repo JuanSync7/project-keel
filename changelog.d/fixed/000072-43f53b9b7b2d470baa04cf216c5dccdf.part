@@ -1,0 +1,1 @@
+- Audit report refusals omit untrusted values; ownership JSON includes unknown gaps and refuses an absent corpus; the update prediction reads a config key absent at the base as an update rather than a merge, records an unreadable retired file, and claims no deletion for an entry it did not copy.

@@ -1,0 +1,1 @@
+- Harden gate scope against comment-shadowed frontend settings, hidden dependency skips, newer interpreter syntax and empty check-range scans; derive old-interpreter probes from the declared project minimum and select format-owner checks in the integration tier.

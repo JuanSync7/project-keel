@@ -147,11 +147,12 @@ applies the decision above to more tests and says what that costs a project.
   says that its own files pass keel's gates. It does not say that a gate still
   catches a fault, or that the eval run or the model adapter behaves:
   - on its machine and operating system. keel's CI runs on Ubuntu alone;
-  - on its Python. keel's CI runs every test on `toolchain.python` at each push. Each
-    week it runs the unit tests, the `test_*_proof.py` modules and the deadline tests
-    on the oldest and the newest Python (`.github/workflows/canary.yml`). It infers the
-    releases between, and the other integration modules left behind run on
-    `toolchain.python` alone;
+  - on its Python. keel's CI runs every test on `toolchain.python` at each push, and on
+    `toolchain.python_next` for each pull request and each push to main
+    (`.github/workflows/python-next.yml`). Each week it runs the unit tests, the
+    `test_*_proof.py` modules and the deadline tests on the oldest Python
+    (`.github/workflows/canary.yml`). It infers the releases between, and the other
+    integration modules left behind do not run on the oldest;
   - after an edit to a tool, to `tests/conftest.py` or to a test helper.
 
 Rejected: a line that tells a project it edited a shipped tool.

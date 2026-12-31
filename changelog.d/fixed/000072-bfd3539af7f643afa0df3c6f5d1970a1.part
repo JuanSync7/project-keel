@@ -1,0 +1,1 @@
+- Strengthen install-source, whole-value regex, committed-secret and evidence-record gates with synthetic regressions; cover banned-API policy refusals and keep inherited run dates valid across midnight.

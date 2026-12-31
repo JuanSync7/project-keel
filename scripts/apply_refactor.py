@@ -16,15 +16,27 @@ it abandons the evidence and touches no file. A dry run writes nothing and repor
 pending recovery instead of a plan.
 
 An edit to a protected or untracked file, or outside `--allow`, is refused before
-any write; so are an empty `find`, overlapping matches and a spec the file already
-holds. What the gate itself writes outside the planned files is not restored.
+any write; so are an empty `find`, overlapping matches, a spec the file already
+holds and one that a second run would change again. CRLF in a spec is matched as LF.
+What the gate itself writes outside the planned files is not restored.
 
 In `--json` output `applied: false` means that the tree is known to hold no edit of
 this run. It is left out when a lock, a conflict or a failed restore makes that
-unknown.
+unknown, or when the edit policy or child environment is refused.
 
 With --json, every command-line parsing and early usage refusal emits an
 error, recovered paths and applied false before the journal check.
+
+Spec text values must be strings, `content` and find/replace are exclusive and JSON
+keys are unique. Text that UTF-8 cannot hold, a NUL in a file name, an unreadable
+value and an unreadable spec file are refused. Unchanged files are left out and an
+empty change plan is refused, so a second run of an applied spec writes nothing. An
+anchor refusal names the edit and the file, never the anchor text.
+
+A fault or refusal of the gate runner restores the files and sets `gate_error` true,
+which is not a red verdict. A filesystem failure reports `transaction_state`. A
+cleanup failure after the commit reports `applied: true` and keeps the recovery
+evidence.
 """
 
 from __future__ import annotations
@@ -32,11 +44,13 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import errno
 import fcntl
 import fnmatch
 import hashlib
 import json
 import os
+import stat
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -53,7 +67,7 @@ import config_loader  # the one reader of config/project.json
 import git_tree  # the one definition of what git tracks
 import run_make_target  # the read-only gate runner; tests patch it here
 from child_env_entry import child_env_errors
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, path_argument, report
 
 # gate_runner(gate, cwd, timeout) -> (ok, combined_output); a timeout of None
 # leaves the limit to config/project.json make_targets.gate_timeout_seconds.
@@ -79,6 +93,14 @@ class RollbackError(Exception):
         )
 
 
+class GateError(Exception):
+    """The gate runner could not produce a verdict."""
+
+
+class TransactionError(Exception):
+    """The planned transaction's preconditions no longer hold."""
+
+
 # A spec is model-written, so its shape is a closed vocabulary: a key outside
 # it is refused rather than ignored, because an ignored key is one the model
 # may believe took effect. `gate` is refused by name: see _GATE_KEY.
@@ -94,6 +116,8 @@ _NAMES_KEY = ("agents", "protected_names")
 _EDITABLE_KEY = ("agents", "editable_names")
 _JOURNAL_KEY = ("refactor", "journal_path")
 _TEMP_PREFIX = ".refactor-tmp-"
+# The outcome reported until the startup journal check passes.
+_STARTUP = "startup recovery"
 _ACTIVE_JOURNAL: ContextVar[tuple[Path, dict[str, Any]] | None] = ContextVar(
     "refactor_journal", default=None
 )
@@ -107,6 +131,8 @@ class _RefusalState:
     that check never vouches for a tree nobody inspected."""
 
     settled: bool = False
+    outcome: str = _STARTUP
+    files: tuple[str, ...] = ()
 
 
 _REFUSAL_STATE: ContextVar[_RefusalState | None] = ContextVar(
@@ -114,11 +140,17 @@ _REFUSAL_STATE: ContextVar[_RefusalState | None] = ContextVar(
 )
 
 
-def _report_tree(*, settled: bool) -> None:
+def _report_tree(
+    *, settled: bool, outcome: str | None = None, files: Sequence[str] = ()
+) -> None:
     """Record what the current CLI invocation, if any, knows about the tree."""
     state = _REFUSAL_STATE.get()
     if state is not None:
         state.settled = settled
+        if outcome is not None:
+            state.outcome = outcome
+        if files:
+            state.files = tuple(files)
 
 
 # One rule: (case-folded parts, or a case-folded name as a 1-tuple; the key as
@@ -255,6 +287,21 @@ def _count(text: str, find: str) -> int:
     return found
 
 
+def _lf(text: str) -> str:
+    """*text* with each CRLF as LF, which is how a target is matched."""
+    return text.replace("\r\n", "\n")
+
+
+def _repeated(text: str, edits: Sequence[tuple[str, str]]) -> str | None:
+    """What *edits* make of *text*, or None when one of them refuses it."""
+    try:
+        for find, replace in edits:
+            text = apply_one(text, find, replace)
+    except RefactorError:  # noqa: DROP001 -- a refused second run changes nothing
+        return None
+    return text
+
+
 def _already_applied(text: str, new: str, edits: Sequence[tuple[str, str]]) -> bool:
     """True when *text* is what *edits*, in order, already made of an earlier
     text, and *new*, what they make of it now, only repeats them.
@@ -307,6 +354,10 @@ def _refuse_spec_keys(spec: Mapping[str, object]) -> None:
             "spec has unknown key(s) %s; accepted: %s"
             % (", ".join(repr(k) for k in unknown), ", ".join(sorted(_SPEC_KEYS)))
         )
+    practice = spec.get("practice", "")
+    if not isinstance(practice, str):
+        raise RefactorError("spec 'practice' must be a string")
+    _refuse_unencodable(practice, "spec 'practice'")
 
 
 def _refuse_untracked(index: int, shown: str, real_root: str, resolved: str) -> None:
@@ -336,6 +387,30 @@ def _bound(root: str, allow: Sequence[str] | None) -> frozenset[str] | None:
     if allow is None:
         return None
     return frozenset(os.path.realpath(os.path.join(root, a)) for a in allow)
+
+
+def _refuse_unencodable(value: object, shown: str) -> None:
+    """Refuse text no file, path or stream can hold as UTF-8 (a lone surrogate)."""
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise RefactorError("%s is not valid UTF-8 text" % shown) from None
+
+
+def _apply_edit(text: str, edit: Mapping[str, object], index: int) -> str:
+    """Apply one edit's text operation without reading or writing a file.
+    plan_edits has refused a value that is no string and a mix of both forms."""
+    content = edit.get("content")
+    if isinstance(content, str):
+        return content.replace("\r\n", "\n")
+    find, replace = edit.get("find"), edit.get("replace")
+    if isinstance(find, str) and isinstance(replace, str):
+        try:
+            return apply_one(text, _lf(find), _lf(replace))
+        except RefactorError as exc:
+            raise RefactorError("edit %d: %s: %s" % (index, edit["file"], exc)) from exc
+    raise RefactorError("edit %d needs 'find'+'replace' or 'content'" % index)
 
 
 def plan_edits(
@@ -386,6 +461,10 @@ def plan_edits(
         rel = e["file"]
         if not isinstance(rel, str) or not rel:
             raise RefactorError("edit %d: 'file' must be a non-empty string" % i)
+        for key in sorted(_EDIT_KEYS):
+            _refuse_unencodable(e.get(key), "edit %d: '%s'" % (i, key))
+        if "\0" in rel:
+            raise RefactorError("edit %d: 'file' holds a NUL character" % i)
         # A spelling, not a location, is judged first: `src/../scripts/x.py`
         # and an absolute path inside the root reach the same files as a plain
         # relative path, so they buy an agent nothing but a way round a rule.
@@ -446,23 +525,21 @@ def plan_edits(
                 )
             _refuse_untracked(i, rel, real_root, resolved)
             raw = Path(path).read_bytes()
-            _newline(raw)
+            try:
+                _newline(raw)
+            except RefactorError as exc:
+                raise RefactorError("edit %d: %s: %s" % (i, rel, exc)) from exc
             originals[path] = working[path] = (
                 raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
             )
             order.append(path)
             pairs[path] = []
+        working[path] = _apply_edit(working[path], e, i)
+        done = pairs[path]
         if "content" in e:  # full-file replacement
-            working[path] = e["content"]
             pairs[path] = None
-        elif "find" in e and "replace" in e:
-            find, replace = e["find"], e["replace"]
-            working[path] = apply_one(working[path], find, replace)
-            done = pairs[path]
-            if done is not None:
-                done.append((find, replace))
-        else:
-            raise RefactorError("edit %d needs 'find'+'replace' or 'content'" % i)
+        elif done is not None:
+            done.append((_lf(str(e["find"])), _lf(str(e["replace"]))))
     for path in order:
         edits_here = pairs[path]
         if edits_here and _already_applied(originals[path], working[path], edits_here):
@@ -471,16 +548,39 @@ def plan_edits(
                 "repeat them; to repeat one on purpose, give a longer 'find'"
                 % os.path.relpath(path, root)
             )
-        _newline(working[path].replace("\r\n", "\n").encode("utf-8"))
-    return [(p, originals[p], working[p]) for p in order]
+        if edits_here:
+            repeated = _repeated(working[path], edits_here)
+            # A third text: the next run would be accepted and move on from
+            # this one. A swap goes back to the original and is let through.
+            if repeated not in (None, working[path], originals[path]) and not (
+                _already_applied(working[path], str(repeated), edits_here)
+            ):
+                raise RefactorError(
+                    "%s: applying this spec again would change it again; join "
+                    "the edits into one, or give a longer 'find'"
+                    % os.path.relpath(path, root)
+                )
+        # A CR left over here, such as CR CR LF, would be written as a new CRLF.
+        if "\r" in working[path]:
+            raise RefactorError(
+                "%s: mixed or bare CR newline conventions are refused"
+                % os.path.relpath(path, root)
+            )
+    planned = [
+        (p, originals[p], working[p]) for p in order if originals[p] != working[p]
+    ]
+    if not planned:
+        raise RefactorError("spec changes nothing; provide an edit that changes a file")
+    return planned
 
 
 def _read_only_gate(gate: str, cwd: str, timeout: int | None) -> tuple[bool, str]:
     """The default gate: scripts/run_make_target.py, as (ok, output).
 
-    A refusal (a target labelled wider than a gate may run, no git, no policy)
-    and a green run that changed the tree are both red, so the caller attempts
-    per-file restoration; the changed paths are appended so the reader sees why."""
+    A run the runner says gave no verdict raises GateError. A gate that
+    overran its time limit is a red verdict, and so is a green run that changed
+    the tree. Both paths cause restoration;
+    changed paths are appended so the reader sees why."""
     active = _ACTIVE_JOURNAL.get()
     runner = (
         None
@@ -493,6 +593,8 @@ def _read_only_gate(gate: str, cwd: str, timeout: int | None) -> tuple[bool, str
     changed = changed_value if isinstance(changed_value, list) else []
     if changed:
         output += "".join("\nchanged: %s" % path for path in changed)
+    if not res["verdict"]:
+        raise GateError(output)
     return bool(res["ok"]), output
 
 
@@ -597,19 +699,20 @@ def _validate_journal_path(root: str, path: Path) -> None:
         if not ancestor.is_dir() or not os.access(ancestor, os.W_OK | os.X_OK):
             raise ValueError("journal directory is not usable")
     except (ValueError, OSError, git_tree.NoGitError, git_tree.GitFailedError) as exc:
-        raise config_loader.WrongValue(
-            config_loader.CONFIG_FILE,
-            [
-                "refactor.journal_path: %s; choose an ignored, untracked writable path"
-                % exc
-            ],
-        ) from exc
+        raise _unusable(exc) from exc
+
+
+def _unusable(why: object) -> config_loader.WrongValue:
+    return config_loader.WrongValue(
+        config_loader.CONFIG_FILE,
+        ["refactor.journal_path: %s; choose an ignored, untracked writable path" % why],
+    )
 
 
 @contextmanager
 def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
     lock = Path(str(path) + ".lock")
-    if dry and not lock.exists():
+    if dry and not os.path.lexists(lock):
         yield
         return
     if not dry:
@@ -621,7 +724,18 @@ def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
         for parent in reversed(missing):
             parent.mkdir()
             _fsync_dir(parent.parent)
-    with open(lock, "rb" if dry else "a+b") as stream:
+    # The path may change after it was validated, so the descriptor is judged:
+    # no symlink is followed, and opening a FIFO does not block.
+    flags = os.O_RDONLY if dry else os.O_RDWR | os.O_CREAT
+    try:
+        stream = os.open(lock, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise _unusable("journal and lock must be regular files") from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(stream).st_mode):
+            raise _unusable("journal and lock must be regular files")
         try:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
@@ -632,6 +746,8 @@ def _locked(path: Path, *, dry: bool = False) -> Iterator[None]:
             yield
         finally:
             fcntl.flock(stream, fcntl.LOCK_UN)
+    finally:
+        os.close(stream)
 
 
 def _save(path: Path, journal: dict[str, Any]) -> None:
@@ -782,7 +898,7 @@ def _restore(path: Path, journal: dict[str, Any], root: str) -> list[str]:
     if failures:
         raise RollbackError(failures) from failures[0][1]
     _remove(path)
-    _report_tree(settled=True)
+    _report_tree(settled=True, outcome="restored")
     return [e["path"] for e in journal["targets"]]
 
 
@@ -837,9 +953,15 @@ def _transact(
     for filename, old, new in planned:
         target = Path(filename)
         raw = target.read_bytes()
-        newline = _newline(raw)
-        if raw.decode("utf-8").replace("\r\n", "\n") != old:
-            raise RefactorError("target changed while planning: %s" % filename)
+        try:
+            newline = _newline(raw)
+            current = raw.decode("utf-8").replace("\r\n", "\n")
+        except (RefactorError, UnicodeDecodeError) as exc:
+            raise TransactionError(
+                "target text changed while planning: %s" % filename
+            ) from exc
+        if current != old:
+            raise TransactionError("target changed while planning: %s" % filename)
         new = new.replace("\r\n", "\n")
         data = new.replace("\n", newline).encode("utf-8")
         intended_bytes.append(data)
@@ -861,7 +983,7 @@ def _transact(
         "targets": targets,
     }
     _checkpoint("before_prepared")
-    _report_tree(settled=False)
+    _report_tree(settled=False, outcome="prepared")
     _save(path, journal)
     _checkpoint("prepared")
     try:
@@ -873,7 +995,9 @@ def _transact(
         _checkpoint("targets")
         journal["state"] = "applied"
         _save(path, journal)
+        _report_tree(settled=False, outcome="applied")
         _checkpoint("gate")
+        gate_error = False
         if gate == "none":
             ok, output = True, "(no gate requested)"
         else:
@@ -883,15 +1007,18 @@ def _transact(
                     ok, output = (gate_runner or _read_only_gate)(gate, root, timeout)
                 finally:
                     _ACTIVE_JOURNAL.reset(token)
-                journal.pop("gate_pgid", None)
-                _save(path, journal)
-            except Exception as exc:  # noqa: BLE001 -- any gate exception is red
-                journal.pop("gate_pgid", None)
+            except Exception as exc:  # noqa: BLE001 -- restore on any runner fault, without claiming a verdict
+                gate_error = True
                 ok, output = False, "gate did not complete: %r" % exc
+            journal.pop("gate_pgid", None)
+            _save(path, journal)
         if ok:
             _checkpoint("green")
             journal["state"] = "committed"
             _save(path, journal)
+            _report_tree(
+                settled=False, outcome="committed", files=[e["path"] for e in targets]
+            )
         else:
             _restore(path, journal, root)
     except RollbackError:
@@ -915,6 +1042,7 @@ def _transact(
         "gate": gate,
         "applied": ok,
         "rolled_back": not ok,
+        "gate_error": gate_error,
         "files": [e["path"] for e in targets],
         "gate_output": output,
     }
@@ -948,7 +1076,7 @@ def _run(
                     "files": [],
                     "recovered": [],
                 }
-            _report_tree(settled=True)
+            _report_tree(settled=True, outcome="planning")
             dry_spec = load()
             planned = plan_edits(dry_spec, root, allow, policy)
             return {
@@ -962,15 +1090,17 @@ def _run(
     # must be replayed before even reading the next proposal.
     spec: dict[str, object] | None = None
     if not path.exists():
-        _report_tree(settled=True)
-        spec = load()
-        plan_edits(spec, root, allow, policy)
+        # The dry lock creates no file, and refuses a run that holds the real one.
+        with _locked(path, dry=True):
+            _report_tree(settled=True, outcome="planning")
+            spec = load()
+            plan_edits(spec, root, allow, policy)
     # Another run may hold the lock or leave a journal from here on.
-    _report_tree(settled=False)
+    _report_tree(settled=False, outcome=_STARTUP)
     _validate_journal_path(root, path)
     with _locked(path):
         recovered.extend(_recover(path, root))
-        _report_tree(settled=True)
+        _report_tree(settled=True, outcome="planning")
         if spec is None:
             spec = load()
         planned = plan_edits(spec, root, allow, policy)
@@ -1000,13 +1130,33 @@ def apply_and_gate(
     return _run(lambda: spec, root, gate, timeout, gate_runner, allow, policy, [])
 
 
-def _load_spec(path: str | None) -> dict[str, object]:
-    text = sys.stdin.read() if path is None or path == "-" else _read(path)
+def _spec_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Refuse repeated keys at every object depth in a model-written spec."""
     try:
-        data = json.loads(text)
+        return _journal_object(pairs)
+    except ValueError as exc:
+        raise RefactorError("duplicate spec key") from exc
+
+
+def _load_spec(path: str | None) -> dict[str, object]:
+    if path is None or path == "-":
+        text = sys.stdin.read()
+    else:
+        try:
+            text = _read(path)
+        except OSError as exc:
+            raise RefactorError(
+                "spec file could not be read: %s (%s)" % (path, exc.strerror)
+            ) from exc
+    try:
+        data = json.loads(text, object_pairs_hook=_spec_object)
         config_loader.check_json_depth(data)
     except RecursionError:
         raise RefactorError("spec JSON is nested too deeply") from None
+    except json.JSONDecodeError:
+        raise
+    except ValueError as exc:  # an integer past the interpreter's digit limit
+        raise RefactorError("spec JSON holds an unreadable value: %s" % exc) from exc
     if not isinstance(data, dict):
         raise RefactorError("spec must be a JSON object")
     return data
@@ -1021,18 +1171,37 @@ def _refusal_json(
 ) -> None:
     """Emit `applied: false` for an early refusal or a settled transaction.
 
+    A committed cleanup failure reports applied true with its files and
+    transaction state.
     An early refusal applied nothing in this invocation; it has not inspected
     an earlier run's journal. A lock or journal conflict and an interrupted
-    replay or restoration omit the verdict because edits may remain.
+    replay or restoration omit the verdict because edits may remain. A refused
+    configuration or child environment omits it too: every later edit would
+    meet the same refusal.
     """
     result: dict[str, object] = {"error": str(error), "recovered": list(recovered)}
     state = _REFUSAL_STATE.get()
+    if isinstance(error, OSError) and state is not None:
+        result["transaction_state"] = state.outcome
+        if state.outcome == "committed":
+            result.update(applied=True, files=list(state.files))
     if isinstance(error, (JournalConflict, LockBusy)):
         result.update(
             journal_conflict=isinstance(error, JournalConflict),
             lock_busy=isinstance(error, LockBusy),
         )
-    elif before_journal_check or (state is not None and state.settled):
+    elif before_journal_check or (
+        state is not None
+        and state.settled
+        and not isinstance(
+            error,
+            (
+                config_loader.ConfigError,
+                run_make_target.child_env.ChildEnvError,
+                run_make_target.spawn_env.ChildEnvError,
+            ),
+        )
+    ):
         result["applied"] = False
     json.dump(result, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
@@ -1052,6 +1221,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     ap.add_argument(
         "--spec",
+        type=path_argument,
         default="-",
         help="path to the JSON edit spec, or '-' for stdin (default)",
     )
@@ -1227,16 +1397,44 @@ def main(argv: Sequence[str] | None = None) -> int:
     except config_loader.ConfigError as exc:
         if args.json:
             _refusal_json(exc, recovered)
+        # The journal's own key is not part of the edit policy.
+        subject = (
+            "the configured value could not be used"
+            if ".".join(_JOURNAL_KEY) in str(exc)
+            else "the edit policy in config/project.json `agents` could not be used"
+        )
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
-            "apply_refactor: the edit policy in config/project.json `agents` "
-            "could not be used",
+            "apply_refactor: " + subject,
             _recovery_context(exc, recovered),
             "fix the key the message names; inspect the recovered originals before retrying"
             if recovered
             else "fix the key the message names; nothing was changed",
         )
-    except (RefactorError, ValueError, OSError, json.JSONDecodeError) as exc:
+    except OSError as exc:
+        if args.json:
+            _refusal_json(exc, recovered)
+        state = _REFUSAL_STATE.get()
+        outcome = state.outcome if state is not None else "unknown"
+        return report(
+            ExitCode.FAILED,
+            "apply_refactor: a filesystem operation failed (transaction: %s)" % outcome,
+            _recovery_context(exc, recovered),
+            "edits are committed; inspect the journal and retry --recover to finish cleanup"
+            if outcome == "committed"
+            else "inspect the named path and retained journal before retrying; "
+            "use --recover if recovery is pending",
+        )
+    except TransactionError as exc:
+        if args.json:
+            _refusal_json(exc, recovered)
+        return report(
+            ExitCode.FAILED,
+            "apply_refactor: the transaction could not start",
+            _recovery_context(exc, recovered),
+            "inspect the named file and replan against its current contents",
+        )
+    except (RefactorError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         if args.json:
             _refusal_json(exc, recovered)
         return report(
@@ -1266,6 +1464,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write("apply_refactor: would edit %s\n" % files)
     else:
         verb = "applied" if result["applied"] else "ROLLED BACK (gate failed)"
+        if result.get("gate_error"):
+            verb = "ROLLED BACK (gate error)"
         sys.stdout.write(
             "apply_refactor: %s [%s] gate=%s -> %s\n"
             % (files, result["practice"], result["gate"], verb)
@@ -1277,6 +1477,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         or result["applied"]
     ):
         return ExitCode.OK
+    if result.get("gate_error"):
+        return report(
+            ExitCode.FAILED,
+            "apply_refactor: could not complete the gate; planned files were restored",
+            str(result["gate_output"]),
+            "repair the gate runner or its configuration, then rerun the refactor",
+        )
     return report(
         ExitCode.FAILED,
         "apply_refactor: the gate failed; planned files were restored one at a time",

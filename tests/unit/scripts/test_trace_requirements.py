@@ -19,6 +19,15 @@ from exit_codes import ExitCode
 pytestmark = pytest.mark.unit
 
 
+def test_empty_root_is_refused_before_reading_the_default(monkeypatch, capsys):
+    def unexpected(*args):
+        pytest.fail("an empty root selected the default checkout")
+
+    monkeypatch.setattr(trace_requirements, "_load_policy", unexpected)
+    assert trace_requirements.main(["--root", ""]) == ExitCode.USAGE
+    assert "root" in capsys.readouterr().err
+
+
 def test_a_fixed_temp_symlink_does_not_refuse_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

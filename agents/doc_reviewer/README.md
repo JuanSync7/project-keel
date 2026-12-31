@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -112,12 +112,12 @@ booleans are not accepted as integers. Blank,
 non-JSON, too deeply nested and wrong-shaped output is refused before a
 verdict is selected. A nonzero review status also raises this error, while
 readable nonzero baseline and apply reports keep their typed verdicts unless
-apply reports a rollback failure or omits `applied`.
+apply reports a gate error or a rollback failure, or omits `applied`.
 The agent calls `require_field` for the consumed fields: baseline `ok` and
 apply `applied` are booleans; `recovered` and, on success, `files` are lists of
-strings. Optional `journal_conflict` and `lock_busy` must be booleans and
-`error` a string when present. A missing or mistyped required field and
-each stop described below raise `ToolReportUnreadable`.
+strings. Optional `journal_conflict`, `lock_busy` and `gate_error` must be booleans and
+`error` a string when present. A missing or mistyped required field raises
+`ToolReportUnreadable`, and each stop described below raises `ApplyStopped`.
 `scripts/doc_review.py` reports the error with exit 1 through `report`.
 The executing hook also exits 1; its dry run writes the diagnostic to stderr
 and exits 0. Neither unreadable review output nor unreadable style rules can
@@ -134,15 +134,17 @@ The apply doer recovers before applying the next spec and logs recovered paths.
 A refusal after the startup journal check that leaves no edit in the tree carries `applied: false`; an ordinary
 refusal skips the chunk and logs its error.
 A `journal_conflict: true` or `lock_busy: true` report stops the loop for
-evidence inspection or retry after the lock is released. A rollback failure
+evidence inspection or retry after the lock is released. A `gate_error: true`
+report stops it too, and an `error` beside a landed edit is logged. A rollback failure
 (`error` starting with `RollbackError:`) or an unexplained missing `applied` verdict also
 stops before another chunk or model call, naming the chunk and warning that
 the tree may be unrestored. Inspect the tree and retained journal before retrying.
 
 An `IncompleteReply` from the backend declines that chunk and logs its path
-and reason; the next chunk continues. Any other `ModelFailed` stops the run and
-the CLI reports a failure (exit 1) with that reason. Neither is an unavailable
-backend skip. `models` exports both.
+and reason; the next chunk continues. A `ModelStartError`, or any other
+`ModelError`, stops the run and the CLI reports a failure (exit 1) with that
+reason. No `ModelError` is an unavailable backend skip. Each is a public
+`RuntimeError` subclass in `models`.
 
 The report's `declined` field names each chunk id and file the model declined,
 including an empty or unusable edit reply and `IncompleteReply`. These chunks

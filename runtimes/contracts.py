@@ -32,6 +32,7 @@ __all__ = [
     "Pause",
     "ResumeRefused",
     "RunBusy",
+    "StepCapReached",
     "interrupt",
 ]
 
@@ -148,7 +149,8 @@ class Step:
 
     ``run(state)`` may mutate state in place, including deleting keys and
     changing nested values. Its returned dict is merged over those mutations;
-    ``None`` adds no returned update. A pause preserves mutations before the
+    ``None`` adds no returned update. Any other ordinary-step result raises
+    TypeError naming the step and the returned type. A pause preserves mutations before the
     interrupt and restarts the step on resume. An error propagates without
     committing a snapshot of the failed step. ``effect`` is one of EFFECTS;
     a ``writes``/``model-call`` step is skipped -- its ``run`` is never invoked
@@ -166,7 +168,8 @@ class Step:
     before running any body; a copy failure runs no bodies.
     Each body receives a deep copy of the shared state; its local mutations
     never update shared state, even on pause or error. Only its returned value
-    is collected. Each item is deep-copied with the state, preserving aliases
+    is collected, with no restriction on its type; falsey results are preserved.
+    Each item is deep-copied with the state, preserving aliases
     within that copy. State and items used by a fan-out body must support
     ``deepcopy``. Use a following ordinary Step to reduce results.
 
@@ -179,8 +182,24 @@ class Step:
 
     name: str
     effect: str
-    run: Callable[[dict], Optional[dict]]
+    run: Callable[[dict], object]
     fan_out: Optional[Callable[[dict], Iterable]] = None
+
+    def run_update(self, state: dict) -> dict:
+        """Run an ordinary body and return its validated state update.
+
+        Fan-out bodies call ``run`` directly: their arbitrary results are
+        collected as values rather than merged into the state bag.
+        """
+        result = self.run(state)
+        if result is None:
+            return {}
+        if not isinstance(result, dict):
+            raise TypeError(
+                "step %r returned %s; expected dict or None"
+                % (self.name, type(result).__name__)
+            )
+        return result
 
 
 @dataclass(frozen=True)
@@ -437,6 +456,24 @@ class RunBusy(ResumeRefused):
 
     A ResumeRefused with the same ``parts``: raised before any step, with the
     snapshot kept for the run that is working from it."""
+
+
+class StepCapReached(RuntimeError):
+    """A run that takes more steps than `runtimes.max_steps`, with the exit
+    helper's three parts."""
+
+    def __init__(self, plan: str, cap: int) -> None:
+        what = "the run exceeded %d steps (cyclic plan with no exit?)" % cap
+        on = "plan %r" % plan
+        next_step = (
+            "raise config/project.json `runtimes.max_steps` if the plan "
+            "is meant to run longer"
+        )
+        super().__init__(
+            "plan %r exceeded %d steps (cyclic plan with no exit?); %s"
+            % (plan, cap, next_step)
+        )
+        self.parts = (what, on, next_step)
 
 
 class Pause(Exception):

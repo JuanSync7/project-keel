@@ -1,0 +1,1 @@
+- **The test session drops more of the parent's Git settings.** Templates, the program directory, the attribute source, the external diff driver and the commit identity no longer reach the tests' own repositories.

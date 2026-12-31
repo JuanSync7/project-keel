@@ -15,7 +15,8 @@ search root names. An import under `TYPE_CHECKING` or in `try/except ImportError
 counts. K-0021 is the decision. The cases that plant each fault are in
 test_import_layers_gate_proof.py, which stays in the template.
 
-The dual-import gate uses one site reader for statements and literal calls to
+A nested script is paired with its bare name when a search root under scripts/ loads it
+by that name. The dual-import gate uses one site reader for statements and literal calls to
 importlib.import_module, import_module imported from importlib, and __import__.
 The name and package parameters accept positional or keyword string literals,
 including f-strings without placeholders. Relative import_module(".x", "scripts")
@@ -273,10 +274,17 @@ def _calls_registration(tree: ast.Module, *, is_helper: bool = False) -> bool:
 
 
 def dual_import_findings(root: Path) -> list[str]:
-    """Find dual-imported scripts without registration, naming both sites."""
+    """Find dual-imported scripts without registration, naming both sites.
+
+    Not seen: a non-literal import name, or a loader other than these statements
+    and calls. A bare name is paired only under a search root inside scripts/
+    and not through a sys.path entry no root lists. A registration call is taken
+    on trust; tests/unit/scripts/test_module_identity.py tests what it does.
+    """
     trees: dict[str, ast.Module] = {
         path: st.parse(root, path) for path in st.python_files(root)
     }
+    roots = st.import_layers(root)["search_roots"]
     scripts = {
         path[8:-3].replace("/", "."): path
         for path in trees
@@ -288,18 +296,22 @@ def dual_import_findings(root: Path) -> list[str]:
             sites.setdefault(name, "%s:%d" % (path, lineno))
     findings = []
     for name, path in scripts.items():
-        dotted = "scripts." + name
-        if (
-            name in sites
-            and dotted in sites
-            and not _calls_registration(
-                trees[path], is_helper=path == "scripts/module_identity.py"
-            )
+        spellings = [name]
+        for search_root in roots:
+            if search_root.startswith("scripts/") and path.startswith(search_root):
+                bare = path[len(search_root) : -3].replace("/", ".")
+                # A bare name an earlier root holds loads that other file.
+                if st._resolve(root, roots, bare.split(".")) == path:
+                    spellings.append(bare)
+        spellings = dict.fromkeys(spellings[::-1] + ["scripts." + name])
+        used = [spelling for spelling in spellings if spelling in sites]
+        if len(used) > 1 and not _calls_registration(
+            trees[path], is_helper=path == "scripts/module_identity.py"
         ):
             findings.append(
                 "%s: call module_identity.register_module(__name__, __file__); "
                 "%s imported at %s; %s imported at %s"
-                % (path, name, sites[name], dotted, sites[dotted])
+                % (path, used[0], sites[used[0]], used[-1], sites[used[-1]])
             )
     return sorted(findings)
 

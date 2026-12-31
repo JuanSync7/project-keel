@@ -782,7 +782,8 @@ def _databases(name: object) -> List[str]:
     """The files a sqlite connect may open; none for an in-memory database.
     A `file:` name is a URI only under uri=True, which the event does not
     carry, so it is judged both as the URI's file and as the literal name
-    sqlite opens in the working directory without it."""
+    sqlite opens in the working directory without it. A literal name whose
+    folder does not exist opens nothing, because sqlite makes no folder."""
     text = _text(name)
     if text is None or text in ("", ":memory:"):
         return []
@@ -793,7 +794,11 @@ def _databases(name: object) -> List[str]:
         path = urllib.parse.unquote(parts.path)
         if "memory" not in query.get("mode", []) and path not in ("", ":memory:"):
             found.append(_followed(path))
-    found.append(_followed(text))
+    literal = _followed(text)
+    if not text.startswith("file:") or (
+        literal is not None and os.path.isdir(os.path.dirname(literal))
+    ):
+        found.append(literal)
     return [t for t in found if t is not None]
 
 

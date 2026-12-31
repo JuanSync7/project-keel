@@ -1,0 +1,1 @@
+- The `declare_no_app.py` update migration names the line, not only the byte position, when a smoke test or a Makefile is not UTF-8.

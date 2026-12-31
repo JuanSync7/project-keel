@@ -1,0 +1,1 @@
+- **Resuming a run whose saved practice is not a string is refused.** `practice_refactor` refuses the saved run and names the snapshot to remove.

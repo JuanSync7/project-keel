@@ -41,6 +41,9 @@ from backend.util import check_json_depth
 
 __all__ = ["review", "DocReviewReport", "RulesRefused", "ToolReportUnreadable"]
 
+# What reading a source file for context can raise.
+_UNREADABLE = (OSError, ValueError)
+
 
 class RulesRefused(RuntimeError):
     """A style-rule retrieval that cannot give the rules, as report()'s
@@ -130,7 +133,7 @@ def _read_lines(root, relpath, lineno, around=3):
     try:
         with open(os.path.join(root, relpath), encoding="utf-8") as fh:
             lines = fh.read().split("\n")
-    except (OSError, ValueError):  # noqa: DROP001 -- context for the prompt only; apply_refactor reads the file again for the edit
+    except _UNREADABLE:  # noqa: DROP001 -- context for the prompt only; apply_refactor reads the file again for the edit
         return ""
     lo, hi = max(0, lineno - 1 - around), min(len(lines), lineno + around)
     return "\n".join("%d: %s" % (i + 1, lines[i]) for i in range(lo, hi))

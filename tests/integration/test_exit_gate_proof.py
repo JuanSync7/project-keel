@@ -33,6 +33,7 @@ import expiring_tier  # noqa: E402
 from expiring_tier_data import CEILING  # noqa: E402
 from test_exit_gate import (  # noqa: E402
     _SH_MAX_DEPTH,
+    _helper_contract,
     _own_fix,
     _sh_name_uses,
     entry_findings,
@@ -627,6 +628,63 @@ _ACCEPTED_CHILDREN.update(
     ("the parent test %r with the child in else" % test, _child_on_else(test))
     for test in _PARENT_TESTS
 )
+
+
+def _check_accepted_children(rows):
+    """Refuse a variant whose edit disappeared and left the plain fork."""
+    assert rows, "no accepted child source -- zero items"
+    for name, source in rows.items():
+        assert name == "os.fork" or source != _FORKED, (
+            "%s collapsed to the plain fork" % name
+        )
+
+
+_check_accepted_children(_ACCEPTED_CHILDREN)
+
+
+def test_helper_contract_follows_new_helpers_and_message_arguments():
+    tree = ast.parse(
+        "import sys\n"
+        "def _require_parts(problem, source, remedy):\n    pass\n"
+        "def report(code, problem, source, remedy):\n    _require_parts(problem, source, remedy)\n"
+        "def finish(result):\n    sys.exit(result)\n"
+        "def fail(code, problem, source, remedy):\n    finish(report(code, problem, source, remedy))\n"
+        "def fatal(code, problem, source, remedy):\n    fail(code, problem, source, remedy)\n"
+        "def ordinary():\n    def nested():\n        sys.exit(1)\n    return nested\n"
+    )
+    parts, messages, endings = _helper_contract(tree)
+    assert parts == ("problem", "source", "remedy")
+    assert set(messages) == {"report", "fail", "fatal"}
+    assert set(endings) == {"finish", "fail", "fatal"}
+
+
+@pytest.mark.parametrize(
+    "source, message",
+    [
+        ("", "no message validator"),
+        ("def _require_parts():\n    pass\n", "validates no message part"),
+        (
+            "def _require_parts(what):\n    pass\ndef finish(result):\n    sys.exit(result)\n",
+            "no message or ending helper",
+        ),
+        (
+            "def _require_parts(what):\n    pass\ndef report(what):\n    _require_parts(what)\n",
+            "no message or ending helper",
+        ),
+    ],
+)
+def test_an_incomplete_helper_contract_is_not_an_empty_inventory(source, message):
+    with pytest.raises(AssertionError, match=message):
+        _helper_contract(ast.parse(source))
+
+
+def test_an_accepted_child_variant_cannot_collapse_to_the_plain_fork():
+    with pytest.raises(AssertionError, match="variant.*plain fork"):
+        _check_accepted_children({"os.fork": _FORKED, "variant": _FORKED})
+
+
+def test_distinct_accepted_child_sources_are_allowed():
+    _check_accepted_children({"os.fork": _FORKED, "variant": _REPORTER})
 
 
 @pytest.mark.parametrize("name", sorted(_ACCEPTED_CHILDREN))

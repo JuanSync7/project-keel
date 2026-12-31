@@ -6,8 +6,8 @@ summary: Tests check_O, which fails a Python or shell file whose header lacks a 
 
 A docstring that merely exists is not enough: without the two lines the index would show
 the file name and the first line of prose as if someone had written them for it. The
-header grammar is a copy of the one in scripts/corpus_level.py, and a case over tricky
-docstrings holds the two equal.
+header grammar is `docstring_meta` in scripts/corpus_level.py, which check_O calls, and a
+case over tricky docstrings holds the two readers equal.
 
 A shell file carries the lines in its opening comment block. A `.jinja` source, a
 symlink and a `shell.excluded_paths` path are not judged; a refused `shell` block is an
@@ -172,13 +172,13 @@ _TRICKY_DOCSTRINGS = [
     "summary: has: colons: inside\ntitle: T",
     "TITLE: case matters\nsummary: s",  # keys are lowercase-exact
     "",
+    "title : spaced key\nsummary\t: B",
 ]
 
 
 def test_grammar_matches_the_corpus_reader_exactly():
-    """The one assertion that keeps the duplicate honest: for every docstring,
-    check_structure._module_meta and corpus_level.docstring_meta extract the
-    SAME title and summary. If either grammar changes alone, this fails."""
+    """For every docstring, check_structure._module_meta and
+    corpus_level.docstring_meta extract the SAME title and summary."""
     for doc in _TRICKY_DOCSTRINGS:
         theirs, _first = docstring_meta(doc)
         ours = cs._module_meta(doc, _POLICY)

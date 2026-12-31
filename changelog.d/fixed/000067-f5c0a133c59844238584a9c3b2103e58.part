@@ -1,0 +1,1 @@
+- Bound bootstrap exec-error diagnostics by size and time after diagnostic bytes arrive, deliver bootstrap payloads non-blockingly under the caller's startup deadline, preserve timeout classification with child and descriptor cleanup, and reject MCP tool declarations whose required parameters are undeclared.

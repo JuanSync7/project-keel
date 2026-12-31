@@ -25,6 +25,15 @@ import long_scripts  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_empty_root_is_refused_before_reading_the_default(monkeypatch, capsys):
+    def unexpected(*args):
+        pytest.fail("an empty root selected the default checkout")
+
+    monkeypatch.setattr(long_scripts.config_loader, "read", unexpected)
+    assert long_scripts.main(["--root", ""]) == long_scripts.ExitCode.USAGE
+    assert "root" in capsys.readouterr().err
+
+
 def _cfg():
     manifest = json.loads(
         (_ROOT / "config" / "project.json").read_text(encoding="utf-8")
@@ -39,6 +48,47 @@ def _record(outcome, seconds, status=0):
         "status": status,
         "where": "shared-host",
     }
+
+
+def test_missing_git_inside_repository_refuses_before_judging(
+    tmp_path, monkeypatch, capsys
+):
+    from exit_codes import ExitCode
+
+    cfg = _cfg()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        (_ROOT / "config/project.json").read_text(encoding="utf-8")
+    )
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    assert long_scripts.main(["--root", str(tmp_path)]) == ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert "git" in err and "not installed" in err and "install git" in err
+    assert not (tmp_path / cfg.durations_file).exists()
+
+
+def test_missing_git_outside_repository_keeps_nothing_judged(
+    tmp_path, monkeypatch, capsys
+):
+    from exit_codes import ExitCode
+
+    cfg = _cfg()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        (_ROOT / "config/project.json").read_text(encoding="utf-8")
+    )
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    assert long_scripts.main(["--root", str(tmp_path)]) == ExitCode.NOTHING_JUDGED
+    assert capsys.readouterr().err == (
+        "long_scripts: no recorded runs, so nothing was judged: %s; "
+        "run a long script through scripts/launch.py, then run this again\n"
+        % cfg.durations_file
+    )
 
 
 def test_proposals_are_unlisted_keys_over_the_threshold_and_zero_records_is_not_nothing_long():
@@ -84,6 +134,19 @@ def test_proposals_are_unlisted_keys_over_the_threshold_and_zero_records_is_not_
         cfg, dict(unmeasured, **{"make lint": _record("succeeded", 1)})
     )
     assert (mixed.verdict, mixed.judged, len(mixed.unjudged)) == ("none", 1, 3)
+
+
+@pytest.mark.parametrize("outcome", ["succeeded", "failed", "interrupted"])
+def test_a_run_with_no_measured_duration_is_not_called_malformed(outcome):
+    ((_key, why),) = long_scripts.judge(
+        _cfg(), {"make x": _record(outcome, None)}
+    ).unjudged
+    assert outcome in why and "no measured duration" in why, why
+    # A broken entry that also lacks a duration keeps the malformed reason.
+    ((_key, why),) = long_scripts.judge(
+        _cfg(), {"make x": {"outcome": outcome, "seconds": None}}
+    ).unjudged
+    assert why == "not a well-formed run record"
 
 
 @pytest.mark.parametrize("extra", [0, 1])

@@ -16,7 +16,6 @@ from __future__ import annotations
 import contextlib
 import json
 import math
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -254,6 +253,12 @@ def _schema_fault(tool: str, schema: Any) -> Optional[str]:
     required = schema.get("required", [])
     if not isinstance(required, list) or not all(isinstance(r, str) for r in required):
         return _cannot_judge(tool, top, "required")
+    for declared in required:
+        if declared not in properties:
+            return (
+                "tool %s: required parameter %s is not declared in properties; "
+                "declare the parameter or remove it from required" % (tool, declared)
+            )
     # `0 in (True, False)` is True in Python: only a real boolean is a boolean.
     if not isinstance(schema.get("additionalProperties", True), bool):
         return _cannot_judge(tool, top, "additionalProperties")
@@ -469,8 +474,9 @@ def serve_stdio(
                 tx.write(json.dumps(response) + "\n")
                 tx.flush()
             except BrokenPipeError:  # noqa: DROP001 -- the client is gone, which ends the session as a closed stdin does
-                # The unsent bytes stay buffered and would fail again at exit.
-                os.dup2(os.open(os.devnull, os.O_WRONLY), tx.fileno())
+                # The unsent bytes would fail again at exit; a closed stream is not flushed.
+                with contextlib.suppress(BrokenPipeError):  # noqa: DROP002 -- the client is gone, so the answer has nobody to reach
+                    tx.close()
                 return
 
 

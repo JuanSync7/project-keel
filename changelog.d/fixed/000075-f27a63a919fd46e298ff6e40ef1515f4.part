@@ -1,0 +1,1 @@
+- **`check_practices` refuses a token list of the wrong shape.** `tokens.provider_constructors` or `tokens.acquire_apis` that is not a list of strings in `config/practices.json` now ends at the config exit, naming the key.

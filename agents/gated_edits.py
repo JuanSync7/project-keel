@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agents.tree_runtime import runtime_for
-from models import approve_resume, model_identity
+from models import approve_resume, model_identity, using_root
 from runtimes import (
     END,
     MODEL_CALL,
@@ -38,6 +38,7 @@ from scripts.resource_limits import run_tool
 from backend.util import JsonTooDeep, check_json_depth
 
 __all__ = [
+    "ApplyStopped",
     "JsonTooDeep",
     "apply",
     "baseline",
@@ -57,6 +58,15 @@ _CKPT_DIR = os.path.join("wiki", ".runtime")  # gitignored; durable run snapshot
 _GATE_TOOL = "scripts/run_make_target.py"
 _APPLY_TOOL = "scripts/apply_refactor.py"
 _LOG = logging.getLogger(__name__)
+
+
+class ApplyStopped(RuntimeError):
+    """An apply after which no later chunk is safe, with the exit helper's
+    three parts."""
+
+    def __init__(self, message: str, what: str, on: str, next_step: str) -> None:
+        super().__init__(message)
+        self.parts = (what, on, next_step)
 
 
 def run_doer(
@@ -145,8 +155,9 @@ def _landed_files(
     state: State, run: Run, spec: Mapping[str, Any], path: str, chunk_id: str
 ) -> list[str] | None:
     """The files *spec* changed with the gate green, or None when it was
-    refused or rolled back and the tree is as it was. Raises RuntimeError when
-    the tree may not be, or another refactor holds the journal."""
+    refused or rolled back and the tree is as it was. Raises ApplyStopped when
+    the tree may not be, another refactor holds the journal, or the gate gave
+    no verdict."""
     # --allow binds the apply to the chunk the model was shown, so the reply's
     # edits[].file cannot reach any other file; an empty one binds to no file.
     rc, out, err = run(
@@ -176,29 +187,55 @@ def _landed_files(
             _APPLY_TOOL, res, name, kind, state["root"], item_type=item_type
         )
 
-    for name, kind in (("journal_conflict", bool), ("lock_busy", bool), ("error", str)):
+    for name, kind in (
+        ("journal_conflict", bool),
+        ("lock_busy", bool),
+        ("gate_error", bool),
+        ("error", str),
+    ):
         if name in res:
             field(name, kind)
-    recovered_paths = field("recovered", list, str)
+    # Logged before any stop below: these files changed whatever happens next.
+    for recovered in field("recovered", list, str):
+        _LOG.info("Recovered refactor target: %s", recovered)
     if res.get("journal_conflict") or res.get("lock_busy"):
-        raise tool_reports.ToolReportUnreadable(
-            "apply_refactor stopped at a journal conflict or lock busy",
-            "chunk %s: %s" % (chunk_id, res.get("error", "no cause reported")),
+        why = res.get("error") or (
+            "inspect the configured journal and lock before retrying"
+        )
+        raise ApplyStopped(
+            "apply_refactor journal conflict or lock busy: %s" % why,
+            "apply_refactor stopped on a journal conflict or a busy lock",
+            "chunk %s: %s" % (chunk_id, res.get("error") or "no error text"),
             "inspect the configured journal and lock, then rerun",
+        )
+    # A gate that gave no verdict would fail every later chunk the same way.
+    if res.get("gate_error"):
+        raise ApplyStopped(
+            "apply_refactor gate error on chunk %s: repair the gate before "
+            "retrying: %s" % (chunk_id, res.get("gate_output")),
+            "apply_refactor stopped; the gate gave no verdict",
+            "chunk %s: %s" % (chunk_id, res.get("gate_output") or "no gate output"),
+            "repair the gate, then rerun",
         )
     # Missing verdicts include failed restores: no later chunk is safe.
     if "applied" not in res or (
         isinstance(res.get("error"), str) and res["error"].startswith("RollbackError:")
     ):
-        raise tool_reports.ToolReportUnreadable(
-            "apply_refactor stopped on chunk %s: tree may be unrestored" % chunk_id,
-            res.get("error", "missing applied verdict"),
-            "inspect the tree and retained journal, then rerun",
+        why = res.get("error") or "missing applied verdict"
+        next_step = "inspect the tree and retained journal, then rerun"
+        raise ApplyStopped(
+            "apply_refactor stopped on chunk %s: tree may be unrestored; "
+            "%s: %s" % (chunk_id, next_step, why),
+            "apply_refactor stopped; the tree may be unrestored",
+            "chunk %s: %s" % (chunk_id, why),
+            next_step,
         )
     landed = field("applied", bool)
-    for recovered in recovered_paths:
-        _LOG.info("Recovered refactor target: %s", recovered)
     if landed:
+        if "error" in res:
+            _LOG.warning(
+                "Refactor chunk %s landed with an error: %s", chunk_id, res["error"]
+            )
         files: list[str] = field("files", list, str)
         return files
     if "error" in res:
@@ -213,7 +250,8 @@ def apply(state: State, run: Run, *, landed: str, chunk_key: str) -> State:
     puts its id, the chunk's *chunk_key*, in `skipped`.
 
     A durable journal restores originals on red or at startup after a crash.
-    Recovery paths are logged. A conflict or busy lock stops for inspection;
+    Recovery paths are logged. A conflict, busy lock or gate error stops for
+    inspection; an error beside a landed edit is logged;
     an intact-tree refusal skips the chunk and logs its error. A failed
     rollback or unexplained missing verdict stops with the unrestored warning,
     and an unreadable report raises ToolReportUnreadable, each before the next
@@ -340,7 +378,9 @@ def run_loop(
                     cap=max_model_calls or 0,
                 )
             kwargs["resume"] = None
-        state: State = (
-            runtime_for(runtime, init["root"]).run(plan, init, **kwargs).state
-        )
+        # Every model the plan asks takes its limits from the run's checkout.
+        with using_root(init["root"]):
+            state: State = (
+                runtime_for(runtime, init["root"]).run(plan, init, **kwargs).state
+            )
     return state

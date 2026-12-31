@@ -140,6 +140,39 @@ def _red(outcomes):
     return {n for n, (o, _) in outcomes.items() if o in ("failure", "error")}
 
 
+def _assert_outside_event(message, event):
+    reports = []
+    for line in message.splitlines():
+        head, separator, body = line.strip().partition("IsolationError: ")
+        if head.startswith("E "):
+            head = head[2:].strip()
+        if not separator or head not in ("", "isolation_guard."):
+            continue
+        _, marker, detail = body.partition("reached outside its tier '")
+        _, boundary, reach = detail.partition("': ")
+        if marker and boundary and reach.strip():
+            reports.append(reach.split(maxsplit=1)[0])
+    assert event in reports, message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'source: sqlite3.connect("outside")',
+        "message = \"IsolationError: case reached outside its tier 'unit': sqlite3.connect outside\"",
+    ],
+)
+def test_traceback_source_cannot_supply_the_reported_event(source):
+    message = (
+        source + "\n"
+        "IsolationError: case [call] reached outside its tier 'unit': open /scratch "
+        "(writes=temp). Use tmp_path\n"
+    )
+    _assert_outside_event(message, "open")
+    with pytest.raises(AssertionError):
+        _assert_outside_event(message, "sqlite3.connect")
+
+
 def test_each_outside_reach_fails_and_each_inside_one_passes(tmp_path):
     root = _project(tmp_path, ["reach"])
     code, out, outcomes = _run(tmp_path, root)
@@ -148,7 +181,7 @@ def test_each_outside_reach_fails_and_each_inside_one_passes(tmp_path):
     assert code == 1, out[-3000:]
     for name, event in sorted(_OUTSIDE_CASES.items()):
         message = outcomes[_REACH + name][1]
-        assert "IsolationError" in message and event in message, (name, message)
+        _assert_outside_event(message, event)
     # The guard refused the reach before it happened.
     assert sorted(p.name for p in (tmp_path / "outside").iterdir()) == []
 
@@ -167,7 +200,7 @@ def test_each_further_seam_outside_fails_and_inside_passes(tmp_path):
     assert code == 1, out[-3000:]
     for name, event in sorted(_OUTSIDE_SEAMS.items()):
         message = outcomes[_SEAMS + name][1]
-        assert "IsolationError" in message and event in message, (name, message)
+        _assert_outside_event(message, event)
     # Each reach was refused before it happened.
     after = os.stat(str(kept))
     assert (after.st_mode, after.st_mtime_ns) == (before.st_mode, before.st_mtime_ns)

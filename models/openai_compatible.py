@@ -6,7 +6,7 @@ summary: Talks to any model server that speaks the OpenAI chat-completions API: 
 
 Absent and broken are different answers. ModelUnavailable means only that no server
 is there: its name does not resolve, no route leads to it, it refuses the connection,
-or neither lookup nor connect ends in time. Every other fault is a ModelFailed naming
+or neither lookup nor connect ends in time. Every other fault is a ModelError naming
 the endpoint and the class of fault, never the server's own text: a refused
 certificate, a proxy that fails, an error status, a redirect, a body that is not a
 chat completion, or a reply over `models.max_reply_bytes`. A reply cut short,
@@ -49,7 +49,7 @@ from typing import IO, Any, Callable, Dict, List, Optional, Tuple
 from scripts import config_loader
 from scripts.child_env import canonical_host_entry, load_policy
 
-from .contracts import IncompleteReply, ModelBackend, ModelFailed, ModelUnavailable
+from .contracts import IncompleteReply, ModelBackend, ModelError, ModelUnavailable
 from .limits import max_reply_bytes, timeout_seconds
 from .redaction import declared_secrets, redact
 
@@ -268,13 +268,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _DEADLINE: contextvars.ContextVar[float] = contextvars.ContextVar("_DEADLINE")
 
 
+# The longest one socket wait may be. Python 3.11 narrows the wait, counted in
+# milliseconds, to a C int: 2147483648 s ended at once and 4294968 s after
+# 0.7 s. A platform limit, not a setting.
+_MOST_WAIT_SECONDS = 2147483.0
+
+
 def _time_left() -> float:
-    """The seconds left before the call's deadline, or socket.timeout once
-    none are, which urllib and http.client take as any socket timeout."""
+    """The seconds left before the call's deadline, at most _MOST_WAIT_SECONDS,
+    or socket.timeout once none are, which urllib and http.client take as any
+    socket timeout."""
     left = _DEADLINE.get() - time.monotonic()
     if left <= 0:
         raise socket.timeout("timed out")
-    return left
+    return min(left, _MOST_WAIT_SECONDS)
 
 
 def _resolved(host: str, port: int) -> List[str]:
@@ -494,7 +501,7 @@ def _urlopen(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)  # own, checked URL
 
 
-class _ResponseError(ModelFailed):
+class _ResponseError(ModelError):
     """An HTTP call failed; only the endpoint, error class and status leave it."""
 
 
@@ -662,9 +669,9 @@ class OpenAICompatible(ModelBackend):
                 )
             reply = choice["message"]["content"]
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
-            raise ModelFailed(
+            raise ModelError(
                 "unexpected response from %s: %s" % (_endpoint(url), _shape(data))
             ) from exc
         if not isinstance(reply, str):
-            raise ModelFailed("non-text reply: %s" % type(reply).__name__)
+            raise ModelError("non-text reply: %s" % type(reply).__name__)
         return redact(reply, secrets)

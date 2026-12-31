@@ -6,13 +6,15 @@ summary: Maps a model name to the backend that runs it, and holds the default. A
 
 `choose_model` says whether the default was used, so a caller can tell its user
 which model runs and why. `get_model` applies config/project.json `models.options`;
-a caller's own argument wins.
+a caller's own argument wins. Given a root, it takes the model's time limit and
+reply cap from that root.
 """
 
 from __future__ import annotations
 
 import hashlib
 import inspect
+import os
 import urllib.parse
 from collections.abc import Mapping
 from typing import NamedTuple
@@ -22,6 +24,7 @@ from scripts.child_env import canonical_host_entry
 from .claude_code_headless import ClaudeCodeHeadless
 from .contracts import ModelBackend
 from .fake import FakeModel
+from .limits import using_root
 from .openai_compatible import OpenAICompatible
 from .options import configured_options
 
@@ -106,11 +109,37 @@ def model_identity(name: str | None = None) -> dict[str, str]:
     return {"adapter": key, **options}
 
 
-def get_model(name: str | None = None, **kwargs) -> ModelBackend:
+class _RootedModel(ModelBackend):
+    """A backend whose construction and calls share one checkout's limits."""
+
+    def __init__(self, inner: ModelBackend, root: str) -> None:
+        self.inner = inner
+        self.name = inner.name
+        self.root = root
+
+    def run(self, prompt: str, **opts: object) -> str:
+        with using_root(self.root):
+            return self.inner.run(prompt, **opts)
+
+
+def get_model(
+    name: str | None = None, *, root: str | None = None, **kwargs
+) -> ModelBackend:
     """Return a model backend by name (defaults to DEFAULT_MODEL), built with
     the config's `models.options` for it and then *kwargs*, which win one by
-    one. A refused option is a config_loader.ConfigError."""
+    one. A refused option is a config_loader.ConfigError.
+
+    *root* binds its request timeout and reply cap during construction and
+    every call; `models.options` is read from this checkout either way.
+    """
     key = choose_model(name).name
     if key not in _REGISTRY:
         raise KeyError(f"unknown model {key!r}; have {list_models()}")
-    return _REGISTRY[key](**{**configured_options(key, _accepted()), **kwargs})
+    chosen = {**configured_options(key, _accepted()), **kwargs}
+    if root is None:
+        return _REGISTRY[key](**chosen)
+    # Keep a relative root tied to the caller, even if a backend changes cwd.
+    root = os.path.abspath(root)
+    with using_root(root):
+        backend = _REGISTRY[key](**chosen)
+    return _RootedModel(backend, root)

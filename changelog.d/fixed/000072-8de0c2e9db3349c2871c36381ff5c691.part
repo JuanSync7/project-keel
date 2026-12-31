@@ -1,0 +1,1 @@
+- Refuse partial Markdown walks and empty checkout selectors, report malformed installed requirements and unreadable canary inputs as refusals, keep failure reports on one line, and read interpreter-floor metadata as UTF-8 regardless of locale.

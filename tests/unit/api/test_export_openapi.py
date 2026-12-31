@@ -65,6 +65,49 @@ def _ids(excs):
     return [type(e).__name__ for e in excs]
 
 
+@pytest.mark.parametrize("check", [False, True], ids=["write", "check"])
+@pytest.mark.parametrize("manifest", [[], {"name": 5}], ids=["root", "name"])
+def test_an_unusable_project_identity_is_a_config_failure(
+    monkeypatch, tmp_path, capsys, check, manifest
+):
+    from backend.shared import project_identity
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+
+    def load_app(path, name):
+        project_identity(str(tmp_path))
+        pytest.fail("the refused identity reached schema generation")
+
+    monkeypatch.setitem(eo._imports, "load_module", load_app)
+    target = tmp_path / "openapi.json"
+    args = ["--out", str(target)] + (["--check"] if check else [])
+    assert eo.main(args) is ExitCode.CONFIG
+    error = capsys.readouterr().err
+    assert "correct config/project.json" in error, error
+    assert "fix the app" not in error, error
+    assert not target.exists()
+
+
+def test_an_absent_app_dependency_is_unrun_where_the_backend_cannot_import(
+    monkeypatch, capsys
+):
+    # An interpreter below the declared floor can fail on the backend's own
+    # imports; the app's first import is fastapi's, and its absence is the gap.
+    monkeypatch.setitem(sys.modules, "backend.shared", None)
+    monkeypatch.setitem(sys.modules, "fastapi", None)
+    absent = ModuleNotFoundError("No module named 'fastapi'", name="fastapi")
+    monkeypatch.setitem(eo._imports, "load_module", lambda *_a: _raise(absent)())
+
+    eo.main(["--check"])
+
+    err = capsys.readouterr().err
+    assert "nothing was compared" in err, err
+    assert "fix the app" not in err, err
+
+
 # --- MUST-FAIL: the check ran and found the app broken ------------------------
 
 
@@ -75,7 +118,7 @@ def test_check_fails_when_the_app_itself_is_broken(monkeypatch, capsys, exc):
     monkeypatch.setattr(eo, "_spec", _raise(exc))
     rc = eo.main(["--check"])
     err = capsys.readouterr().err
-    assert rc != 0, "a broken app reported a passing OpenAPI check"
+    assert rc is ExitCode.FAILED, "a broken app reported the wrong failure status"
     assert type(exc).__name__ in err, err
 
 
@@ -83,7 +126,7 @@ def test_check_fails_when_the_app_itself_is_broken(monkeypatch, capsys, exc):
 def test_write_mode_fails_when_the_app_is_broken(monkeypatch, tmp_path, exc):
     """Write mode already failed on everything; it must keep doing so."""
     monkeypatch.setattr(eo, "_spec", _raise(exc))
-    assert eo.main(["--out", str(tmp_path / "openapi.json")]) != 0
+    assert eo.main(["--out", str(tmp_path / "openapi.json")]) is ExitCode.FAILED
 
 
 # --- MUST-SKIP: the environment cannot run the check at all -------------------

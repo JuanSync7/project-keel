@@ -24,6 +24,7 @@ import select
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,7 @@ from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -89,6 +91,34 @@ def _runner(record, status=1):
 
 def _never_tracked(_root, _rel):
     return False
+
+
+@pytest.mark.parametrize(
+    "baseline",
+    [
+        "./config/gate-baseline.json",
+        "config//gate-baseline.json",
+        "config/./gate-baseline.json",
+    ],
+)
+def test_missing_baseline_uses_the_same_normalized_path_for_git(
+    tmp_path, capsys, baseline
+):
+    root = _project(tmp_path)
+    config = root / "config/project.json"
+    doc = json.loads(config.read_text())
+    doc["expiring_tier"]["baseline"] = baseline
+    config.write_text(json.dumps(doc))
+    seen = []
+
+    def known(_root, rel):
+        seen.append(rel)
+        return rel == _BASELINE
+
+    assert _main(root, _runner(_record([_A])), known=known) == ExitCode.FAILED
+    assert seen == [_BASELINE]
+    assert "git checkout -- %s" % _BASELINE in capsys.readouterr().err
+    assert not (root / _BASELINE).exists()
 
 
 def _main(root, runner, known=_never_tracked):
@@ -164,6 +194,124 @@ def test_main_writes_the_baseline_and_a_second_run_writes_the_same_bytes(tmp_pat
     assert (root / _BASELINE).read_bytes() == first
 
 
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to list members")
+@pytest.mark.parametrize("hangs", [True, False])
+def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hangs):
+    root = _project(tmp_path)
+    config = root / "config/project.json"
+    settings = json.loads(config.read_text())
+    settings["tests"] = {"child_timeout_seconds": 60}
+    settings["child_env"] = rgb.config_loader.read(str(_ROOT))["child_env"]
+    config.write_text(json.dumps(settings))
+    (root / "conftest.py").write_text(
+        "def pytest_addoption(parser):\n"
+        "    parser.addoption('--expiring-tier-record')\n"
+    )
+    (root / "test_leaves_a_child.py").write_text(
+        "import os, subprocess, sys, time\n"
+        "sys.path.insert(0, %r)\n"
+        "from child_env import build_child_env\n"
+        "def test_leaves_a_child():\n"
+        "    child = subprocess.Popen(\n"
+        "        [sys.executable, '-c', 'import time; time.sleep(40)'],\n"
+        "        env=build_child_env(root=%r))\n"
+        "    print('left', child.pid, flush=True)\n"
+        "    open(%r, 'w').close()\n"
+        "    if %r:\n"
+        "        time.sleep(40)\n"
+        % (str(_ROOT / "scripts"), str(_ROOT), str(tmp_path / "ready"), hangs)
+    )
+    monkeypatch.setattr(
+        rgb.expiring_tier_data, "CHECKS", {"fixture": "test_leaves_a_child.py"}
+    )
+    # -s makes the grandchild inherit the run's stdout, not pytest's capture file.
+    (root / "pytest.ini").write_text("[pytest]\naddopts = -s\n")
+    record = tmp_path / "record.json"
+    ready = []
+    wait_exit = rgb.resource_limits.ChildSession.wait_exit
+
+    def once_ready(session, deadline):
+        # The time limit of a run that hangs passes once its test has left the
+        # child, however long that run took to start.
+        if not ready:
+            while not (tmp_path / "ready").exists() and time.monotonic() < deadline:
+                assert session.exit_status() is None or (tmp_path / "ready").exists()
+                time.sleep(0.05)
+            assert (tmp_path / "ready").exists(), "the run never reached its test"
+            ready.append(time.monotonic())
+            if hangs:
+                return None
+        return wait_exit(session, deadline)
+
+    monkeypatch.setattr(rgb.resource_limits.ChildSession, "wait_exit", once_ready)
+    if hangs:
+        with pytest.raises(subprocess.TimeoutExpired):
+            rgb.run_checks(str(root), str(record))
+    else:
+        assert rgb.run_checks(str(root), str(record)) == 0
+    assert time.monotonic() - ready[0] < 30
+    log = Path(str(record) + ".log").read_text()
+    left = int(log.split("left ", 1)[1].split()[0])
+    # A killed orphan is a zombie until its new parent reaps it.
+    end = time.monotonic() + 5
+    while process_state.alive(left) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not process_state.alive(left)
+
+
+def test_run_checks_returns_the_status_of_a_run_without_proc(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    _pytest_that(monkeypatch, tmp_path, 0, _record())
+    monkeypatch.setattr(rgb.resource_limits, "session_members", lambda _sid: None)
+
+    assert rgb.run_checks(str(root), str(tmp_path / "record.json")) == 0
+
+
+def test_a_start_up_past_the_time_limit_is_a_run_past_it(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    deadlines = []
+
+    def start_child(*_args, **kwargs):
+        deadlines.append(kwargs.get("deadline"))
+        raise rgb.resource_limits.ChildTimedOut("start-up passed the deadline")
+
+    monkeypatch.setattr(rgb.resource_limits, "start_child", start_child)
+    before = time.monotonic()
+
+    status = rgb.main([], root=str(root), known=lambda *_a: False)
+
+    assert status == ExitCode.FAILED
+    assert "ran past 60 seconds" in capsys.readouterr().err
+    assert len(deadlines) == 1
+    assert before + 60 <= deadlines[0] <= time.monotonic() + 60
+    assert not (root / _BASELINE).exists()
+
+
+def test_a_run_left_by_an_exception_finishes_its_reader_first(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    _pytest_that(monkeypatch, tmp_path, 0, _record())
+    closed_at_finish = []
+
+    class Reader(rgb.resource_limits.PipeReader):
+        def finish(self, wait):
+            closed_at_finish.append(self.stream.closed)
+            return super().finish(wait)
+
+    def interrupted(*_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(rgb.resource_limits, "PipeReader", Reader)
+    monkeypatch.setattr(rgb.resource_limits.ChildSession, "wait_exit", interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        rgb.run_checks(str(root), str(tmp_path / "record.json"))
+
+    assert closed_at_finish == [False]
+
+
 def test_main_refuses_growth_at_the_same_commit_and_leaves_the_file(tmp_path):
     root = _project(tmp_path)
     assert _main(root, _runner(_record([_A]))) == 0
@@ -226,7 +374,7 @@ def _pytest_that(monkeypatch, tmp_path, status, record):
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        rgb.child_env,
+        rgb.resource_limits,
         "build_child_env",
         lambda **_kw: {"PYTHONPATH": str(fake), "PATH": os.environ["PATH"]},
     )
@@ -341,13 +489,32 @@ def test_a_deleted_committed_baseline_is_refused_by_the_real_git_check(
     assert not (root / _BASELINE).exists()
 
 
+def test_a_baseline_committed_under_a_folder_now_a_link_is_still_known(tmp_path):
+    """The link resolves the configured name to one git never held."""
+    root = _project(tmp_path)
+    (root / "moved").mkdir()
+    (root / "gates").symlink_to("moved", target_is_directory=True)
+    config = root / "config/project.json"
+    doc = json.loads(config.read_text())
+    doc["expiring_tier"]["baseline"] = "gates/b.json"
+    config.write_text(json.dumps(doc))
+    for committed in ("gates/b.json", "moved/b.json"):
+        code = _main(
+            root,
+            _runner(_record([_A])),
+            known=lambda _root, rel, held=committed: rel == held,
+        )
+        assert code == ExitCode.FAILED, committed
+    assert not (root / "moved/b.json").exists()
+
+
 def test_external_output_preserved(tmp_path):
     root = _project(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "baseline.json"
-    sentinel.write_text(rgb.render({"checks": _record(), "commit": "old"}))
-    before = sentinel.read_bytes()
+    witness = outside / "baseline.json"
+    witness.write_text(rgb.render({"checks": _record(), "commit": "old"}))
+    before = witness.read_bytes()
     (root / "linked").symlink_to(outside, target_is_directory=True)
     config = root / "config/project.json"
     doc = json.loads(config.read_text())
@@ -360,7 +527,7 @@ def test_external_output_preserved(tmp_path):
         return _runner(_record([_A]))(*args)
 
     code = _main(root, run)
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert code == ExitCode.CONFIG
     assert calls == []
 

@@ -1,0 +1,1 @@
+- Evidence and eval runners refuse unavailable git inside a repository before writing reports or removing stale artifacts; outside a repository their no-git behavior is preserved.

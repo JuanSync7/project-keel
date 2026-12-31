@@ -21,10 +21,16 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import config_loader  # noqa: E402
 import format_owners as fo  # noqa: E402
 
+pytestmark = pytest.mark.integration
+
 _FILES = {
     "config/a/a.schema.json": {"title": "a"},
     "config/b/b.schema.json": {"title": "b"},
 }
+
+
+def test_format_owner_cases_are_selected_as_integration(request):
+    assert request.node.get_closest_marker("integration") is not None
 
 
 def _manifest(owners, reasons):

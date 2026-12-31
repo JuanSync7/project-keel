@@ -279,6 +279,57 @@ def test_a_stop_signal_ends_every_goal_and_leaves_a_red_record(
     assert {t["result"] for t in record["targets"]} == {"not-run"}
 
 
+def _gone(pid):
+    deadline = time.monotonic() + _HANG_S
+    while process_state.alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return not process_state.alive(pid)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="reads /proc")
+def test_what_a_goal_beside_the_others_leaves_running_is_ended_and_fails_it(made):
+    notes = _script(made[0], side="sleep 300 >/dev/null 2>&1 & echo $! > side.child\n")
+    out, record = _gate(made)
+    assert out.returncode == 1 and "`side` left processes running" in out.stderr
+    assert _results(record)[1:] == [("fast", "pass", 0), ("side", "fail", 1)]
+    assert _gone(*_ids(notes, "side.child"))
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGKILL])
+def test_an_interrupt_reaches_every_goal_and_a_killed_writer_leaves_none(made, number):
+    """An interrupt arrives as one, so a goal can clean up after it."""
+    repo, env = made
+    trap = "trap 'touch %s.cleaned; exit 1' INT\n"
+    lasting = "sleep 300 & echo $$ > %s.pid; touch %s.up; wait\n"
+    notes = _script(
+        repo,
+        fast=trap % "fast" + "wait_for side.up\n" + lasting % ("fast", "fast"),
+        side=trap % "side" + lasting % ("side", "side"),
+    )
+    proc = subprocess.Popen(
+        _argv("side", ("first", "fast", "side")),
+        cwd=str(repo),
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + _HANG_S
+        while not (notes / "fast.up").exists():
+            assert proc.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        proc.send_signal(number)
+        proc.wait(timeout=_HANG_S)
+    finally:
+        proc.kill()
+        proc.wait()
+    assert all(_gone(pid) for pid in _ids(notes, "fast.pid", "side.pid"))
+    cleaned = [(notes / (g + ".cleaned")).exists() for g in ("fast", "side")]
+    assert cleaned == [number == signal.SIGINT] * 2
+    record = json.loads(gate_record._record_path(repo).read_text("utf-8"))
+    assert record["reasons"] == ["incomplete"], record
+
+
 def _on_a_terminal(made, alongside):
     """The writer in the foreground of a terminal of its own, and that terminal."""
     repo, env = made
@@ -319,6 +370,27 @@ def _read_out(proc, master):
         os.close(master)
         proc.wait()
     return text.decode("utf-8", "replace")
+
+
+@pytest.mark.parametrize("alongside", ["side", ""])
+@pytest.mark.parametrize("terminal", [True, False])
+def test_goals_page_through_cat_with_and_without_a_terminal(made, terminal, alongside):
+    """A pager that found the terminal through stderr would wait for a key."""
+    repo, env = made
+    _script(repo, side='echo "pagers=$GIT_PAGER,$PAGER"\n')
+    if terminal:
+        text = _read_out(*_on_a_terminal(made, alongside))
+    else:
+        text = subprocess.run(
+            _argv(alongside, ("first", "fast", "side")),
+            cwd=str(repo),
+            env=env,
+            capture_output=True,
+            text=True,
+            start_new_session=True,
+            timeout=_HANG_S,
+        ).stdout
+    assert "pagers=cat,cat" in text
 
 
 @pytest.mark.parametrize("alongside", ["side", ""])

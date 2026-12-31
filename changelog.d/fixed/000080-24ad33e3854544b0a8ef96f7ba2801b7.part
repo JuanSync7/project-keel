@@ -1,0 +1,3 @@
+- `make canary` names the configured `changelog.path` when that file cannot be read,
+  and `check_corpus.py` reports a dangling link at `wiki/corpus.json` as broken
+  instead of passing it as not built yet.

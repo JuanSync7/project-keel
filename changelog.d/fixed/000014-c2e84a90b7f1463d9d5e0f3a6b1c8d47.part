@@ -1,0 +1,7 @@
+- **The record of shipped make targets no longer looks like a leaked key.**
+  `scripts/jobs/record_shipped_targets.py` wrote sixteen unbroken hex digits
+  beside each target's name, and beside `secret-scan` the secret scanner can
+  report them as an API key, which turns a generated project's CI red. A digest
+  is now four groups of four. The next `copier update` rewrites the record. A
+  project that has already committed a reported one excuses it once in
+  `secrets.scanner.exclusions`, because `make secret-scan` reads history.

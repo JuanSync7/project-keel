@@ -1,0 +1,1 @@
+- The child-environment credential check refuses an authorization header that names a scheme when its name or value is quoted, as JSON, shell and Python text write it.

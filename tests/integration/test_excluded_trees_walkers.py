@@ -708,10 +708,12 @@ _INVENTORY = {
     "scripts/audit_project.py": (
         (
             ("_dest_paths", "check_structure.walk(dest)"),
+            ("_template_sources", "os.walk(dest)"),
             ("audit", "check_structure.walk(dest)"),
         ),
         "reader",
-        "check_structure.walk, the shared walk, lists a destination checkout",
+        "check_structure.walk, the shared walk, lists a destination checkout, whose "
+        "template sources are named by a walk that prunes the same directories",
     ),
     "scripts/canary.py": (
         (("_marked", "os.walk(dest)"),),
@@ -745,7 +747,7 @@ _INVENTORY = {
     "scripts/corpus_level.py": (
         (
             ("sorted_tree", "os.walk(root, onerror=refuse)"),
-            ("walk_markdown", "os.walk(root, onerror=refuse)"),
+            ("walk_markdown", "os.walk(root, onerror=unreadable)"),
         ),
         "reader",
         "walk_markdown and sorted_tree take the left-out set from their caller and skip it",
@@ -754,11 +756,6 @@ _INVENTORY = {
         (("_walk_files", "os.walk(full, onerror=onerror)"),),
         "not-source",
         "_walk_files lists every entry under one path an answer retires; prune compares bytes and HEAD git mode against the template render without evaluating old exclusions, keeping and naming differing files rather than leaving them out",
-    ),
-    "scripts/jobs/rebuild_index.py": (
-        (("build_index", "os.walk(root)"),),
-        "reader",
-        "build_index asks left_out_trees once and skips what it names",
     ),
     "scripts/jobs/review_docs.py": (
         (("_walked", "os.walk(root)"),),
@@ -788,6 +785,11 @@ _INVENTORY = {
         (("python_files", "os.walk(base, onerror=_note)"),),
         "not-source",
         "python_files walks the repository the caller names with --root, which has no config/project.json to declare an excluded tree in, and skips a dot or cache folder; a keel checkout is judged through check_structure.walk by check_C",
+    ),
+    "scripts/template_snapshot.py": (
+        (("_head_gitlinks", "os.walk(snap, onerror=stop)"),),
+        "not-source",
+        "walks the fresh clone in the scratch folder for the empty folders git makes for submodules",
     ),
     "scripts/traceability.py": (
         (("_files_under", "os.walk(top, onerror=unreadable)"),),
@@ -941,10 +943,6 @@ _INVENTORY = {
             ),
             (
                 "test_declining_the_showcase_leaves_nothing_importing_it",
-                "dest.rglob('*.py')",
-            ),
-            (
-                "test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works",
                 "dest.rglob('*.py')",
             ),
             (
@@ -1174,6 +1172,7 @@ _INVENTORY = {
     ),
     "tests/integration/test_gate_scope.py": (
         (
+            ("_claims_the_old_interpreter", "cs.walk(str(_ROOT / 'scripts'))"),
             ("_third_party_imports", "cs.walk(str(root))"),
             (
                 "test_every_shipped_description_of_the_gate_names_the_real_check_range",
@@ -1218,6 +1217,10 @@ _INVENTORY = {
     "tests/integration/test_idempotence_keel.py": (
         (
             ("test_apply_refactor_kill_matrix", "root.rglob('.refactor-tmp-*')"),
+            (
+                "test_apply_refactor_leaves_the_tree_alone_on_a_second_apply.tree",
+                "root.rglob('*')",
+            ),
             ("test_restamp_docs_is_a_fixed_point", "out.rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
@@ -1244,7 +1247,10 @@ _INVENTORY = {
         "lists a temporary directory",
     ),
     "tests/integration/test_install_sources_gate.py": (
-        (("_workflow_steps", "workflows.glob('*.yml')"),),
+        (
+            ("_workflow_steps", "workflows.glob('*.yaml')"),
+            ("_workflow_steps", "workflows.glob('*.yml')"),
+        ),
         "not-source",
         "lists the named workflows folder",
     ),
@@ -1451,12 +1457,13 @@ _INVENTORY = {
     ),
     "tests/source_tree.py": (
         (
+            ("_is_compiled", "os.listdir(directory)"),
             ("_is_project_head", "os.walk(base, onerror=unreadable)"),
             ("glob_outside_left_out", "Path(base).glob(pattern)"),
             ("python_files", "cs.walk(str(root))"),
         ),
         "reader",
-        "python_files is the shared test-side walk, glob_outside_left_out is the shared lister and _is_project_head probes one base",
+        "python_files is the shared test-side walk, glob_outside_left_out is the shared lister, _is_project_head probes one base and _is_compiled looks for one module's built file in the folder an import names",
     ),
 }
 _KINDS = ("reader", "git-tracked", "not-source")

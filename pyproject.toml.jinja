@@ -96,6 +96,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A computed gate table must not disappear as a skipped test.
+empty_parameter_set_mark = "fail_at_collect"
 # Test scratch goes under config/project.json tests.scratch_root (tests/conftest.py
 # moves tempfile there). "failed" removes a passed test's tmp_path at its teardown
 # and a passed session's numbered basetemp at its end, and keeps a failed test's
@@ -184,7 +186,10 @@ external = [
 "scripts/**" = ["T201"]                            # CLI checks/jobs; all prints are in main()
 "api/grpc/server.py" = ["T201"]                    # serve() bind banner under __main__
 "api/rest_fastapi/export_openapi.py" = ["T201"]    # --check/--write CLI result lines
-"demo/run_demo.py" = ["T201"]                      # the demo IS stdout
+"demo/run_demo.py" = ["T201"]                      # the demo IS stdout{% set ns = namespace(cap=false) %}{% for raw in backend_python.split(',') %}{% set clause = raw | trim(' ') %}{% if clause[:1] in ['>', '~', '='] %}{% set parts = clause.lstrip('>~= ').split('.') %}{% if [parts[0] | int, (parts[1:2] or ['0'])[0] | int] >= [3, 14] %}{% set ns.cap = true %}{% endif %}{% endif %}{% endfor %}{% if ns.cap %}
+
+[tool.ruff.per-file-target-version] # {{ backend_python }}: ruff's py314 format drops the parentheses of `except (A, B):`, which scripts/ keeps for older floors
+"scripts/**" = "py313" # every other file follows requires-python{% endif %}
 
 # Slice-5 widening: the strict backlog was 3 `no-untyped-def` sites (now fixed),
 # so mypy goes full-strict — every function typed, no untyped calls/decorators,

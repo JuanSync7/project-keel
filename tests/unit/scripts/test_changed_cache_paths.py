@@ -4,6 +4,7 @@ summary: check_H and structural walks judge relative cache spelling and confinem
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -283,3 +284,31 @@ def test_structure_refuses_a_cache_that_links_to_the_checkout(project):
     assert any(
         "tests.cache_dir" in error and "checkout itself" in error for error in cs.errors
     ), cs.errors
+
+
+# A directory nothing may search hides its own ignore file from git: pytest
+# writes one holding `*` into its cache, so the folder reads as not ignored.
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs modes")
+@pytest.mark.parametrize("reader", ["write", "walk"])
+def test_an_unsearchable_self_ignored_folder_is_refused_for_its_permissions(
+    tmp_path, reader
+):
+    root = tmp_path / "project"
+    (root / "cache").mkdir(parents=True)
+    (root / "cache/.gitignore").write_text("*\n")
+    _repo_with(root, [])
+    manifest = {"tests": {"cache_dir": "cache"}}
+    (root / "cache").chmod(0o600)
+    try:
+        if reader == "write":
+            with pytest.raises(ValueError) as refused:
+                changed_cache.cache_path(str(root), manifest)
+            said = str(refused.value)
+        else:
+            left = changed_cache.left_out_trees(str(root), manifest)
+            assert left.dirs == ()
+            ((_, said),) = left.refused
+    finally:
+        (root / "cache").chmod(0o700)
+    assert "cannot be searched (permission denied)" in said, said
+    assert "add it to .gitignore" not in said and "does not ignore" not in said

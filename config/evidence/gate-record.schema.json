@@ -90,8 +90,9 @@
   },
   "$defs": {
     "reason": {
-      "description": "target-failed: a goal exited non-zero. zero-targets: the gate named no goal. no-test-report: no goal wrote a readable junit report. zero-tests: no test passed, failed or errored. tests-failed: the summed counts hold a failed or errored test, even when every goal exited 0 (make -i, a '-' recipe line). tree-changed: what git lists changed during the run. checks-unavailable: run_checks raised. incomplete: the run did not finish (the placeholder written before the first goal). writer-error: the driver itself failed.",
+      "description": "target-failed: a goal exited non-zero. zero-targets: the gate named no goal. no-test-report: no goal wrote a readable junit report. zero-tests: no test passed, failed or errored. tests-failed: the summed counts hold a failed or errored test, even when every goal exited 0 (make -i, a '-' recipe line). tree-changed: what git lists changed during the run. checks-unavailable: run_checks raised. checks-failed: a check in `checks` reported an error (a warning does not). incomplete: the run did not finish (the placeholder written before the first goal). writer-error: the driver itself failed.",
       "enum": [
+        "checks-failed",
         "checks-unavailable",
         "incomplete",
         "no-test-report",

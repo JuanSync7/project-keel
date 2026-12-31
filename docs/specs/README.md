@@ -9,7 +9,7 @@ owner: TBD
 summary: Requirements, each with an EARS sentence, a status, a rationale and numbered acceptance criteria, written in the grammar `make trace` reads so each one is named by a test or excused as a documented gap in config/project.json `traceability.gaps`.
 id: docs-specs-readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -124,7 +124,11 @@ that lacks a field:
 - **A criterion written as any other list item.** A list item that opens with
   `AC-` and is not exactly `- AC-<n>: <text>` at the left margin: an indented
   one, `*` or `+`, two spaces or a tab after the `-`, `1. AC-1:`,
-  `- [ ] AC-1:`, `- **AC-1**:`, `> - AC-1:`.
+  `- [ ] AC-1:`, `- **AC-1**:`, `> - AC-1:`. An item with the same shape and a
+  different spelling is refused too: `AC` in any case, then any of `-`, `_`,
+  spaces or an en dash, then digits and a colon (`ac-1:`, `AC 1:`, `AC1:`), or
+  one `:`, `.` or `#` before the digits (`AC.1:`, `AC #1:`). Without that final
+  colon it is prose (`AC 230 V`, `AC97`).
 - **A fenced block that is never closed.** Everything below it is code, so the
   line of the fence is named.
 - **A misplaced or repeated definition.** A criterion above any requirement, a

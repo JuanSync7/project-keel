@@ -9,6 +9,7 @@ passed on. The writer refuses with exit 2 when there are no goals, when the sett
 bad or when git would list the record. It must parse on the oldest supported Python.
 """
 
+import contextlib
 import datetime
 import json
 import os
@@ -16,8 +17,10 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,6 +32,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 import gate_evidence as ge  # noqa: E402
 
 import hermetic_git  # noqa: E402
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -58,6 +62,116 @@ def test_record_publication_leaves_a_fixed_temp_sibling_untouched(
     after = target.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
     assert set(tmp_path.iterdir()) == {target, sibling, unrelated}
+
+
+class _LeftBehind:
+    """A session whose goal exited 0 and left one process running. Nothing is
+    started and nothing is signalled."""
+
+    def __init__(self, grace):
+        self.left = [(4242, "/opt/tools/bin/worker --prompt Plum meadow")]
+
+    def wait_exit(self, timeout):
+        return 0
+
+    def settled(self):
+        return True, self.left
+
+    def held(self):
+        return True
+
+    def end(self):
+        pass
+
+
+def test_a_leftover_process_is_named_by_pid_and_program_only(
+    tmp_path, monkeypatch, capsys
+):
+    limits = ge.resource_limits
+    monkeypatch.setattr(limits, "ChildSession", _LeftBehind)
+    monkeypatch.setattr(limits, "supervised", lambda s: contextlib.nullcontext())
+    monkeypatch.setattr(limits, "start_child", lambda *args, **kwargs: None)
+
+    done = ge._supervised(["make", "lint"], "lint", str(tmp_path), None, 0)
+
+    err = capsys.readouterr().err
+    assert done.returncode == int(ge.ExitCode.FAILED)
+    assert "left processes running (4242 worker), which were ended" in err
+    for argument in ("--prompt", "Plum", "meadow", "/opt/tools"):
+        assert argument not in err
+
+
+@pytest.mark.parametrize("looks", [(0,), (None, 0)], ids=["exited", "exits-later"])
+def test_following_a_log_ends_though_it_grows_faster_than_it_is_copied(
+    tmp_path, monkeypatch, looks
+):
+    path = tmp_path / "log"
+    path.write_bytes(b"x" * 70000)  # more than one read
+    shown, sizes, left = [], [], list(looks)
+
+    class Session:
+        def exit_status(self):
+            sizes.append(path.stat().st_size)
+            return left.pop(0)
+
+    with path.open("rb") as log, path.open("ab", buffering=0) as writer:
+
+        def write(data):
+            shown.append(data)
+            assert len(shown) < 20, "the copy chases the writer"
+            writer.write(b"y" * 65536)
+
+        stdout = SimpleNamespace(
+            flush=lambda: None,
+            buffer=SimpleNamespace(write=write, flush=lambda: None),
+        )
+        monkeypatch.setattr(sys, "stdout", stdout)
+        monkeypatch.setattr(ge, "_POLL_S", 0)
+        assert ge._follow(Session(), log) == 0
+
+    assert not left
+    assert b"".join(shown) == path.read_bytes()[: sizes[-1]]
+
+
+# A goal that leaves a descendant which ignores the SIGINT a Ctrl-C sends.
+_STAYS = (
+    "import os, signal, sys, time\n"
+    "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+    "with open(sys.argv[1] + '.new', 'w') as fh:\n"
+    "    fh.write(str(os.getpid()))\n"
+    "os.replace(sys.argv[1] + '.new', sys.argv[1])\n"
+    "time.sleep(30)\n"
+)
+_LEADS = (
+    "import subprocess, sys, time\n"
+    "subprocess.Popen([sys.executable, '-c', sys.argv[2], sys.argv[1]])\n"
+    "time.sleep(30)\n"
+)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to read a state")
+@pytest.mark.parametrize("listed", [True, False], ids=["proc", "no-proc"])
+def test_an_interrupt_without_waitid_ends_what_ignores_it(
+    tmp_path, monkeypatch, listed
+):
+    monkeypatch.delattr(os, "waitid", raising=False)
+    if not listed:
+        monkeypatch.setattr(ge.resource_limits, "session_members", lambda _sid: None)
+    pidfile = tmp_path / "pid"
+    argv = [sys.executable, "-c", _LEADS, str(pidfile), _STAYS]
+
+    with pytest.raises(KeyboardInterrupt), ge._running(argv, str(_ROOT), None, 1):
+        until = time.monotonic() + 30
+        while not pidfile.exists():
+            assert time.monotonic() < until, "the descendant never started"
+            time.sleep(0.02)
+        raise KeyboardInterrupt
+
+    left = int(pidfile.read_text())
+    until = time.monotonic() + 5
+    while process_state.alive(left) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not process_state.alive(left)
 
 
 _SCHEMA_REL = "config/evidence/gate-record.schema.json"
@@ -217,7 +331,9 @@ def test_a_missing_report_is_null_and_a_cut_report_counts_as_an_error(tmp_path):
     cut = tmp_path / "cut.xml"
     cut.write_text(_JUNIT[: len(_JUNIT) // 2], encoding="utf-8")
     assert ge.junit_counts(str(cut)) == _counts(errors=1)
-    assert ge.overall([_target("test")], None, tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        [_target("test")], None, tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["no-test-report"],
     )
@@ -225,16 +341,24 @@ def test_a_missing_report_is_null_and_a_cut_report_counts_as_an_error(tmp_path):
 
 def test_zero_tests_is_red_and_all_skipped_is_zero_tests():
     ok = [_target("test")]
-    assert ge.overall(ok, _counts(), tree_changed=False, checks_ok=True) == (
-        "fail",
-        ["zero-tests"],
-    )
-    assert ge.overall(ok, _counts(skipped=4), tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        ok, _counts(), tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["zero-tests"],
     )
     assert ge.overall(
-        ok, _counts(passed=1, skipped=4), tree_changed=False, checks_ok=True
+        ok, _counts(skipped=4), tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
+        "fail",
+        ["zero-tests"],
+    )
+    assert ge.overall(
+        ok,
+        _counts(passed=1, skipped=4),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == ("pass", [])
 
 
@@ -242,21 +366,27 @@ def test_overall_names_every_red_condition_sorted():
     """Each condition alone is red with its own reason; together they are all
     named, sorted; an unknown tree (None, no git) is not a change."""
     ok, tests = [_target("test")], _counts(passed=1)
-    assert ge.overall(ok, tests, None, checks_ok=True) == ("pass", [])
-    assert ge.overall(ok, tests, tree_changed=True, checks_ok=True) == (
+    assert ge.overall(ok, tests, None, checks_ok=True, check_errors=0) == ("pass", [])
+    assert ge.overall(ok, tests, tree_changed=True, checks_ok=True, check_errors=0) == (
         "fail",
         ["tree-changed"],
     )
-    assert ge.overall(ok, tests, tree_changed=False, checks_ok=False) == (
+    assert ge.overall(
+        ok, tests, tree_changed=False, checks_ok=False, check_errors=None
+    ) == (
         "fail",
         ["checks-unavailable"],
     )
-    assert ge.overall([], tests, tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        [], tests, tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["zero-targets"],
     )
     bad = [_target("a", "fail", 2), _target("b", "not-run", None)]
-    assert ge.overall(bad, None, tree_changed=True, checks_ok=False) == (
+    assert ge.overall(
+        bad, None, tree_changed=True, checks_ok=False, check_errors=None
+    ) == (
         "fail",
         ["checks-unavailable", "no-test-report", "target-failed", "tree-changed"],
     )
@@ -268,24 +398,38 @@ def test_a_failed_or_errored_test_is_red_even_when_every_goal_passed():
     holds, so it never says pass beside a failure or an error."""
     ok = [_target("test")]
     assert ge.overall(
-        ok, _counts(passed=1, failed=1), tree_changed=False, checks_ok=True
+        ok,
+        _counts(passed=1, failed=1),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == (
         "fail",
         ["tests-failed"],
     )
     assert ge.overall(
-        ok, _counts(passed=1, errors=1), tree_changed=False, checks_ok=True
+        ok,
+        _counts(passed=1, errors=1),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == (
         "fail",
         ["tests-failed"],
     )
-    assert ge.overall(ok, _counts(failed=2), tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        ok, _counts(failed=2), tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["tests-failed"],
     )
     bad = [_target("test", "fail", 1)]
     assert ge.overall(
-        bad, _counts(passed=1, failed=1), tree_changed=False, checks_ok=True
+        bad,
+        _counts(passed=1, failed=1),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == (
         "fail",
         ["target-failed", "tests-failed"],
@@ -592,7 +736,10 @@ def test_check_messages_carry_no_absolute_root(repo, monkeypatch):
         ]
 
     monkeypatch.setattr(ge.check_structure, "run_checks", found)
-    assert ge.main(["--gate", "verify", "--", "make", "test"], _Runner()) == 0
+    assert (
+        ge.main(["--gate", "verify", "--", "make", "test"], _Runner())
+        == ge.ExitCode.RED_RECORD
+    )
     text = (repo / ".evidence" / "verify.json").read_text("utf-8")
     assert root not in text and os.path.realpath(root) not in text
     rec = json.loads(text)
@@ -629,7 +776,12 @@ def test_every_project_check_stem_is_a_checks_key_the_schema_admits(
         assert not pattern.search(wrong), wrong
 
 
-def test_outside_git_provenance_is_null_and_the_goals_decide(tmp_path, monkeypatch):
+@pytest.mark.parametrize("no_git", [False, True])
+def test_outside_git_provenance_is_null_and_the_goals_decide(
+    tmp_path, monkeypatch, *, no_git
+):
+    if no_git:
+        monkeypatch.setenv("PATH", str(tmp_path / "no-git"))
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     monkeypatch.delenv("MAKEFLAGS", raising=False)
     proj = tmp_path / "lone"
@@ -918,6 +1070,36 @@ def test_a_dry_run_through_a_symlink_writes_and_removes_nothing(
 
 
 # --- git ran and failed ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("guard", ["ignore", "snapshot"])
+def test_missing_git_inside_a_repository_refuses_before_any_write(
+    repo, tmp_path, monkeypatch, capsys, guard
+):
+    evidence = repo / ".evidence"
+    (evidence / "junit").mkdir(parents=True)
+    (evidence / "verify.json").write_text('{"result":"pass"}\n', encoding="utf-8")
+    (evidence / "junit/test.xml").write_text(_PASSING, encoding="utf-8")
+    before = _snapshot(repo)
+    monkeypatch.setenv("PATH", str(tmp_path / "no-git"))
+    if guard == "snapshot":
+        monkeypatch.setattr(ge, "_unignored", lambda *_args: [])
+    runner = _Runner()
+
+    code = ge.main(["--gate", "verify", "--", "make", "test"], runner)
+
+    assert code is ge.ExitCode.USAGE
+    line = _refusal(capsys)
+    assert "git is not installed" in line and "evidence.dir" in line
+    assert runner.calls == []
+    after = _snapshot(repo)
+    if guard == "snapshot":
+        # Git is lost after the ignore rule was read: the red record is already
+        # out, so no older green stands, and nothing else moved.
+        record = str((evidence / "verify.json").relative_to(repo))
+        assert json.loads(after.pop(record))["result"] == "fail"
+        before.pop(record)
+    assert after == before
 
 
 def test_a_git_that_fails_before_the_goals_is_refused_naming_its_status(
@@ -1210,3 +1392,27 @@ def test_one_broken_report_beside_a_good_report_keeps_the_gate_red(
     monkeypatch.setattr(ge.ET, "parse", read)
     assert ge.main(["--gate", "verify", "--", "make", "good", "bad"], runner) != 0
     assert _record(repo)["result"] == "fail"
+
+
+# --- a record never passes over its own errors --------------------------------
+
+
+def test_a_check_error_is_red_though_every_goal_passed(repo, monkeypatch):
+    monkeypatch.setattr(
+        ge.check_structure, "run_checks", lambda root: [("A", "error", "planted")]
+    )
+    argv = ["--gate", "verify", "--", "make", "test"]
+    assert ge.main(argv, _Runner()) == ge.ExitCode.RED_RECORD
+    record = _record(repo)
+    assert (record["result"], record["reasons"]) == ("fail", ["checks-failed"])
+    assert record["checks"]["A"]["errors"] == ["planted"]
+
+
+def test_a_check_warning_leaves_the_record_green(repo, monkeypatch):
+    monkeypatch.setattr(
+        ge.check_structure, "run_checks", lambda root: [("A", "warn", "planted")]
+    )
+    assert ge.main(["--gate", "verify", "--", "make", "test"], _Runner()) == 0
+    record = _record(repo)
+    assert record["reasons"] == []
+    assert record["checks"]["A"]["warnings"] == ["planted"]

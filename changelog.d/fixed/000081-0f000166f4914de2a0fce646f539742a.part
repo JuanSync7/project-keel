@@ -1,0 +1,3 @@
+- **The CI adapter check reports a YAML file it cannot load.** An invalid date,
+  an over-long integer, a bad `!!bool` or `!!timestamp` value and undecodable
+  bytes are a fault naming the file, not an exception.

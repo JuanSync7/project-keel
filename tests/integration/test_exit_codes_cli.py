@@ -204,6 +204,48 @@ _SHARED_ENDS = ("success", "usage")
 _OWN_END = {_GATE_SCRIPT: "red-record", _EVAL_SCRIPT: "backend-absent"}
 
 
+# The last line a failing tool.py leaves, open at its message.
+_ENDING = "tool.py: exit 2 USAGE: %s\n"
+
+
+@pytest.mark.parametrize(
+    "stderr, expected",
+    [
+        ("", "is no exit line"),
+        ("unrelated diagnostic\n", "is no exit line"),
+        ("failure: input; recover\n", "is no exit line"),
+        (_ENDING % "failure: input; ignore", "the last stderr line is not"),
+        (_ENDING % "failure: input; recover" + "trailing noise\n", "is no exit line"),
+        (_ENDING % "failure:  ; recover", "a message part is blank"),
+        (_ENDING % "failure: another; recover", "does not name"),
+        (_ENDING % "failure: input; recover", None),
+        ("earlier diagnostic\n" + _ENDING % "failure: input; recover", None),
+    ],
+)
+def test_judge_checks_the_failure_message_with_a_correct_status(stderr, expected):
+    case = Case("tool.py", None, _USAGE, "failure", ("input",), "recover")
+    proc = subprocess.CompletedProcess([], int(exit_codes.ExitCode.USAGE), "", stderr)
+    findings = judge(Run(case, None, proc))
+    if expected is None:
+        assert findings == []
+    else:
+        assert any(expected in finding for finding in findings), findings
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [(" ", "input", "recover"), ("failure", " ", "recover"), ("failure", "input", " ")],
+)
+def test_judge_refuses_each_blank_failure_part(parts):
+    what, on, next_step = parts
+    case = Case("tool.py", None, _USAGE, what, ("input",), next_step)
+    proc = subprocess.CompletedProcess(
+        [], int(exit_codes.ExitCode.USAGE), "", _ENDING % ("%s: %s; %s" % parts)
+    )
+    findings = judge(Run(case, None, proc))
+    assert any("a message part is blank" in finding for finding in findings), findings
+
+
 def _start(scenario, script):
     """The script's own command line as a child, with the allowlisted
     environment plus what the scenario names: never the parent's."""

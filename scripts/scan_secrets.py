@@ -12,7 +12,7 @@ FAILED always means a finding. A scanner that gave no verdict is BACKEND_ABSENT:
 installed, changed since it was recorded, or a report that disagrees with its
 status. Fix that with `make secrets-install`. An empty stage, a history with no
 commit or a shallow clone's is NOTHING_JUDGED, because a scan of what is not there
-proves nothing. A git command that failed is USAGE.
+proves nothing. Git that is unusable inside a repository is USAGE.
 
 It runs only the program recorded in `secrets.scanner.record_file`, by its sha256,
 and never one found on PATH. Inline allow comments are ignored, and a scanner config
@@ -154,12 +154,14 @@ def write_if_changed(path, data):
 
 def record_is_ignored(root, cfg):
     """True when git would never commit the record at
-    secrets.scanner.record_file, which names one machine's path."""
+    secrets.scanner.record_file, which names one machine's path. Raises
+    GitFailedError when an existing repository's ignore rules cannot be read."""
     try:
         return git_tree.is_ignored(root, cfg["record_file"])
-    except git_tree.NoGitError:  # noqa: DROP001 -- with no repository nothing can commit the record
-        # With no repository nothing can commit the record, and the shipped
-        # .gitignore ignores it once one exists.
+    except git_tree.NoGitError as exc:
+        if git_tree.inside_a_repository(root):
+            raise git_tree.GitFailedError(None, str(exc)) from exc
+        # With no repository nothing can commit the record.
         return True
 
 
@@ -355,7 +357,9 @@ def _scan(root, cfg, mode):
     name = cfg["name"]
     try:
         refused = _refused(root, cfg)
-    except git_tree.NoGitError:
+    except git_tree.NoGitError as exc:
+        if git_tree.inside_a_repository(root):
+            raise git_tree.GitFailedError(None, str(exc)) from exc
         return report(
             ExitCode.NOTHING_JUDGED,
             "there is no git repository, so no commit to scan",
@@ -545,7 +549,7 @@ def main(argv=None, root=None):
             ExitCode.USAGE,
             "git failed (%s)" % exc,
             root,
-            "fix the repository git cannot read, then rerun",
+            "install git if missing, fix the repository git cannot read, then rerun",
         )
 
 

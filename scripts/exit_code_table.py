@@ -113,8 +113,8 @@ END = "<!-- exit-codes:end -->"
 MEMBER_COLUMNS = ("Exit", "Name", "Meaning", "What to do")
 SCRIPT_COLUMNS = ("Script", "Exit")
 PASSES_THROUGH = "passes through"
-# A cell is split on this character by every reader of a pipe table, so text
-# holding one cannot be a cell.
+# A bare pipe ends a cell and a line break ends its row, so text holding one
+# cannot be written into a cell as it stands.
 _CELL_BREAKERS = ("|", "\n", "\r")
 
 Member = collections.namedtuple("Member", "name value meaning action")
@@ -1155,7 +1155,7 @@ def table_findings(root):
                 "%s: no table with the columns %s" % (guide, ", ".join(columns))
             )
             continue
-        named = {row[key]: row for row in have_rows if key < len(row)}
+        named = {row[key]: row for row in have_rows}
         backed = {row[key]: row for row in want_rows}
         findings.extend(
             "%s: the exit-code table names no %s %s" % (guide, noun, name)
@@ -1204,8 +1204,6 @@ _SHELL_HEAD = (
 _SHELL_FUNCTIONS = """
 _exit_codes_said=
 _exit_codes_wrapped=
-_exit_codes_nl='
-'
 
 # Print the last line for STATUS, `<prog>: exit <code> <NAME>: <meaning>`, to
 # stderr, so stdout stays the script's own. MEANING, when given, replaces the
@@ -1226,12 +1224,8 @@ _exit_codes_say() {
         _exit_codes_text=$2
     fi
     # A message part may hold a tool's own lines; the last line is one line.
-    while :; do
-        case "$_exit_codes_text" in
-        *"$_exit_codes_nl"*) _exit_codes_text=${_exit_codes_text%%%%"$_exit_codes_nl"*}' '${_exit_codes_text#*"$_exit_codes_nl"} ;;
-        *) break ;;
-        esac
-    done
+    _exit_codes_one_line "$_exit_codes_text"
+    _exit_codes_text=$_exit_codes_line
     # A stderr nobody reads must not change the status.
     trap '' PIPE
     printf '%%s: exit %%s %%s: %%s\\n' "${0##*/}" "$1" "$_exit_codes_name" "$_exit_codes_text" >&2 || :
@@ -1252,6 +1246,34 @@ _exit_codes_refuse() {
     exit "$EXIT_USAGE"
 }
 
+# Set _exit_codes_line to $1 with each line break made one space and a final
+# one dropped, which is what the Python report prints.
+_exit_codes_one_line() {
+    _exit_codes_cr=$(printf '\\r')
+    _exit_codes_breaks=$_exit_codes_cr$(printf '\\013\\014')'
+'
+    _exit_codes_rest=$1
+    _exit_codes_line=
+    while :; do
+        case "$_exit_codes_rest" in
+        *[$_exit_codes_breaks]*) ;;
+        *) break ;;
+        esac
+        _exit_codes_head=${_exit_codes_rest%%%%[$_exit_codes_breaks]*}
+        _exit_codes_line=$_exit_codes_line$_exit_codes_head
+        _exit_codes_rest=${_exit_codes_rest#"$_exit_codes_head"}
+        case "$_exit_codes_rest" in
+        "$_exit_codes_cr"'
+'*) _exit_codes_rest=${_exit_codes_rest#??} ;;
+        *) _exit_codes_rest=${_exit_codes_rest#?} ;;
+        esac
+        if [ -n "$_exit_codes_rest" ]; then
+            _exit_codes_line="$_exit_codes_line "
+        fi
+    done
+    _exit_codes_line=$_exit_codes_line$_exit_codes_rest
+}
+
 # End the script with CODE, a member other than OK, and `WHAT: ON; NEXT` as the
 # last line's meaning: what failed, on which input, what to do next.
 exit_fail() {
@@ -1268,8 +1290,13 @@ exit_fail() {
         *) _exit_codes_refuse "exit_fail: a message part is blank; say what failed, on which input and what to do next" ;;
         esac
     done
+    _exit_codes_one_line "$2"
+    _exit_codes_what=$_exit_codes_line
+    _exit_codes_one_line "$3"
+    _exit_codes_on=$_exit_codes_line
+    _exit_codes_one_line "$4"
     # Said here, not by the trap: a subshell such as `$(...)` has no trap.
-    _exit_codes_say "$1" "$2: $3; $4"
+    _exit_codes_say "$1" "$_exit_codes_what: $_exit_codes_on; $_exit_codes_line"
     exit "$1"
 }
 

@@ -7,6 +7,10 @@ summary: Starts the gRPC server, a thin layer over the backend. The host, port, 
 Memory is capped before it listens. The first SIGTERM or SIGINT gives the calls in
 flight `transports.serve.shutdown_grace_seconds`, and the process then exits 0. A
 setting refused before it listens is CONFIG, or USAGE for a conflict hunk.
+
+It admits `transports.grpc.maximum_concurrent_rpcs` RPCs at once, raised to the
+worker count when unset. A set limit below the workers is refused before a server
+exists.
 An address it cannot bind, a port another server holds included, is FAILED.
 """
 
@@ -33,7 +37,7 @@ with project_imports(str(_REPO)):
 _HOST = ("transports", "grpc", "host")
 _PORT = ("transports", "grpc", "port")
 _WORKERS = ("transports", "grpc", "workers")
-_CALLS = ("transports", "grpc", "max_concurrent_calls")
+_MAXIMUM_CONCURRENT_RPCS = ("transports", "grpc", "maximum_concurrent_rpcs")
 
 
 class AddressRefused(RuntimeError):
@@ -46,15 +50,19 @@ class ThingService(thing_pb2_grpc.ThingServiceServicer):
         return thing_pb2.Thing(name=thing.name, value=thing.value)
 
 
-def configured(root: str | None = None) -> dict:
-    """{path: value} of the transport's keys in *root*'s config (this checkout
-    when None); config_loader.WrongValue for a value out of its bound."""
+def configured(root: str | None = None) -> tuple[dict, bool]:
+    """({path: value} of the transport's keys in *root*'s config (this checkout
+    when None), whether the file sets the admission limit);
+    config_loader.WrongValue for a value out of its bound."""
     loaded = config_loader.read(str(_REPO) if root is None else root)
-    return config_loader.resolve(
+    values = config_loader.resolve(
         loaded,
-        config_loader.rows(_HOST, _PORT, _WORKERS, _CALLS),
+        config_loader.rows(_HOST, _PORT, _WORKERS, _MAXIMUM_CONCURRENT_RPCS),
         config_loader.CONFIG_FILE,
     )
+    # resolve has refused any parent on this path that is not an object.
+    block = loaded.get("transports", {}).get("grpc", {})
+    return values, _MAXIMUM_CONCURRENT_RPCS[-1] in block
 
 
 def serve(
@@ -64,23 +72,35 @@ def serve(
     host: str | None = None,
 ) -> None:
     """Serve ThingService until the server terminates or a stop signal ends
-    it; *host*, *port* and *workers* default to the configured values."""
-    values = configured(root)
+    it; *host*, *port* and *workers* default to the configured values.
+    An admission limit the file does not set is raised to the effective worker
+    count; a set one below that count is refused before serving."""
+    values, limit_set = configured(root)
     memory_cap, grace = resource_limits.serve_limits(root)
     host = values[_HOST] if host is None else host
     # An IPv6 address holds colons, so it is bracketed before the port.
     address = f"[{host}]" if ":" in host else host
     port = values[_PORT] if port is None else port
     workers = values[_WORKERS] if workers is None else workers
+    limit = values[_MAXIMUM_CONCURRENT_RPCS]
+    if not limit_set:
+        limit = max(limit, workers)
+    if limit < workers:
+        raise config_loader.WrongValue(
+            config_loader.CONFIG_FILE,
+            [
+                "transports.grpc.maximum_concurrent_rpcs must be >= "
+                "transports.grpc.workers (%s); increase the limit or reduce workers"
+                % workers
+            ],
+        )
     print(resource_limits.cap_memory(memory_cap), file=sys.stderr)
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=workers),
+        maximum_concurrent_rpcs=limit,
         # gRPC shares a port by default: a second server would start without an
         # error and take part of the first one's calls.
         options=(("grpc.so_reuseport", 0),),
-        # Without it every call past the workers waits in an unbounded queue; gRPC
-        # answers one past it RESOURCE_EXHAUSTED at once.
-        maximum_concurrent_rpcs=values[_CALLS],
     )
     thing_pb2_grpc.add_ThingServiceServicer_to_server(ThingService(), server)
     try:

@@ -3,6 +3,7 @@
 
   "name": "{{ project_slug }}",
   "audit": {
+    "child_timeout_seconds": 900,
     "max_judged_trees": 16
   },
   "audit_project": {
@@ -308,7 +309,6 @@
       "default": {},
       "skeleton": {"frontend_stack": "none", "shell": false, "showcase": false, "transports": ["grpc"]}
     },
-    "python_newest": "3.14",
     "scratch_root": ".canary",
     "step_timeout_minutes": 90,
     "workers": 1
@@ -349,6 +349,7 @@
 
     "node_major": 24,
     "python": "{{ toolchain_python }}",
+    "python_next": null,
     "runner_images": ["ubuntu-24.04"]
   },
   "venv": {
@@ -422,7 +423,7 @@
     "config_injection_names": ["GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"],
     "config_injection_prefixes": ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"],
     "credential_value_patterns": {
-      "authorization-header": "(?i)(?:^|[^a-z0-9-])(?:proxy-)?authorization\\s*:(?:\\s+|\\s*[a-z][a-z0-9-]*\\s+)\\S",
+      "authorization-header": "(?i)(?:^|[^a-z0-9-])(?:proxy-)?authorization[\\\\\"']*\\s*:(?:\\s+|\\s*[\\\\\"']*[a-z][a-z0-9-]*\\s+)\\S",
       "http-authorization": "^\\s*(?i:(?:(?:proxy-)?authorization\\s*:\\s*)?(?:basic|bearer|digest|negotiate|token))\\s+(?=\\S*[^a-z\\s])[A-Za-z0-9._~+/-]{12,}=*\\s*$",
       "json-web-token": "(?:^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*",
       "opaque-token": "^\\s*(?![\\s_~+=-])(?=(?:[^0-9]*[0-9]){2})(?=(?:[^A-Z]*[A-Z]){2})(?=(?:[^a-z]*[a-z]){2})[A-Za-z0-9_~+=-]{32,}\\s*$",
@@ -466,7 +467,8 @@
       "all_proxy",
       "http_proxy",
       "https_proxy",
-      "no_proxy"
+      "no_proxy",
+      "npm_config_cache"
     ],
     "prefixes": ["LC_"],
     "repo_context_names": [
@@ -537,7 +539,7 @@
       "host": "127.0.0.1",
       "port": 50051,
       "workers": 8,
-      "max_concurrent_calls": 64
+      "maximum_concurrent_rpcs": 32
     },
     "rest": {
       "port": 8000,
@@ -880,7 +882,6 @@
       "tests/doc_stamps.py": {"reason": "saves, sets and restores the run-date variables of a mapping it builds, so the names are keys of that mapping and not spelled at the read", "sites": 4},
 {%- endif %}
       "src/backend/util/_settings.py": {"reason": "reads one variable for each field of the settings dataclass a service declares, so the names are the project's fields and none is spelled in the code", "sites": 1},
-      "tests/hermetic_git.py": {"reason": "builds a git child's environment from the whole parent environment minus the repository context, so it spells no variable name", "sites": 1},
       "tests/isolation_guard.py": {"reason": "resolves the scratch root from a mapping it defaults to os.environ, saves and restores the temporary-directory variables it lists, and points children at a scratch root by diffing the whole environment, so it spells no variable name at the read", "sites": 8}
     }
   },
@@ -933,15 +934,12 @@
       "tests/integration/test_copier_generator_contract.py": {"reason": "matches Copier module and command spellings, command prefixes and refusal text in source and diagnostics without executing them", "sites": 6},
 {%- endif %}
 {%- if false %}
-      "tests/integration/test_practice_refactor.py": {"reason": "matches path field lines in free-form refactor prompts without a structured prompt parser", "sites": 2},
-{%- endif %}
-{%- if false %}
       "tests/integration/test_shell_style_sample.py": {"reason": "matches the fenced shell example in guide source without rendering Markdown", "sites": 3},
 {%- endif %}
 {%- if false %}
       "tests/integration/test_copier_shipping.py": {"reason": "matches collection counts in unstructured nested pytest output", "sites": 2},
 {%- endif %}
-      "tests/integration/test_gate_scope.py": {"reason": "matches dependency, recipe, configuration and documentation spellings for static gate assertions without executing them", "sites": 31},
+      "tests/integration/test_gate_scope.py": {"reason": "matches dependency, recipe, configuration and documentation spellings for static gate assertions without executing them", "sites": 25},
 {%- if false %}
       "tests/integration/test_canary_wiring.py": {"reason": "matches canary commands, answer fields, guide sections and diagnostic placeholders in source text without executing them", "sites": 19},
 {%- endif %}
@@ -969,10 +967,10 @@
       "src/backend/showcase/_content.py": {"reason": "matches Markdown block and inline token boundaries for a source-preserving content reader", "sites": 23},
 {%- endif %}
       "tests/integration/test_work_trailers.py": {"reason": "matches commit trailer keys and values, including configured work keys, in a project-specific line grammar", "sites": 4},
-      "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 86},
-      "scripts/markdown_reader.py": {"reason": "matches CommonMark block, span, heading and link tokens in a source-preserving reader that keeps line numbers", "sites": 35},
+      "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 85},
+      "scripts/markdown_reader.py": {"reason": "matches CommonMark block, span, heading and link tokens in a source-preserving reader that keeps line numbers", "sites": 34},
       "scripts/assemble_fragments.py": {"reason": "matches fragment names, release tokens, Markdown rows and freshness stamps while preserving source layout", "sites": 17},
-      "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, prose opener and path tokens in source-preserving document review", "sites": 10},
+      "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, prose opener and path tokens in source-preserving document review", "sites": 9},
       "tests/ci_adapters.py": {"reason": "matches action pins, version comments, environment prefixes and YAML boolean spellings in workflow source without executing it", "sites": 9},
       "tests/makefile_judge.py": {"reason": "matches make and shell token boundaries for static recipe analysis without executing either language", "sites": 54},
 {%- if false %}
@@ -1013,7 +1011,7 @@
       "tests/integration/test_copier_audit.py": {"reason": "matches diff3 conflict hunk boundaries in update output, a source-text protocol", "sites": 1},
 {%- endif %}
 {%- if false %}
-      "scripts/audit_project.py": {"reason": "matches rendered line endings, diagnostic line numbers and bare TOML key spelling while preserving authored layout", "sites": 3},
+      "scripts/audit_project.py": {"reason": "matches rendered line endings and bare TOML key spelling while preserving authored layout", "sites": 2},
 {%- endif %}
 {%- if false %}
       "tests/integration/test_copier_finish_update.py": {"reason": "matches task lines, ANSI escapes and scratch-path suffixes in unstructured updater logs", "sites": 3},
@@ -1022,7 +1020,7 @@
       "tests/unit/scripts/test_gate_evidence.py": {"reason": "matches goal names with the configured JSON Schema regex itself, testing the declared engine contract", "sites": 1},
       "tests/unit/scripts/test_check_structure_readers.py": {"reason": "matches make rule, recursive command and continuation tokens with an independent source scanner instead of executing make", "sites": 4},
       "tests/unit/scripts/test_check_y.py": {"reason": "matches numbered ADR filename grammar and exercises regex failures, requiring the regex engine itself", "sites": 6},
-      "tests/unit/scripts/test_check_z.py": {"reason": "matches plan-kind and table-row source tokens and exercises configured regex failures without rendering plans", "sites": 10},
+      "tests/unit/scripts/test_check_z.py": {"reason": "matches plan-kind and table-row source tokens and exercises configured regex failures without rendering plans", "sites": 9},
       "tests/unit/scripts/test_config_loader.py": {"reason": "exercises regex flag, Pattern type and compile-failure contracts, requiring the regex engine itself", "sites": 5},
 {%- endif %}
       "scripts/query_corpus.py": {"reason": "matches search-word tokens in corpus prose, which has no structured parser", "sites": 1},

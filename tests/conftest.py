@@ -86,6 +86,8 @@ for _name in hermetic_git.repo_context_names(_ROOT):
     os.environ.pop(_name, None)
 # A parent's `git -c` settings (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY_n/VALUE_n) override the hermetic GIT_CONFIG_GLOBAL, so they go too, before plumbum snapshots.
 hermetic_git.drop_config_injection(os.environ, _ROOT)
+# Nor its templates, programs, attribute source, diff driver or commit identity.
+hermetic_git.drop_parent_overrides(os.environ)
 
 # The isolation guard, installed at import so it is in place before any test
 # module is imported; it judges nothing until a test's phase begins. A config
@@ -93,6 +95,9 @@ hermetic_git.drop_config_injection(os.environ, _ROOT)
 # is never a run in which the exemption silently holds.
 _ISOLATION = isolation_guard.load_policy(_ROOT)
 isolation_guard.install(_ISOLATION)
+
+# What ends the guarded phase and passes straight to pytest.
+_SESSION_STOPS = (KeyboardInterrupt, isolation_guard.IsolationError)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -203,7 +208,7 @@ def _judged(item, phase):
     )
     try:
         result = yield
-    except (KeyboardInterrupt, isolation_guard.IsolationError):
+    except _SESSION_STOPS:
         isolation_guard.end()
         raise
     except BaseException as exc:

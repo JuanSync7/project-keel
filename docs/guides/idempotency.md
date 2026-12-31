@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -96,8 +96,8 @@ that proved the claim. Name your own script's test with `test:`.
 exists, its values are in the closed sets, and its proof resolves. It does not
 read the proof. The detector is exact — it resolves the base of every call, so
 `text.replace(...)` is not `os.replace(...)` — but it is exact by
-under-reporting: a write behind `subprocess`, or through an aliased import of
-another API, is invisible to it. Calls to the writer names exported by
+under-reporting: a write behind `subprocess`, or through a name assigned from
+a writing function, is invisible to it. Calls to the writer names exported by
 `scripts/atomic_write.py` `__all__` count as visible writes after an unaliased
 `from scripts.atomic_write import NAME`, `from atomic_write import NAME`,
 `import scripts.atomic_write`, `import atomic_write` or
@@ -333,6 +333,6 @@ has no timestamps or permanent pids; only the gate's transient process-group id.
 A stdin barrier holds the gate until that id is durable. If committed publication
 fails, applied is re-saved before restoration so a failed restore stays replayable.
 Committed startup cleanup keeps accepted bytes and logs to stderr. Lock contention
-reports `lock_busy: true`; both agents stop on it or `journal_conflict: true`.
+reports `lock_busy: true`; both agents stop on it, `journal_conflict: true` or `gate_error: true`.
 A second recovery with no pending journal changes no target bytes. The repeated
 recovery case in the template's `tests/integration/test_idempotence_keel.py` proves that property.

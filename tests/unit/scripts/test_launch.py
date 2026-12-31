@@ -765,6 +765,44 @@ def test_launcher_refusals_show_a_value_no_pattern_matches(edit, shown):
     assert "hidden" not in str(refused.value)
 
 
+def test_missing_git_inside_repository_refuses_before_writing(
+    tmp_path, monkeypatch, capsys
+):
+    manifest = _manifest()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=0)
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=run,
+            nicer=lambda n: None,
+        )
+        == launch.ExitCode.USAGE
+    )
+    assert calls == []
+    assert not (tmp_path / ".launch").exists()
+    assert not (tmp_path / manifest["launcher"]["durations_file"]).exists()
+    err = capsys.readouterr().err
+    assert "git" in err and "not installed" in err and "install git" in err
+
+
+def test_missing_git_outside_repository_keeps_state_paths_safe(tmp_path, monkeypatch):
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    assert launch._unsafe_state(str(tmp_path), _cfg()) is None
+
+
 def test_a_git_failure_keeps_gits_words_and_screens_the_state_path(monkeypatch):
     token = "aB3" * 12
 
@@ -987,8 +1025,8 @@ def test_the_durations_text_is_whole_canonical_and_one_entry_per_key():
     assert launch.durations_text(data, "make lint", new) == text
     both = json.loads(launch.durations_text(data, _UNKNOWN, _record("succeeded", 1)))
     assert sorted(both) == [_UNKNOWN, "make lint"]
-    # A malformed file is rewritten whole with this run's entry only.
-    assert json.loads(launch.durations_text(None, _UNKNOWN, new)) == {_UNKNOWN: new}
+    with pytest.raises(ValueError, match="unreadable or malformed"):
+        launch.durations_text(None, _UNKNOWN, new)
     # None drops the key: what restoring "no previous record" writes.
     assert json.loads(launch.durations_text(both, _UNKNOWN, None)) == data
     with pytest.raises(ValueError):
@@ -1242,8 +1280,9 @@ def test_a_refused_launch_preserves_a_concurrent_launch_record(
     assert launch._durations(path)["probe"] == newer
 
 
-def test_farm_fallback_to_an_absent_command_restores_the_original_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("fault", ["absent", "nice"])
+def test_farm_fallback_that_never_starts_restores_the_original_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     manifest = _manifest()
     cfg = _cfg()
@@ -1269,16 +1308,20 @@ def test_farm_fallback_to_an_absent_command_restores_the_original_record(
             )
         raise FileNotFoundError("missing command")
 
+    def nicer(n: int) -> None:
+        if fault == "nice":
+            raise PermissionError("priority refused")
+
     assert (
         launch.main(
             ["--root", str(tmp_path), "--", "probe"],
             runner=run,
-            nicer=lambda n: None,
+            nicer=nicer,
             loadavg=lambda: (0, 0, 0),
         )
-        == launch.ExitCode.USAGE
+        != launch.ExitCode.OK
     )
-    assert len(attempts) == 2
+    assert len(attempts) == (2 if fault == "absent" else 1)
     assert launch._durations(path)["probe"] == original
 
 
@@ -1569,3 +1612,200 @@ def test_partial_run_records_its_bound_unless_a_longer_long_record_exists(
     capsys.readouterr()
     assert launch.main(["--root", str(tmp_path), "--dry-run", "--", "probe"]) == 0
     assert 'script "probe" ' + length in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("member", [[], {}, None, 1, True, ""])
+def test_available_model_names_are_checked_before_hashing(member: object) -> None:
+    manifest = _manifest()
+    manifest["models"]["available"] = [member]
+    with pytest.raises(launch.LauncherConfigError, match=r"models.available\[0\]"):
+        launch.load_launcher_config(manifest)
+
+
+@pytest.mark.parametrize("contents", ["{", "[]", '{"kept": {},'])
+def test_broken_duration_file_refuses_startup_without_replacing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: str
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = tmp_path / manifest["launcher"]["durations_file"]
+    path.parent.mkdir(parents=True)
+    path.write_text(contents)
+    ran: list[bool] = []
+
+    def run(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        ran.append(True)
+        return SimpleNamespace(returncode=0)
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=run,
+            nicer=lambda n: None,
+        )
+        == launch.ExitCode.USAGE
+    )
+    assert not ran
+    assert path.read_text() == contents
+
+
+def test_durations_text_refuses_an_unreadable_file_and_reports_dropped_entries(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(ValueError, match="unreadable or malformed"):
+        launch.durations_text(None, "probe", _record("succeeded", 1))
+    launch.durations_text({"broken": {}}, "probe", _record("succeeded", 1))
+    assert "1 malformed duration entry" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("result", ["ran", "refused", "busy", "spare"])
+def test_main_uses_the_after_farm_decision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: str
+) -> None:
+    manifest = _manifest()
+    cfg = _cfg()
+    name = _argv_adapter(cfg)
+    adapter = cfg.adapters[name]
+    manifest["launcher"]["farm"]["adapter"] = name
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    monkeypatch.setattr(launch, "host_kind", lambda *a, **kw: ("shared", "test"))
+    monkeypatch.setattr(launch, "_ncpu", lambda: 8)
+    calls: list[tuple[Any, ...]] = []
+    after_farm = launch.after_farm
+
+    def decide(*args: Any) -> str:
+        calls.append(args)
+        return str(after_farm(*args))
+
+    monkeypatch.setattr(launch, "after_farm", decide)
+    status = {
+        "ran": 7,
+        "refused": adapter.farm_error_status,
+        "busy": adapter.not_allocated_status,
+        "spare": adapter.not_allocated_status,
+    }[result]
+    statuses = iter([status, 3])
+    runs: list[list[str]] = []
+
+    def runner(argv: list[str], **kwargs: Any) -> SimpleNamespace:
+        runs.append(argv)
+        return SimpleNamespace(returncode=next(statuses))
+
+    code = launch.main(
+        ["--root", str(tmp_path), "--", "probe"],
+        runner=runner,
+        clock=iter([0, 705, 705, 708]).__next__,
+        nicer=lambda n: None,
+        loadavg=lambda: (0, 0, 0) if result == "spare" else None,
+    )
+    assert len(calls) == 1
+    assert calls[0][0:2] == (status, adapter)
+    assert (
+        code
+        == {
+            "ran": 7,
+            "refused": launch.ExitCode.USAGE,
+            "busy": launch.ExitCode.NO_CAPACITY,
+            "spare": 3,
+        }[result]
+    )
+    assert len(runs) == (2 if result == "spare" else 1)
+    if result in ("ran", "spare"):
+        path = tmp_path / manifest["launcher"]["durations_file"]
+        record = launch._durations(str(path))["probe"]
+        assert record["seconds"] == (3 if result == "spare" else None)
+
+
+@pytest.mark.parametrize(
+    "previous",
+    [
+        None,
+        _record("succeeded", 900),
+        _record("succeeded", 10),
+        _record("failed", 10, status=3),
+    ],
+    ids=["no-record", "long", "short", "short-failed"],
+)
+@pytest.mark.parametrize("status", [0, 7, 130, 124, "keyboard"])
+def test_farm_submission_wait_is_not_a_command_duration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int | str,
+    previous: dict[str, Any] | None,
+) -> None:
+    manifest = _manifest()
+    manifest["launcher"]["farm"]["adapter"] = _argv_adapter(_cfg())
+    # Listed long, so it is submitted even over a short success.
+    manifest["launcher"]["long_scripts"]["probe"] = dict(
+        manifest["launcher"]["default_size"]
+    )
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    monkeypatch.setattr(launch, "host_kind", lambda *a, **kw: ("shared", "test"))
+
+    def run(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        if status == "keyboard":
+            raise KeyboardInterrupt
+        return SimpleNamespace(returncode=status)
+
+    path = tmp_path / manifest["launcher"]["durations_file"]
+    if previous is not None:
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"probe": previous}))
+    assert launch.main(
+        ["--root", str(tmp_path), "--", "probe"],
+        runner=run,
+        clock=iter([0, 705]).__next__,
+    ) == (130 if status == "keyboard" else status)
+    record = launch._durations(str(path))["probe"]
+    if previous is not None:
+        # The whole entry: a lower bound must never read as a success.
+        assert record == previous
+        return
+    assert record["seconds"] is None
+    assert launch.recorded_seconds(record) is None
+    assert launch.script_length("probe", _cfg(), {"probe": record})[0] == "unknown"
+
+
+def test_a_direct_run_inside_a_job_measures_only_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    manifest["launcher"]["farm"]["adapter"] = _argv_adapter(_cfg())
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    monkeypatch.setattr(launch, "host_kind", lambda *a, **kw: ("in-farm-job", "test"))
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=lambda *a, **kw: SimpleNamespace(returncode=0),
+            clock=iter([0, 3]).__next__,
+        )
+        == 0
+    )
+    path = tmp_path / manifest["launcher"]["durations_file"]
+    record = launch._durations(str(path))["probe"]
+    assert record["seconds"] == 3
+    assert launch.recorded_seconds(record) == 3
+
+
+@pytest.mark.parametrize("spelling", [["--root", ""], ["--root="]])
+def test_empty_root_is_refused_before_reading_any_checkout(
+    monkeypatch: pytest.MonkeyPatch, spelling: list[str]
+) -> None:
+    reads: list[str] = []
+
+    def read(root: str, *args: Any) -> dict[str, Any]:
+        reads.append(root)
+        return _manifest()
+
+    monkeypatch.setattr(launch.config_loader, "read", read)
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    assert launch.main(spelling + ["--dry-run", "--", "probe"]) == launch.ExitCode.USAGE
+    assert not reads

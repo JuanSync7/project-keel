@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import check_structure as cs  # noqa: E402
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
 from test_doc_drift import (  # noqa: E402
     DocDriftConfigError,
@@ -769,18 +770,21 @@ def env_readers(root, manifest):
 def env_unjudged(root, manifest):
     """Each unjudged environment site outside the loader or an exact counted
     config_reads.generic exception. A changed count exposes every site; a
-    stale code-root exception with zero sites is a finding too."""
+    stale code-root exception with zero sites is a finding too. A packaged
+    copy that verifies as current is judged as its source."""
     excused = (manifest.get("config_reads") or {}).get("generic") or {}
     roots = [r for r in cs.CODE_ROOTS if (Path(root) / r).is_dir()]
+    copies = child_env_copy.current_sources(str(root), manifest)
     found = []
     for path in _py_files(root, roots):
         if _TEST_MODULE.match(path.name):
             continue
         rel = path.relative_to(root).as_posix()
-        if rel == _LOADER:
+        source = copies.get(rel, rel)
+        if source == _LOADER:
             continue
         _names, unjudged = st.python_env_reads(path)
-        entry = excused.get(rel)
+        entry = excused.get(source)
         if entry is not None and len(unjudged) == entry["sites"]:
             continue
         if entry is not None and not unjudged:

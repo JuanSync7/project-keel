@@ -1,0 +1,1 @@
+- `apply_refactor.py --json` leaves out `applied` when the child environment is refused, so the doc reviewer and practice refactor stop instead of asking the model for every later chunk.

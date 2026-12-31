@@ -9,7 +9,8 @@ rerun_proof: template-test:tests/unit/scripts/test_record_gate_baseline.py
 
 The findings come from the gate tests themselves, run under pytest, so there is no
 second reading of the tree. Those tests fail when there is something to record;
-their output is shown only when the record cannot be used.
+their output is shown only when the record cannot be used. They run in a session of
+their own, ended whole at exit or after `tests.child_timeout_seconds`.
 
 The record may only shrink until an update brings new keel code. More findings under
 the same `_commit` are refused (exit 1), and so is a missing file git still holds:
@@ -32,13 +33,15 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_SCRIPTS)
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
-import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 import expiring_tier_data  # noqa: E402
@@ -46,6 +49,7 @@ import git_tree  # noqa: E402
 from atomic_write import lock_folder, write_if_changed  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
+from scripts import resource_limits  # noqa: E402
 
 __all__ = [
     "ANSWERS",
@@ -65,6 +69,8 @@ _TOOL = "record_gate_baseline"
 # pytest's own statuses for a run that judged: every test passed, or some
 # failed, which is what a project with unrecorded findings gives.
 _JUDGED = (0, 1)
+# How long the ended run's output is still read, for a writer outside its session.
+_DRAIN_S = 2.0
 
 
 class BaselineError(Exception):
@@ -167,16 +173,46 @@ def run_checks(root, record_path):
         "--expiring-tier-record",
         record_path,
     ] + [expiring_tier_data.CHECKS[c] for c in sorted(expiring_tier_data.CHECKS)]
-    with open(_log(record_path), "wb") as log:
-        done = subprocess.run(
-            argv,
-            cwd=root,
-            env=child_env.build_child_env(root=root),
-            timeout=timeout,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
-    return done.returncode
+    deadline = time.monotonic() + timeout
+    # Grace 0: a gate test that traps SIGTERM would outlast the time limit.
+    session = resource_limits.ChildSession(0)
+    reader = None
+    with resource_limits.supervised(session):
+        try:
+            child = resource_limits.start_child(
+                session,
+                argv,
+                root,
+                None,
+                subprocess.STDOUT,
+                root=root,
+                deadline=deadline,
+            )
+            assert child.stdout is not None  # start_child always pipes it
+            reader = resource_limits.PipeReader(child.stdout)
+            status = session.wait_exit(deadline)
+            if status is None:
+                session.kill()
+                session.wait_exit(float("inf"))
+            # What the tests started and left goes with the run, however it
+            # ended. Without /proc, settled reaps the leader, so no wait follows.
+            if session.settled()[0]:
+                session.kill()
+            with open(_log(record_path), "wb") as log:
+                log.write(reader.finish(_DRAIN_S))
+        except resource_limits.ChildTimedOut as exc:
+            session.kill()
+            raise subprocess.TimeoutExpired(argv, timeout) from exc
+        except BaseException:
+            session.kill()
+            raise
+        finally:
+            # Ahead of supervised, which closes the pipe the reader reads.
+            if reader is not None:
+                reader.finish(0)
+    if status is None:
+        raise subprocess.TimeoutExpired(argv, timeout)
+    return status
 
 
 def _summary(policy, doc):
@@ -238,7 +274,8 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
     try:
         policy = expiring_tier.load_policy(root)
         path = git_tree.confined_entry(root, policy.baseline, refuse_link=True)
-        old = expiring_tier.read_baseline(root, os.path.relpath(path, root))
+        rel = os.path.relpath(path, root)
+        old = expiring_tier.read_baseline(root, rel)
     except git_tree.PathEscape as exc:
         return report(
             ExitCode.CONFIG,
@@ -258,26 +295,28 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
         )
     if old is None:
         # A missing file at an unchanged `_commit` would let a first write
-        # record anything, so a baseline git still holds must be restored.
+        # record anything, so a baseline git still holds must be restored. Git
+        # may hold it under the configured name, which a directory since turned
+        # into a link resolves away from.
+        names = dict.fromkeys((os.path.normpath(policy.baseline), rel))
         try:
-            lost = known(root, policy.baseline)
+            lost = [name for name in names if known(root, name)]
         except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
             return report(
                 ExitCode.USAGE,
                 "%s: git cannot say whether %s was committed (%s), so a first "
-                "baseline cannot be told from a deleted one"
-                % (_TOOL, policy.baseline, exc),
-                os.path.join(root, policy.baseline),
+                "baseline cannot be told from a deleted one" % (_TOOL, rel, exc),
+                path,
                 "run it in the project's git repository, committed at least once",
             )
         if lost:
             return report(
                 ExitCode.FAILED,
                 "%s: %s is committed but missing from the work tree, and a "
-                "rewrite would lift its only-shrinks rule" % (_TOOL, policy.baseline),
-                os.path.join(root, policy.baseline),
+                "rewrite would lift its only-shrinks rule" % (_TOOL, lost[0]),
+                os.path.join(root, lost[0]),
                 "restore it with `git checkout -- %s`, then rerun `make %s`"
-                % (policy.baseline, expiring_tier.RECORD_TARGET),
+                % (lost[0], expiring_tier.RECORD_TARGET),
             )
     with tempfile.TemporaryDirectory(prefix="keel-gate-baseline-") as scratch:
         record_path = os.path.join(scratch, "record.json")

@@ -13,6 +13,9 @@ import os
 # The /proc/<pid>/stat states of a task that runs nothing more.
 _GONE_STATES = ("Z", "X")
 
+# What reading /proc raises for a process that has been reaped.
+_REAPED = (FileNotFoundError, ProcessLookupError)
+
 
 def alive(pid):
     """True while *pid* runs: it exists, and /proc does not show it a zombie
@@ -24,7 +27,7 @@ def alive(pid):
     try:
         with open("/proc/%d/stat" % pid, encoding="utf-8") as fh:
             stat = fh.read()
-    except (FileNotFoundError, ProcessLookupError):  # noqa: DROP001 -- reaped after signal 0 found it, so it is not alive
+    except _REAPED:  # noqa: DROP001 -- reaped after signal 0 found it, so it is not alive
         # Reaped after signal 0 found it: before the open (a verify at load
         # average 9 hit this) or between the open and the read.
         return False

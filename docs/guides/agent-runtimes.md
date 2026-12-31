@@ -81,6 +81,7 @@ nested value such as a list.
 The runtime merges the returned dict over that mutated state, so a returned
 key takes precedence over an in-place write to the same key.
 Returning `None` or an empty dict preserves the in-place writes.
+Any other ordinary-step result raises `TypeError`, naming the step and the type.
 A pause preserves the writes made before `interrupt`; resume restarts the step
 with that saved state, so repeated nested mutations must be intentional.
 An error propagates without publishing a new checkpoint of the failed step.

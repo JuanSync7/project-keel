@@ -193,6 +193,13 @@ def _parse(
         )
     except config_loader.ConfigError as exc:
         raise _from_loader(exc) from exc
+    options = values[_LIVE + ("model_options",)]
+    if "root" in options:
+        line = (
+            "%s: evals.live.model_options refuses key `root`; "
+            "remove it so model limits use the eval checkout" % _MANIFEST
+        )
+        raise ConfigError(line, lines=[line], in_config=True)
     paths = {key: values[(_BLOCK, key)] for key in _PATHS}
     # The loader row owns the fallback as well as every declaration's bound;
     # merging it preserves unknown for an adapter absent from a partial map.
@@ -207,7 +214,7 @@ def _parse(
         threshold=values[(_BLOCK, "threshold")],
         live_model=values[_LIVE + ("model",)],
         live_max_calls=values[_LIVE + ("max_calls",)],
-        live_model_options=dict(values[_LIVE + ("model_options",)]),
+        live_model_options=dict(options),
         schema_version=_version(read_schema, paths["case_schema"], "case_schema"),
         report_schema_version=_version(
             read_schema, paths["report_schema"], "report_schema"

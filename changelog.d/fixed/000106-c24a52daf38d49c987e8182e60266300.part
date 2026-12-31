@@ -1,6 +1,0 @@
-- **An agent run that stops says so in one line.** A gated apply that may have
-  left the tree unrestored, or met a busy lock or a journal conflict, ended
-  `scripts/doc_review.py`, `scripts/refactor_practice.py` and the executing stop
-  hook in a traceback.
-  Both stops raise `ToolReportUnreadable`, still a `RuntimeError`, so each
-  command ends at exit 1 naming the chunk, the cause and what to inspect.

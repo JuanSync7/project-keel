@@ -64,8 +64,8 @@ def test_unsafe_history_option_is_config_before_any_child_runs(monkeypatch, caps
 def test_record_parent_symlink_cannot_escape_project(project, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "scanner.json"
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = outside / "scanner.json"
+    witness.write_bytes(b"external sentinel\n")
     (project.root / "records").symlink_to(outside, target_is_directory=True)
     project.scanner(record_file="records/scanner.json")
     refused = False
@@ -74,7 +74,7 @@ def test_record_parent_symlink_cannot_escape_project(project, tmp_path):
     except ValueError as exc:
         assert isinstance(exc, scan_secrets.git_tree.PathEscape)
         refused = True
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
     assert refused
     assert project.run("--history") == ExitCode.CONFIG
     assert project.calls() == []
@@ -271,6 +271,39 @@ def test_a_record_file_git_would_track_is_not_ignored(project):
     assert scan_secrets.record_is_ignored(str(project.root), cfg)
     (project.root / ".gitignore").write_text("", encoding="utf-8")
     assert not scan_secrets.record_is_ignored(str(project.root), cfg)
+
+
+def test_missing_git_inside_repository_refuses_record_and_scan(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / ".git").mkdir()
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    monkeypatch.setattr(scan_secrets, "settings", lambda root: _CFG)
+    with pytest.raises(scan_secrets.git_tree.GitFailedError, match="not installed"):
+        scan_secrets.record_is_ignored(str(tmp_path), _CFG)
+    for mode in ("--history", "--staged", "--staged-or-history"):
+        assert scan_secrets.main([mode], root=str(tmp_path)) == ExitCode.USAGE
+        err = capsys.readouterr().err
+        assert "git" in err and "not installed" in err and "install git" in err
+    assert not (tmp_path / _RECORD).exists()
+
+
+def test_missing_git_outside_repository_keeps_record_safe_and_nothing_judged(
+    tmp_path, monkeypatch, capsys
+):
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    monkeypatch.setattr(scan_secrets, "settings", lambda root: _CFG)
+    assert scan_secrets.record_is_ignored(str(tmp_path), _CFG) is True
+    for mode in ("--history", "--staged", "--staged-or-history"):
+        assert scan_secrets.main([mode], root=str(tmp_path)) == ExitCode.NOTHING_JUDGED
+        assert capsys.readouterr().err == (
+            "there is no git repository, so no commit to scan: %s; "
+            "git init && git add -A && git commit, then rerun\n" % tmp_path
+        )
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read an execute-only scanner")
@@ -659,8 +692,8 @@ def test_record_uses_resolved_destination(tmp_path, monkeypatch):
     real.mkdir()
     link = root / "linked"
     link.symlink_to(real, target_is_directory=True)
-    sentinel = outside / "record.json"
-    sentinel.write_bytes(b"external sentinel")
+    witness = outside / "record.json"
+    witness.write_bytes(b"external sentinel")
     program = root / "program"
     program.write_bytes(b"program")
     original = scan_secrets.git_tree.confined_path
@@ -677,7 +710,7 @@ def test_record_uses_resolved_destination(tmp_path, monkeypatch):
         {"name": "scanner", "rev": "v1", "record_file": "linked/record.json"},
         str(program),
     )
-    assert sentinel.read_bytes() == b"external sentinel"
+    assert witness.read_bytes() == b"external sentinel"
     assert (real / "record.json").is_file()
 
 

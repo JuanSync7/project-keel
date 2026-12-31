@@ -1,0 +1,1 @@
+- Refuse ambiguous gate inputs: normalize baseline paths before consulting git, reject empty eval roots and invalid preflight app directories, diagnose missing git, preserve inherited memory caps, reject malformed criteria, classify parser resource failures, and return failures when refactor execution judges no work. Align HTML block tags with CommonMark 0.31.2.

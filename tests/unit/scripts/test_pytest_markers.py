@@ -705,3 +705,105 @@ def test_unresolved_bases_preserve_the_childs_own_tests(base):
         "class TestChild(" + base + "):\n    def test_own(self): pass\n"
     )
     assert _by_first_arg(source) == {"M": ["TestChild::test_own"]}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        'pytestmark.append(pytest.mark.req("B"))',
+        'pytestmark.extend([pytest.mark.req("B")])',
+        'pytestmark.extend((pytest.mark.req("B"),))',
+        'pytestmark.insert(0, pytest.mark.req("B"))',
+        'pytestmark += [pytest.mark.req("B")]',
+    ],
+    ids=["append", "extend-list", "extend-tuple", "insert", "augmented"],
+)
+@pytest.mark.parametrize("placement", ["module", "class"])
+def test_a_grown_pytestmark_keeps_both_markers(change, placement):
+    lines = [
+        'pytestmark = [pytest.mark.req("A")]',
+        change,
+        "def test_a(self): pass",
+    ]
+    if placement == "class":
+        source = "import pytest\nclass TestA:\n" + "".join(
+            "    %s\n" % line for line in lines
+        )
+        name = "TestA::test_a"
+    else:
+        source = "import pytest\n" + "\n".join(lines) + "\n"
+        name = "test_a"
+    marked = pm.marked_tests(ast.parse(source), "req", _RULE)
+    assert sorted(marked.values()) == [[name], [name]], marked
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "pytestmark.append(pytest.mark.skip)",
+        "pytestmark.extend([pytest.mark.skip])",
+        "pytestmark.insert(0, pytest.mark.skip)",
+    ],
+    ids=["append", "extend", "insert"],
+)
+def test_a_skip_added_to_pytestmark_stops_the_test(change):
+    source = "import pytest\npytestmark = []\n%s\ndef test_a(): pass\n" % change
+    stopped = pm.nonrunning_tests(ast.parse(source), _RULE)
+    assert "test_a" in stopped, stopped
+
+
+def test_a_marker_added_to_a_list_nothing_collects_maps_to_no_test():
+    source = (
+        "import pytest\nclass Helper:\n    pytestmark = []\n"
+        '    pytestmark.append(pytest.mark.req("B"))\n'
+    )
+    marked = pm.marked_tests(ast.parse(source), "req", _RULE)
+    assert list(marked.values()) == [[]], marked
+
+
+_RUNS = "pytest.mark.xfail(reason='r')"
+_NEVER = "pytest.mark.xfail(run=False)"
+
+
+@pytest.mark.parametrize(
+    "first, change, never_runs",
+    [
+        (_RUNS, "pytestmark.insert(-1, %s)" % _NEVER, True),
+        (_NEVER, "pytestmark.insert(-1, %s)" % _RUNS, False),
+        (_NEVER, "pytestmark.insert(+1, %s)" % _RUNS, True),
+        # Unreadable positions and in-place changes fail closed.
+        (_RUNS, "pytestmark.insert(len(pytestmark), %s)" % _NEVER, True),
+        (_NEVER, "pytestmark.insert(len(pytestmark), %s)" % _RUNS, True),
+        (_RUNS, "pytestmark.reverse()", True),
+        (_RUNS, "pytestmark.pop()", True),
+        (_RUNS, "pytestmark[:0] = [%s]" % _NEVER, True),
+        (_RUNS, "del pytestmark[0]", True),
+        (_RUNS, "pytestmark.count(1)", False),
+        # An argument the reader cannot follow hides what was added or moved.
+        (_RUNS, "pytestmark.append(*[pytest.mark.skip])", True),
+        (_RUNS, "pytestmark.extend(*[[pytest.mark.skip]])", True),
+        (_RUNS, "pytestmark.extend([*[pytest.mark.skip]])", True),
+        (_RUNS, "pytestmark.insert(0, *[pytest.mark.skip])", True),
+        (_RUNS, "pytestmark.append(object=pytest.mark.skip)", True),
+        (_RUNS, "pytestmark.sort(key=None)", True),
+        (_RUNS, "pytestmark.extend(MARKS)", True),
+        (_RUNS, "pytestmark += MARKS", True),
+        (_RUNS, "pytestmark.insert({[]: 0}, %s)" % _NEVER, True),
+        (_RUNS, "pytestmark.insert({[]}, %s)" % _NEVER, True),
+    ],
+)
+@pytest.mark.parametrize("placement", ["module", "class"])
+def test_a_change_the_reader_cannot_place_never_counts_as_running(
+    first, change, never_runs, placement
+):
+    lines = ["pytestmark = [%s]" % first, change, "def test_a(self): pass"]
+    if placement == "class":
+        source = "import pytest\nclass TestA:\n" + "".join(
+            "    %s\n" % line for line in lines
+        )
+        name = "TestA::test_a"
+    else:
+        source = "import pytest\n" + "\n".join(lines) + "\n"
+        name = "test_a"
+    disabled = pm.nonrunning_tests(ast.parse(source), _RULE[:2])
+    assert disabled == ({name} if never_runs else set())

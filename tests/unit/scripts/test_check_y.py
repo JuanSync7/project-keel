@@ -376,11 +376,11 @@ def test_y_judges_an_upper_case_md_extension(repo, monkeypatch):
 
 @pytest.mark.parametrize("digits", [2000000000, 4294967296, 10**100])
 def test_adr_width_is_refused_before_compile_or_shape(monkeypatch, digits):
-    def sentinel(*args, **kwargs):
+    def witness(*args, **kwargs):
         pytest.fail("width reached re.compile before its bound")
 
     with monkeypatch.context() as patch:
-        patch.setattr(cs.re, "compile", sentinel)
+        patch.setattr(cs.re, "compile", witness)
         policy, faults = cs.adr_policy({"adr": dict(_BLOCK, number_digits=digits)})
     assert policy is None and len(faults) == 1
     assert "adr.number_digits" in faults[0]
@@ -411,10 +411,10 @@ def test_adr_width_main_is_one_failure(repo, monkeypatch, capsys, digits):
     _manifest(repo, dict(_BLOCK, number_digits=digits))
     monkeypatch.setattr(cs, "CHECKS", [("Y", cs.check_Y)])
 
-    def sentinel(policy):
+    def witness(policy):
         pytest.fail("oversized width reached grammar allocation")
 
-    monkeypatch.setattr(cs, "_adr_grammars", sentinel)
+    monkeypatch.setattr(cs, "_adr_grammars", witness)
     assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILED
     out, error = capsys.readouterr()
     assert out.count("ERROR ") == 1 and "adr.number_digits" in out

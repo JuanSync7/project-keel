@@ -218,13 +218,13 @@ def test_the_canary_is_launched_by_schedule_dispatch_and_release_and_never_by_ve
     assert keel_only - excluded == set(), sorted(keel_only - excluded)
 
 
-def test_the_unit_tests_run_weekly_on_the_oldest_and_the_newest_python():
-    """The two ends come from configuration, so raising either moves the job."""
+def test_the_unit_tests_run_weekly_on_the_oldest_python():
+    """The floor comes from pyproject.toml, so raising it moves the job."""
     yaml = optional_deps.importorskip("yaml", extra="template")
     data = yaml.safe_load((_WORKFLOWS / "canary.yml").read_text(encoding="utf-8"))
     assert sorted(data.get(True, data.get("on"))) == ["schedule", "workflow_dispatch"]
-    job = data["jobs"]["python-ends"]
-    assert job["strategy"]["matrix"] == {"end": ["floor", "newest"]}
+    job = data["jobs"]["python-floor"]
+    assert "strategy" not in job
     assert "permissions" not in job and data["permissions"] == {"contents": "read"}
     runs = [step.get("run", "") for step in job["steps"]]
     assert "make unit" in runs
@@ -235,22 +235,20 @@ def test_the_unit_tests_run_weekly_on_the_oldest_and_the_newest_python():
     assert "tests/integration/test_*_proof.py" in named, named
     assert "tests/integration/test_model_call_deadline.py" in named, named
     chosen = [run for run in runs if "check_toolchain.py versions" in run]
-    assert len(chosen) == 1 and "--python ${{ matrix.end }}" in chosen[0], runs
-    ends = []
-    for end in job["strategy"]["matrix"]["end"]:
-        ran = subprocess.run(
-            [sys.executable, "scripts/check_toolchain.py", "versions", "--python", end],
-            cwd=str(_ROOT),
-            capture_output=True,
-            text=True,
-            env=child_env.build_child_env(),
-            check=True,
-        )
-        printed = dict(line.split("=") for line in ran.stdout.splitlines())
-        ends.append(tuple(int(part) for part in printed["python"].split(".")))
+    assert len(chosen) == 1 and "--python floor" in chosen[0], runs
+    argv = [sys.executable, "scripts/check_toolchain.py", "versions"]
+    ran = subprocess.run(
+        argv + ["--python", "floor"],
+        cwd=str(_ROOT),
+        capture_output=True,
+        text=True,
+        env=child_env.build_child_env(),
+        check=True,
+    )
+    printed = dict(line.split("=") for line in ran.stdout.splitlines())
+    floor = tuple(int(part) for part in printed["python"].split("."))
     configured = config_loader.read(str(_ROOT))["toolchain"]["python"]
-    middle = tuple(int(part) for part in configured.split("."))
-    assert ends[0] <= middle <= ends[1] and ends[0] < ends[1], (ends, middle)
+    assert floor <= tuple(int(part) for part in configured.split("."))
 
 
 _UPLOAD = "actions/upload-artifact"
@@ -400,6 +398,15 @@ def test_one_set_renders_and_updates_with_real_copier_and_a_stub_make(
             verdicts[os.path.basename(cwd)] = (run.returncode, run.stdout[-3000:])
         return 0, log
 
+    real_spawn = canary._spawn
+
+    def spawn(argv, cwd, log, extra, timeout):
+        # The README's make commands are stubbed too; its git commands run.
+        if "make" in argv[:4]:
+            return make(argv[argv.index("make") + 1 :], cwd, log)
+        return real_spawn(argv, cwd, log, extra, timeout)
+
+    monkeypatch.setattr(canary, "_spawn", spawn)
     rc = canary.main(
         ["--set", "skeleton"], runner=canary.Runner(copier=None, git=None, make=make)
     )
@@ -480,7 +487,8 @@ def _steps_a_line_can_report(monkeypatch, tmp_path, capsys, name):
     for k in range(100):
         fake = _FailAt(k)
         rc = canary.main(
-            ["--set", name], runner=canary.Runner(copier=fake, git=fake, make=fake)
+            ["--set", name],
+            runner=canary.Runner(copier=fake, git=fake, make=fake, command=fake),
         )
         out = [ln.split(" ") for ln in capsys.readouterr().out.splitlines() if ln]
         lines.extend(out)

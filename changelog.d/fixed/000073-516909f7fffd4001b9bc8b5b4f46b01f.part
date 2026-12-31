@@ -1,0 +1,7 @@
+- **A generated project with a Python floor of 3.14 or higher passes its lint
+  and format checks.** Its `pyproject.toml` sets ruff's per-file target `py313` for
+  `scripts/`, because ruff's py314 style drops the parentheses in `except (A, B):`
+  that those files keep; other shipped files are written so that both targets
+  format them alike. A script the project adds under
+  `scripts/` is held to `py313` too; its code elsewhere is judged at its real
+  floor. The shipped tests no longer shadow the `sentinel` builtin of 3.15.

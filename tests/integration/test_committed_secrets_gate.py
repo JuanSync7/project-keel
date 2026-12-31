@@ -7,7 +7,8 @@ summary: Fails when a file that a commit could carry gives a value to a name tha
 The files are what git would commit: tracked, staged, and untracked but not ignored.
 Both the copy on disk and the staged copy are judged, so a value staged and then blanked
 on disk is still seen. With no repository every file is judged, ignored ones included,
-which is stricter.
+which is stricter. A config with no `child_env.names` or no `models.credential_env`, or
+with an empty allowlist, is refused.
 
 `secrets.json_files` and `secrets.dotenv_files` in config/project.json choose files by
 name. In a dotenv file anything but an empty value is red, `${OTHER}` and `changeme`
@@ -45,6 +46,7 @@ _LOADER = "scripts/config_loader.py"
 _DOTENV_ROW = ("secrets", "dotenv_files")
 _JSON_ROW = ("secrets", "json_files")
 _ALLOWLIST_ROW = ("child_env",)
+_MODELS_ROW = ("models",)
 _SERVER_ROW = ("e2e", "server", "secret_env")
 # The only placeholders: .env.example ships a secret name with an empty
 # value, and a JSON config writes "not set" as "" or null. Anything else under
@@ -101,15 +103,22 @@ def policy(root, keys=config_loader.KEYS):
         manifest = config_loader.read(str(root))
         got = config_loader.resolve(
             manifest,
-            [k for k in keys if k.path in (_DOTENV_ROW, _JSON_ROW, _ALLOWLIST_ROW)]
+            [
+                k
+                for k in keys
+                if k.path in (_DOTENV_ROW, _JSON_ROW, _ALLOWLIST_ROW, _MODELS_ROW)
+            ]
             + list(config_loader.rows(_SERVER_ROW)),
             config_loader.CONFIG_FILE,
             environ={},
         )
     except config_loader.ConfigError as exc:
         raise SecretGateError("; ".join(exc.lines)) from exc
-    allowlist = got[_ALLOWLIST_ROW].get("names", [])
-    credentials = (manifest.get("models") or {}).get("credential_env", {})
+    try:
+        allowlist = got[_ALLOWLIST_ROW]["names"]
+        credentials = got[_MODELS_ROW]["credential_env"]
+    except KeyError as exc:
+        raise SecretGateError("missing required policy field %s" % exc.args[0]) from exc
     if not isinstance(credentials, dict) or not all(
         isinstance(v, list) and all(isinstance(n, str) and n for n in v)
         for v in credentials.values()
@@ -118,9 +127,14 @@ def policy(root, keys=config_loader.KEYS):
             "%s: models.credential_env must map each adapter to a list of "
             "variable names" % config_loader.CONFIG_FILE
         )
-    if not isinstance(allowlist, list):
+    if (
+        not isinstance(allowlist, list)
+        or not allowlist
+        or not all(isinstance(name, str) and name for name in allowlist)
+    ):
         raise SecretGateError(
-            "%s: child_env.names must be a list" % config_loader.CONFIG_FILE
+            "%s: child_env.names must be a non-empty list of names"
+            % config_loader.CONFIG_FILE
         )
     return {
         "dotenv": list(got[_DOTENV_ROW]),
@@ -414,6 +428,7 @@ def test_the_procedure_a_finding_cites_is_a_heading_of_that_guide():
 
 def test_every_adapter_credential_variable_has_a_keys_row():
     rules = policy(_ROOT)
+    assert rules["allowlist"], "child_env.names names nothing -- zero items"
     assert rules["credentials"], "models.credential_env names nothing -- zero items"
     assert rule_findings(rules, config_loader.KEYS) == []
     by_env = {k.env: k for k in config_loader.KEYS if k.env is not None}

@@ -65,6 +65,10 @@ class SpendCapExceeded(CallCapReached):
         self.cases = cases
 
 
+# The faults of a run, not of one case: each stops the run.
+_RUN_FAULTS = (SpendCapExceeded, config_loader.ConfigError)
+
+
 @dataclass(frozen=True)
 class LiveRun:
     """What a live run produced: per-suite results, the model calls it made,
@@ -307,7 +311,7 @@ def run_live(
                 if counting.incomplete_reply is not None:
                     raise counting.incomplete_reply
                 prompt = _one_prompt(counting.prompts)
-            except (SpendCapExceeded, config_loader.ConfigError):
+            except _RUN_FAULTS:
                 # The run's fault, not this case's: a refused setting (such as
                 # a models.timeout_seconds entry read at the call) would fail
                 # every case the same way, so it stops the run.

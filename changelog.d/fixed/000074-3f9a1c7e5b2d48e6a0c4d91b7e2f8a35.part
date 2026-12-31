@@ -1,0 +1,1 @@
+- Gate evidence is red, with the reason `checks-failed`, when its own `checks` block holds an error, and its goals run under the shared supervisor of `scripts/resource_limits.py`, so a stopped writer leaves no orphan process in a goal's session and a goal that leaves a process running in that session fails.

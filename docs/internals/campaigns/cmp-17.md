@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-17.
 id: docs-internals-campaigns-cmp-17
 created: 2026-10-06
-updated: 2026-11-24
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---
@@ -49,20 +49,20 @@ Acceptance runs these cases and `make verify`, including `check_S` and `test_ref
 
 CMP-17.S2 owns `agents/index_enforcer/_brain.py`, `tests/unit/agents/test_index_enforcer_step.py`, `tests/integration/test_index_enforcer_durability.py`, `agents/practice_refactor/_brain.py`, `tests/unit/agents/test_practice_refactor_step.py`, `tests/integration/test_practice_refactor.py`, `scripts/refactor_practice.py`, `scripts/accountability_report.py`, `tests/unit/scripts/test_corpus_owner.py`, `agents/index_enforcer/README.md`, `agents/practice_refactor/README.md`, `agents/tools/accountability_report.tool.md`, `scripts/README.md`, `scripts/README.md.jinja`, `docs/reference/features.md`, `CHANGELOG.md` and `docs/internals/downstream-feedback.md`.
 
-S2 converts index `_report` and practice `_walk`, `_baseline` and `_apply`, correcting their docs. Index rejects nonzero owner status first. Accountability's absent-corpus `--json` emits stdout `[]` and a stderr notice; text keeps its notice and SUCCESS. Extend existing suites; only the reader gets a mirror. The CLI reports the shared error as FAILURE with its parts; WalkRefused keeps USAGE. S2 completes only row 64's first KEEL-VIS-10 leftover.
+S2 converts index `_report` and practice `_walk`, `_baseline` and `_apply`, correcting their docs. Index rejects nonzero owner status first. Accountability's absent-corpus `--json` emits stdout `[]` and a stderr notice and exits NOTHING_JUDGED; text keeps its notice and SUCCESS. Extend existing suites; only the reader gets a mirror. The CLI reports the shared error as FAILURE with its parts; WalkRefused keeps USAGE. S2 completes only row 64's first KEEL-VIS-10 leftover.
 
 S2 works test-first:
 
 - Index reads non-JSON as no gaps (`_report:156-157`), whitespace and `{}` as no gaps (`_report:154`), and nonzero `[]` as no gaps because `_report:149` discards status. `[1]` raises TypeError (`_report:154`). A report nested past the parser's limit raises RecursionError (`_report:154`, whose handler at 156 catches only ValueError). All become ToolReportUnreadable.
 - Index `_gate` discards `scripts/check_structure.py`'s status and counts only `ERROR ` lines (`_gate:120-126`), so a crashed gate with no `ERROR ` line reads as a clean tree (`_clean:205`) and an execute run builds and fills. A nonzero status with no `ERROR ` line becomes ToolReportUnreadable; the control keeps a status-1 run with `ERROR ` lines read as not clean.
-- Accountability's absent-corpus JSON mode prints a stdout notice (`main:118`); require `[]`, stderr notice and SUCCESS.
+- Accountability's absent-corpus JSON mode prints a stdout notice (`main:118`); require `[]`, stderr notice and NOTHING_JUDGED.
 - Practice reads non-JSON as no hits (`_walk:268-269`), blank or whitespace as no hits (`_walk:267`), and `{}` as no hits (`_served:190`). `[1]` raises AttributeError through `_served:190` at `config_loader.is_served:2245`. Each becomes ToolReportUnreadable before baseline.
 - Non-JSON or whitespace baselines become false (`_baseline:295-298`) and applies become skipped (`_apply:358-364`). `[1]` raises AttributeError (`_baseline:298`, `_apply:361`). Deep reports raise RecursionError at each decode. All become ToolReportUnreadable.
 - The practice CLI lets the shared error escape (`main:133`); require FAILURE with its parts.
 
 Public tests check error parts in both modes with approved budgets. Recordings forbid fill or commit after owner failure, baseline after walk failure, edits after baseline failure, and another chunk after broken apply. Controls keep index lists mapped to ids (`_report:154`), practice `[]` empty (`_walk:275`), false `ok` stopped (`_wants_refactor:387`), and false or true `applied` skipped or recorded (`_apply:364,362`), despite nonzero gate or apply status. Nonzero queries keep WalkRefused (`_walk:259-260`).
 
-`tests/integration/test_agent_runtime_equivalence.py:26-32` keeps both engines equal with or without a corpus. Give `scripts/accountability_report.py` a nonexistent absolute `--corpus` path (`main:115-117`). Its real output feeds a corpus-free scratch index dry run; keep `owner_gaps == ()` without writes (base `_load_corpus:69-70`, `_report:156-157`). Acceptance runs these cases and `make verify`.
+`tests/integration/test_agent_runtime_equivalence.py:26-32` keeps both engines equal with or without a corpus. Give `scripts/accountability_report.py` a nonexistent absolute `--corpus` path (`main:115-117`). It exits NOTHING_JUDGED with `[]`; a corpus-free scratch index dry run raises ToolReportUnreadable before the owner report, without writes. Acceptance runs these cases and `make verify`.
 
 CMP-17.S3 owns `agents/wiki_navigator/_brain.py`, `tests/unit/agents/test_wiki_navigator_step.py`, `tests/integration/test_mcp_servers.py`, `agents/wiki_navigator/README.md`, `docs/reference/features.md`, `CHANGELOG.md` and `docs/internals/downstream-feedback.md`.
 

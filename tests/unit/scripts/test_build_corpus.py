@@ -284,11 +284,11 @@ def test_source_refusal_preserves_corpus(tmp_path, monkeypatch, capsys, rel, fau
 def test_external_output_preserved(escaped, monkeypatch):
     root, outside = escaped
     monkeypatch.setattr(job, "build_corpus", lambda root: {"nodes": []})
-    sentinel = outside / "corpus.json"
+    witness = outside / "corpus.json"
     before = b"external sentinel"
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     rc = job.main(["--root", str(root), "--out", "linked/corpus.json"])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 

@@ -9,7 +9,8 @@ rerun: fixed-point
 rerun_proof: make:check-corpus
 
 An output outside the project is USAGE before anything is written; an absolute
-output path authorizes its own folder.
+output path authorizes its own folder. A negative limit or an unreadable or
+malformed input is USAGE before publication, and a failed publication is FAILED.
 """
 
 from __future__ import annotations
@@ -23,13 +24,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from corpus_level import shape_fault  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
+DEFAULT_MAX_LINKS = 8
 DEFAULT_CORPUS = os.path.join("wiki", "corpus.json")
 
 
-def link_corpus(corpus: dict, max_links: int = 8, min_score: float = 0.12) -> dict:
+def link_corpus(
+    corpus: dict, max_links: int = DEFAULT_MAX_LINKS, min_score: float = 0.12
+) -> dict:
     """Add deterministic keyword/entity link edges (returns the same corpus).
 
     Two nodes link when they share tags/entities (e.g. both mention "AXI").
@@ -40,7 +45,12 @@ def link_corpus(corpus: dict, max_links: int = 8, min_score: float = 0.12) -> di
     mention) are kept as they are — this job owns one kind of edge, not the
     list.
     """
-    nodes = corpus.get("nodes", [])
+    if max_links < 0:
+        raise ValueError("max_links must be nonnegative")
+    fault = shape_fault(corpus)
+    if fault:
+        raise ValueError(fault)
+    nodes = corpus["nodes"]
     tagsets = {n["node_id"]: set(n.get("tags", [])) for n in nodes}
     # invert: tag -> node_ids that carry it
     by_tag = {}
@@ -90,11 +100,24 @@ def main(argv=None) -> int:
     )
     ap.add_argument(
         "--corpus",
+        type=path_argument,
         default=DEFAULT_CORPUS,
         help="corpus path (default: wiki/corpus.json)",
     )
-    ap.add_argument("--max-links", type=int, default=8, help="max edges per node")
+    ap.add_argument(
+        "--max-links",
+        type=int,
+        default=DEFAULT_MAX_LINKS,
+        help="max edges per node (nonnegative)",
+    )
     args = ap.parse_args(argv)
+    if args.max_links < 0:
+        return report(
+            ExitCode.USAGE,
+            "link_corpus: --max-links is negative",
+            "--max-links",
+            "pass a nonnegative integer",
+        )
     path = (
         args.corpus if os.path.isabs(args.corpus) else os.path.join(ROOT, args.corpus)
     )
@@ -108,16 +131,31 @@ def main(argv=None) -> int:
             str(exc),
             "keep relative --corpus inside the project or choose an explicit absolute corpus",
         )
-    if not os.path.exists(path):
+    try:
+        with open(path, "rb") as fh:
+            old = fh.read()
+        corpus = json.loads(old.decode("utf-8-sig"))
+        link_corpus(corpus, max_links=args.max_links)
+    except FileNotFoundError:
         print("no corpus at %s; run build_corpus.py first (skipping)." % args.corpus)
         return ExitCode.OK
-    with open(path, "rb") as fh:
-        old = fh.read()
-    corpus = json.loads(old.decode("utf-8"))
-    link_corpus(corpus, max_links=args.max_links)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    new = json.dumps(corpus, indent=2, sort_keys=True) + "\n"
-    write_if_changed(path, new, expected=old)
+    except (OSError, ValueError, RecursionError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "link_corpus: corpus could not be read or linked",
+            "%s (%s)" % (args.corpus, exc),
+            "repair the corpus or rebuild it with scripts/jobs/build_corpus.py",
+        )
+    try:
+        new = json.dumps(corpus, indent=2, sort_keys=True) + "\n"
+        write_if_changed(path, new, expected=old)
+    except OSError as exc:
+        return report(
+            ExitCode.FAILED,
+            "link_corpus: the corpus could not be published",
+            "%s (%s)" % (args.corpus, exc),
+            "restore output directory access and free space, then rerun",
+        )
     edges = sum(len(n.get("links", [])) for n in corpus.get("nodes", []))
     print(
         "linked %s: %d edges across %d nodes"

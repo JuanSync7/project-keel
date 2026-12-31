@@ -56,6 +56,10 @@ _TYPES: dict[Any, tuple[Callable[[str], Any], str]] = {
     Secret: (Secret, "text"),
 }
 
+# Named, so the except clause reads the same under every ruff target: from py314 on
+# ruff drops the parentheses of a tuple written there.
+_UNPARSEABLE = (KeyError, ValueError)
+
 
 def read_settings(cls: type[T]) -> T:
     """An instance of the dataclass *cls*, each field read from the variable of its
@@ -87,7 +91,7 @@ def read_settings(cls: type[T]) -> T:
             parse, meaning = _TYPES[kind]
             try:
                 given[field.name] = parse(text)
-            except (KeyError, ValueError):
+            except _UNPARSEABLE:
                 faults.append("%s is not %s" % (name, meaning))
         elif default is MISSING and field.default_factory is MISSING:
             faults.append("%s is not set" % name)

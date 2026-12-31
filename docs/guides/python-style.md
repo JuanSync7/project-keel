@@ -90,7 +90,8 @@ two lines *true*:
 ## 2. Docstrings say WHAT; comments say WHY
 
 **Docstrings**: every name in `__all__` has one. The gate (`check_E`) proves
-this for symbols *defined in the exporting module*; a re-exported name is held
+this for symbols *defined in the exporting module*, and warns about an `__all__` that
+is not one plain assignment of a literal list or tuple; a re-exported name is held
 to the same rule at its definition site by convention — the gate does not yet
 follow it there. The first line is the summary an agent retrieves, so make
 it a sentence about behavior, not a restatement of the signature:

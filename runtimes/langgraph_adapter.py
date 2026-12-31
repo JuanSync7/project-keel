@@ -154,10 +154,10 @@ class LangGraphRuntime(Runtime):
                 return _left(run, step, state["bag"], ran=False)
             local = {**state["bag"], "_interrupt": run.interrupt}
             try:
-                update = step.run(local)
+                update = step.run_update(local)
             except Pause as p:
                 raise _PauseSignal(step, public(local), p.payload) from p
-            local.update(update or {})
+            local.update(update)
             return _left(run, step, public(local), ran=True)
 
         return node

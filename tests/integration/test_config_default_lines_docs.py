@@ -148,8 +148,15 @@ def stray_settings_findings(where, text, written):
 
 def shapes(written):
     """The two line shapes, derived from a real file row of each kind."""
-    default = next(e for e in written["defaults"] if e["file"])
-    not_set = next(e for e in written["not_set"] if e["file"])
+    selected = []
+    for kind in ("defaults", "not_set"):
+        entry = next((e for e in written[kind] if e["file"]), None)
+        if entry is None:
+            raise ValueError(
+                "%s: no file row to derive a line shape -- zero items" % kind
+            )
+        selected.append(entry)
+    default, not_set = selected
     line = default["line"].replace(default["file"], _WHERE)
     line = line.replace(default["key"], _KEY)
     # The value is the first copy of its JSON text after the key, so the
@@ -293,3 +300,45 @@ def test_each_way_the_env_example_can_drift_is_a_finding():
     ]
     own = "A=\nPORT=8080\n"
     assert env_example_findings(own, ["A"], closed=False) == []
+
+
+@pytest.mark.parametrize("kind", ["defaults", "not_set"])
+def test_shapes_refuses_a_kind_with_no_file_row(written, kind):
+    entries = dict(written)
+    entries[kind] = [dict(entry, file=None) for entry in written[kind]]
+    with pytest.raises(ValueError, match=kind + ".*no file row.*zero items"):
+        shapes(entries)
+
+
+def test_a_missing_settings_row_names_the_key(written):
+    entry = written["defaults"][0]
+    assert settings_findings("settings", "", [entry]) == [
+        "settings: no row names %s; add one" % entry["key"]
+    ]
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_a_missing_guide_shape_is_named(written, index):
+    expected_shapes = shapes(written)
+    spans = [shape for number, shape in enumerate(expected_shapes) if number != index]
+    spans.extend(
+        entry["line"] for kind in ("defaults", "not_set") for entry in written[kind]
+    )
+    text = "\n".join("`%s`" % span for span in spans)
+    assert guide_findings("guide", text, written) == [
+        "guide: does not show the line shape `%s`; add it" % expected_shapes[index]
+    ]
+
+
+@pytest.mark.parametrize(
+    "kind,opener", [("defaults", _DEFAULT_OPENER), ("not_set", _NOT_SET_OPENER)]
+)
+def test_a_missing_real_guide_example_is_named(written, kind, opener):
+    spans = list(shapes(written))
+    other = "not_set" if kind == "defaults" else "defaults"
+    spans.extend(entry["line"] for entry in written[other])
+    text = "\n".join("`%s`" % span for span in spans)
+    assert guide_findings("guide", text, written) == [
+        "guide: quotes no real `%s...` line -- zero items; add one the loader writes"
+        % opener
+    ]

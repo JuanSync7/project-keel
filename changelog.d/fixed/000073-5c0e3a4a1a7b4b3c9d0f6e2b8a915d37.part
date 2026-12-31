@@ -1,0 +1,1 @@
+- A commit hook run by Python 3.6 reads a config that lists `transports.rest.cors_origins` instead of ending in a traceback, and a gate fails a hook script that calls a method 3.6 lacks.

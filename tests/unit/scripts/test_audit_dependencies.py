@@ -45,6 +45,41 @@ from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize(
+    "field", ["url", "severity", "entry", "via", "via-shape", "count", "total"]
+)
+def test_malformed_report_refusals_never_quote_registry_values(field):
+    value = "invented " * 500
+    doc = _audit((_HIGH, "zod", "high"))
+    entry = doc["vulnerabilities"]["parent-pkg"]
+    if field in ("url", "severity"):
+        doc["vulnerabilities"]["zod"]["via"][0][field] = value
+    elif field == "entry":
+        entry["severity"] = value
+    elif field == "via":
+        entry["via"].append(value)
+    elif field == "via-shape":
+        entry["via"].append([value])
+    elif field == "count":
+        doc["metadata"]["vulnerabilities"]["total"] = value
+    else:
+        doc["metadata"]["dependencies"] = {"total": value}
+    with pytest.raises(audit_dependencies._Unusable) as caught:
+        if field == "total":
+            audit_dependencies._check_dependencies(
+                doc,
+                declares=True,
+                patterned=False,
+                where="saved report",
+                refuse=audit_dependencies._Unusable,
+            )
+        else:
+            audit_dependencies._findings(doc, "saved report")
+    assert "invented" not in str(caught.value)
+    assert len(str(caught.value)) < 500
+
+
 _TODAY = datetime.date(2026, 10, 23)
 _PARSER = "GHSA-rj75-hqrm-r3gf"
 _HIGH = "GHSA-mrhx-c7xc-m3w5"
@@ -54,6 +89,7 @@ _LOW = "GHSA-238p-pmpm-9mq7"
 # shape an open "plain word" rule would show.
 _VALUE = "q7" + "zxwv"
 _WORD_VALUE = "Qz" + "xwv"
+_GUIDE_DOC = "docs/guides/deterministic-checks.md"
 
 
 def _via(advisory, package, severity, title):
@@ -180,6 +216,33 @@ def test_an_uncovered_high_finding_fails(project, capsys):
     assert code is ExitCode.FAILED
     assert "astro: %s zod (high) is at or above fail_at high" % _HIGH in err
     assert "1 dependency audit failure(s)" in err
+
+
+def test_a_reports_names_and_titles_are_redacted_and_matched_raw(project, capsys):
+    kept = "abcdefgh1234567890xyz-kit"
+    doc = _audit(
+        (_HIGH, kept, "high"),
+        (_LOW, "pwd=Plum", "low"),
+        (_PARSER, "zod", "critical"),
+    )
+    titles = {
+        kept: "password: " + _WORD_VALUE,
+        "pwd=Plum": "see https://ann:Fig@host.example/yew",
+        "zod": "Qz " * 400,
+    }
+    for package, title in titles.items():
+        doc["vulnerabilities"][package]["via"][0]["title"] = title
+    accepted = {"astro": {_HIGH: _row(kept)}}
+    code, out, err = _judged(project, capsys, doc, accepted)
+    said = out + err
+    assert code is ExitCode.FAILED
+    # The row still covers the package it names: matching reads the raw name.
+    assert "astro: accepted %s <hidden> (high)" % _HIGH in out
+    assert "stale" not in said and "1 dependency audit failure(s)" in err
+    assert "%s pwd=<hidden> (low)" % _LOW in out
+    for raw in (_WORD_VALUE, "Plum", "Fig", "yew", "Qz " * 200):
+        assert raw not in said, raw
+    assert "<cut to 500 characters>" in err
 
 
 def test_an_uncovered_critical_finding_fails(project, capsys):
@@ -343,7 +406,7 @@ def test_rows_with_no_app_are_stale(project, capsys):
                     }
                 },
             },
-            "severity 'severe'",
+            "invalid advisory severity (str)",
         ),
         (
             {
@@ -720,6 +783,7 @@ _KEY_OF_WORD = {
 
 @pytest.mark.parametrize("word", sorted(_KEY_OF_WORD))
 def test_each_documented_secret_word_hides_its_value(word):
+    assert sorted(_KEY_OF_WORD) == sorted(audit_dependencies_data.SECRET_WORDS)
     key = _KEY_OF_WORD[word]
     others = [w for w in _KEY_OF_WORD if w != word and w in key.lower()]
     assert word in key.lower() and not others, (key, others)
@@ -937,6 +1001,211 @@ def test_a_value_glued_to_a_scheme_npm_does_not_use_is_hidden_in_a_clause():
     assert audit_dependencies._redacted(text) == "token <hidden>"
 
 
+_PART_WORDS = audit_dependencies_data.KEY_PART_WORDS
+
+
+@pytest.mark.parametrize("word", _PART_WORDS)
+@pytest.mark.parametrize("joiner", ["=", ": ", " = ", " is: ", "2=", '": "', "':"])
+def test_an_assigned_key_name_part_hides_its_value(word, joiner):
+    for name in (word, "db_" + word, word.upper() + "-ID", "db" + word.title()):
+        said = "npm error " + name + joiner + _WORD_VALUE
+        assert _WORD_VALUE not in audit_dependencies._redacted(said), said
+
+
+@pytest.mark.parametrize("word", _PART_WORDS)
+@pytest.mark.parametrize("joiner", [" ", ",", "-", " is ", '" '])
+def test_a_key_name_part_with_no_assignment_hides_nothing(word, joiner):
+    said = "npm error " + word + joiner + _WORD_VALUE
+    assert audit_dependencies._redacted(said) == said
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "SESSION-ID",
+        "passPhrase",
+        "DBPwd",
+        "X-Sig",
+        "sessionIdentifier",
+        "sessionIdx",
+    ],
+)
+def test_a_key_name_is_judged_by_its_word_parts(name):
+    assert audit_dependencies._redacted(name + "=" + _WORD_VALUE) == (
+        name + "=<hidden>"
+    )
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["x%sx=" % word for word in _PART_WORDS]
+    + ["DBpwd=", "userpass=", "passed:", "bypass=", "SIGKILL:"],
+)
+def test_a_part_run_into_another_word_hides_nothing(key):
+    said = "npm error " + key + _WORD_VALUE
+    assert audit_dependencies._redacted(said) == said
+
+
+# The costs section 16 declares for a key name part, each as the line reads.
+@pytest.mark.parametrize(
+    "said, shown",
+    [
+        ("otp " + _WORD_VALUE, "otp " + _WORD_VALUE),
+        ("otp.example.com:443 refused", "otp.example.com:<hidden>"),
+        ("at session.js:12 boom", "at session.js:<hidden>"),
+        (
+            "ENOTFOUND db_pwd_2024_production_primary: " + _WORD_VALUE,
+            "ENOTFOUND <hidden>",
+        ),
+    ],
+)
+def test_a_declared_cost_of_the_key_name_parts_reads_as_stated(said, shown):
+    assert audit_dependencies._redacted(said) == shown
+
+
+_LONG_TAIL = "_2024_production_primary"
+
+
+# A name the token-run rule hides is still judged by its parts, so its value
+# goes with it.
+@pytest.mark.parametrize(
+    "name",
+    ["db_" + word + _LONG_TAIL for word in _PART_WORDS]
+    + ["db_pwd.abcdefgh1234567890xyz", "abcdefgh1234567890xyz.db_pwd"]
+    + ["//db_pwd" + _LONG_TAIL],
+)
+@pytest.mark.parametrize(
+    "stated",
+    [
+        ": Qzxwv meadow",
+        "=Qzxwv",
+        " = Qzxwv",
+        " is: Qzxwv",
+        '="Qzxwv meadow"',
+        "=Qzxwv!meadow",
+        "': Qzxwv",
+    ],
+)
+def test_a_key_part_in_a_name_the_token_rule_hides_hides_its_value(name, stated):
+    shown = audit_dependencies._shown("npm error " + name + stated, 4096)
+    assert "Qzxwv" not in shown and "meadow" not in shown, shown
+    assert shown.startswith("npm error ") and "<hidden>" in shown
+
+
+@pytest.mark.parametrize(
+    "said, shown",
+    [
+        ("db_pwd_2024_production_primary: Plum meadow", "<hidden>: <hidden>"),
+        ("db_pwd_2024_production_primary=Plum", "<hidden>"),
+        ('db_pwd_2024_production_primary="Plum meadow"', "<hidden>"),
+        ("db_pwd_2024_production_primary=Plum!meadow", "<hidden>"),
+        # A name the token rule hides takes the rest of the line: a value cut
+        # at the next `name=` would leave `Fig` with no name to be judged by.
+        ("db_pwd_2024_production_primary=; otp: Fig.= ", "<hidden>"),
+        ("db_pwd_2024_production_primary: Plum b=Yew", "<hidden>: <hidden>"),
+        # A run that takes the separator keeps it hidden.
+        (
+            "db_pwd_2024_production_primary.=abcdefgh1234567890xyz",
+            "<hidden>.<hidden>",
+        ),
+        (
+            "db_pwd_2024_production_primaryx1is =abcdefgh1234567890xyz",
+            "<hidden>",
+        ),
+        # The first assignment to such a name takes the rest of the line.
+        ("a_pwd=Plum b_pwd=Fig c_pwd=Yew", "a_pwd=<hidden>"),
+        ("pwd=abc next_abcdefghij1234567890=zzz", "pwd=<hidden>"),
+        # A host that holds a part and has a port reads as an assignment.
+        (
+            "session.1b2c3d4e-0000-4abc-8def-123456789abc.invalid:8443/x",
+            "<hidden>",
+        ),
+    ],
+)
+def test_a_line_with_key_parts_and_token_runs_reads(said, shown):
+    assert audit_dependencies._shown(said, 4096) == shown
+
+
+# A name holding a secret word or a key part and then an assignment hides
+# everything after the assignment, however the name is written and whatever
+# the rules below make of the name.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "session =a123456789012345678 myvalue",
+        "SECRET_" + "a" * 65 + "=myvalue",
+        "http://a_pwd_1 = myvalue",
+        "ENOTFOUND db_pwd_2024_production_primary: myvalue",
+        "token=abc next_name=myvalue",
+        "http://user_token:myvalue@host.example/x",
+        "http://myvalue:a_key=zz@host.example/x",
+        "Authorization: Bearer myvalue",
+        '"pwd" =   myvalue',
+        # A long run another rule hides leaves its tail as a name of its own.
+    ],
+)
+def test_nothing_after_a_secret_names_assignment_is_shown(said):
+    shown = audit_dependencies._redacted(said)
+    assert "myvalue" not in shown and "<hidden>" in shown, shown
+
+
+# A rule that hides a long run can leave the run's tail standing as a name.
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("password " + "a" * 300 + "otp : go now", "password <hidden>otp : <hidden>"),
+        (
+            "1" + "a" * 255 + "session. Bearer,was " + "a" * 300 + "otp =a was",
+            "<hidden>. Bearer,was <hidden>otp =<hidden>",
+        ),
+    ],
+)
+def test_an_assignment_a_rewrite_leaves_standing_ends_the_line(said, shown):
+    assert audit_dependencies._redacted(said) == shown
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "passed 3 tests",
+        "PASSED 3 TESTS",
+        "bypass the proxy",
+        "compass heading north",
+        "the signal was SIGKILL during cleanup",
+        "design signature mismatch here",
+        "the session was closed ECONNREFUSED",
+        "otp required, npm error code EOTP",
+        "connect-pg-session depends on cookie",
+        "package session-info 2.0.1 requires node",
+    ],
+)
+def test_an_ordinary_diagnostic_stays_readable(said):
+    assert audit_dependencies._redacted(said) == said
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["session.%s.password: %s", "sig-%s-secret=%s", "pwd_%s token %s"],
+)
+def test_a_key_name_part_hides_no_less_than_a_secret_word(said):
+    for length in range(131):
+        line = said % ("a" * length, _WORD_VALUE)
+        assert _WORD_VALUE not in audit_dependencies._redacted(line), length
+
+
+@pytest.mark.parametrize("word", _PART_WORDS)
+def test_a_key_name_part_ends_no_secret_clause(word):
+    said = "password '%s Zed. %s'" % (word, _WORD_VALUE)
+    assert audit_dependencies._redacted(said) == "password <hidden>"
+
+
+@pytest.mark.parametrize("doc", _docs_here({_GUIDE_DOC: ()}))
+def test_the_docs_list_the_key_name_parts_the_data_module_holds(doc):
+    listed = _listed(doc, "**A key name part** (", ")")
+    assert _PART_WORDS
+    assert sorted(listed.split("`")[1::2]) == sorted(_PART_WORDS), doc
+
+
 # The generative leak test: every word that opens a value, every joiner
 # between it and what follows, and every context a value can sit in, with
 # each stand-in value. A hand-picked row shows only the shape its author
@@ -1036,7 +1305,7 @@ def test_no_grammar_case_shows_its_value_but_a_declared_leak():
 # of the key's name by: each opening phrase, once in its document, and the
 # text that ends the list. `nothing` stands for the empty joiner.
 _JOINER_LISTS = {
-    "docs/guides/deterministic-checks.md": ("A value joined by ", " to a key word"),
+    _GUIDE_DOC: ("A value joined by ", " to a key word"),
     "docs/internals/CHANGELOG.md": ("a value joined by ", " to a key word"),
 }
 # The key words a joined value leaks after: every word of the grammar that
@@ -1134,13 +1403,13 @@ def test_a_url_in_a_clause_ends_where_the_url_does_and_keeps_a_named_host(form, 
         ("password <hidden> and {v}", "password <hidden> and <hidden>"),
         ("token Bearer {w} {v}", "token Bearer <hidden>"),
         ("password bearer {v} {v}", "password bearer <hidden>"),
-        ("Authorization: Bearer {w} {v}", "Authorization: Bearer <hidden>"),
+        ("Authorization: Bearer {w} {v}", "Authorization: <hidden>"),
         ("token <hidden>{v}", "token <hidden>"),
         ("Bearer {w} {v}", "Bearer <hidden>"),
         ("auth=<hidden> {v}", "auth=<hidden>"),
         (
             'WWW-Authenticate: Basic realm="Nexus" {v}',
-            'WWW-Authenticate: Basic realm="Nexus" <hidden>',
+            "WWW-Authenticate: <hidden>",
         ),
     ],
     ids=[
@@ -1242,8 +1511,8 @@ _QUOTED_EXAMPLES = [
         'realm="password <hidden>',
     ),
     (_NEED + 'Basic realm="password %s"' % _VALUE, 'realm="password <value>"'),
-    (_NEED + 'Basic realm="password: %s"' % _VALUE, 'realm="password: <value>"'),
-    (_NEED + 'Basic realm="password=%s"' % _VALUE, 'realm="password=<value>"'),
+    (_NEED + 'Basic realm="password: %s"' % _VALUE, 'realm="password: <hidden>'),
+    (_NEED + 'Basic realm="password=%s"' % _VALUE, 'realm="password=<hidden>'),
     (_NEED + "Basic realm=" + "ab12" * 70, "Basic <hidden><hidden>"),
 ]
 
@@ -1270,11 +1539,11 @@ def test_section_16_quotes_what_the_code_prints(line, quoted):
     assert "`%s`" % quoted in text, quoted
 
 
-# Only the last rule reaches inside a kept realm: a run of 20 or more mixed
-# token characters there is hidden, the `=` form's value included.
-def test_the_long_run_rule_reaches_inside_a_kept_realm():
+# The assignment rule reaches inside a kept realm: the value of the `=` form
+# and the quote after it are hidden.
+def test_the_assignment_rule_reaches_inside_a_kept_realm():
     line = _NEED + 'Basic realm="password=%s"' % (_VALUE * 4)
-    assert audit_dependencies._redacted(line) == _NEED + 'Basic realm="<hidden>"'
+    assert audit_dependencies._redacted(line) == _NEED + 'Basic realm="<hidden>'
 
 
 def test_a_realm_after_a_secret_word_alone_is_hidden():
@@ -1537,11 +1806,9 @@ def test_a_value_that_is_no_plain_word_is_still_hidden(text, shown):
     assert audit_dependencies._redacted(text) == shown
 
 
-# After `=` or `:` a value runs to the line's end or to the next `name=`
-# after a space, and all of it is hidden: a passphrase has spaces in it, and
-# a quote, comma, `;` or `name:` can sit inside one. A `name=` after `; ` or
-# `, ` is a cookie's next pair, so it is hidden too. A quoted value hides at
-# least to its closing quote.
+# After `=` or `:` a value runs to the line's end, and all of it is hidden: a
+# passphrase has spaces in it, and a quote, comma, `;`, `name:` or another
+# assignment can sit inside one.
 @pytest.mark.parametrize(
     "text, shown",
     [
@@ -1549,16 +1816,16 @@ def test_a_value_that_is_no_plain_word_is_still_hidden(text, shown):
         ("npm error token: correct horse battery", "npm error token: <hidden>"),
         ("password=my secret phrase, then npm stopped", "password=<hidden>"),
         ("password=my secret; retry", "password=<hidden>"),
-        ("password=my secret user=bob", "password=<hidden> user=bob"),
+        ("password=my secret user=bob", "password=<hidden>"),
         ("password=my secret username: bob", "password=<hidden>"),
-        ("password=my secret token=other words", "password=<hidden> token=<hidden>"),
+        ("password=my secret token=other words", "password=<hidden>"),
         ('password=my secret "quoted"', "password=<hidden>"),
         ("password=pa'ss word", "password=<hidden>"),
         ("password=ab," + _VALUE, "password=<hidden>"),
         ("password=abc %s:x" % _VALUE, "password=<hidden>"),
         ("cookie=a=b; " + _VALUE, "cookie=<hidden>"),
         ("cookie=a=b; session=FAKEval", "cookie=<hidden>"),
-        ('password="a b" user=bob', "password=<hidden> user=bob"),
+        ('password="a b" user=bob', "password=<hidden>"),
         ('password="a user=b" c', "password=<hidden>"),
         # Prose keeps the word after its value: only an assignment runs on.
         (
@@ -1585,7 +1852,7 @@ def test_a_value_that_is_no_plain_word_is_still_hidden(text, shown):
         "prose",
     ],
 )
-def test_an_assigned_value_runs_to_the_line_end_or_the_next_key(text, shown):
+def test_an_assigned_value_runs_to_the_line_end(text, shown):
     assert audit_dependencies._redacted(text) == shown
 
 
@@ -2049,8 +2316,9 @@ def test_a_codeartifact_host_is_kept_end_to_end(project, capsys):
 
 # A registry's 403 body reaches the redaction through npm's `message`, so a
 # proxy chooses this text. Before the patterns were bounded, "token" * 300 took
-# 7 s and "a" * 16000 took 9 s; bounded, each takes milliseconds, so 1 s is a
-# wide margin that a pattern which backtracks again still overruns.
+# 7 s and "a" * 16000 took 9 s; bounded, each row takes about a quarter of a
+# second or less, so a pattern which backtracks again overruns 1 s.
+# Processor time: a wall clock also counts the wait for a busy machine's turn.
 # The redaction runs in a child the test can kill, because a regex holds the
 # interpreter until it returns: the old "token" pattern on this line runs for
 # hours, and a test that hangs is no red run.
@@ -2059,9 +2327,9 @@ _TIMED_REDACTION = (
     "sys.path.insert(0, sys.argv[1])\n"
     "import audit_dependencies\n"
     "line = sys.argv[2] * int(sys.argv[3])\n"
-    "started = time.perf_counter()\n"
+    "started = time.process_time()\n"
     "shown = audit_dependencies._redacted(line)\n"
-    "print(time.perf_counter() - started, shown == line)\n"
+    "print(time.process_time() - started, shown == line)\n"
 )
 
 
@@ -2105,6 +2373,14 @@ _TIMED_REDACTION = (
         ("token x" + "y" * 49993, 1, False),
         ('Basic realm="x" ', 3125, True),
         ('Basic realm="', 3847, False),
+        # One name of parts run together, each turned down at its edge.
+        ("pass", 12500, True),
+        # One name with a case change to try at every other character.
+        ("aB", 25000, True),
+        # The secret name search reads each name once, at 64K characters.
+        ("SECRET_", 9400, True),
+        ("pwd ", 16400, True),
+        ('"password":', 6000, False),
     ],
     ids=[
         "a",
@@ -2138,6 +2414,11 @@ _TIMED_REDACTION = (
         "long-word",
         "realm",
         "realm-open",
+        "part-50k",
+        "edges-50k",
+        "secret-names-64k",
+        "part-names-64k",
+        "quoted-names-64k",
     ],
 )
 def test_a_hostile_line_is_redacted_within_a_second(unit, times, unchanged):
@@ -2393,7 +2674,8 @@ def test_a_via_string_naming_no_entry_is_refused(project, capsys):
     doc["vulnerabilities"]["parent-pkg"]["via"].append("not-in-the-report")
     code, _, err = _judged(project, capsys, doc, {})
     assert code is ExitCode.USAGE
-    assert "'not-in-the-report'" in err
+    assert "a via item naming no entry (str)" in err
+    assert "not-in-the-report" not in err
 
 
 def test_npm_audits_every_dependency_type_an_npmrc_could_omit():

@@ -28,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 
 # A letter, then letters, digits, `_` and the marks scripts such as Hindi write on
 # them, which \w leaves out. _query.py and build_corpus.py read words the same way.
@@ -207,6 +207,7 @@ def main(argv=None) -> int:
     ap.add_argument("question", help="the question; - reads it from stdin")
     ap.add_argument(
         "--corpus",
+        type=path_argument,
         default=None,
         help="the corpus, read only at its checkout's %s, whose files are "
         "read with it (a relative one from this directory); one that does not "

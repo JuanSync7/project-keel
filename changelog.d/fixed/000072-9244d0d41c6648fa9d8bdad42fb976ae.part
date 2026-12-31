@@ -1,0 +1,1 @@
+- Refuse empty launcher roots and invalid model names, preserve unreadable duration files, report discarded malformed entries, share production farm outcome decisions with the tested helper, and record no duration for a farm submission that ran, whose time includes allocation wait, keeping an earlier measured record.

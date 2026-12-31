@@ -10,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -54,13 +54,15 @@ another is refused, naming the field, before any step, with the snapshot kept:
 a changed root, `gate` or `execute` raises `models.RunNotApproved` (the flag
 check below runs first), and a changed practice, practice definition or
 `max_nodes` raises `runtimes.ResumeRefused`; `scripts/refactor_practice.py` ends it with exit 2 through
-`report`. The template's `tests/integration/test_practice_refactor.py` holds the case.
+`report`. The exception: with `execute`, an id `config/practices.json` does not
+define, a removed row included, raises `WalkRefused` before either comparison.
+The template's `tests/integration/test_practice_refactor.py` holds these cases.
 The registry is read through `scripts/config_loader.py` under the requested
 root. Only a found row or a valid registry with no matching row (`None`) can
 be digested. A missing, unreadable or malformed registry raises `ConfigError`
 before any step or cached definition is used; `scripts/refactor_practice.py`
 reports it through `report` as exit CONFIG (USAGE for merge conflicts).
-`tests/integration/test_practice_refactor.py` holds the read and parse failures.
+keel's `tests/integration/test_practice_refactor.py` holds the read and parse failures.
 
 Before a resume, `refactor` compares the saved root by resolved path, gate and
 execute with the caller's values. A difference or an unrecorded field raises
@@ -72,9 +74,11 @@ The template's `tests/unit/agents/test_practice_refactor_step.py` pins execution
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`
 carrying the exit helper's three parts (what failed, on which input, what to do),
-before the baseline gate and any model call. `scripts/refactor_practice.py` ends
-a run that raises it with exit 2 through `report`.
-The template's `tests/integration/test_practice_refactor.py` holds both cases.
+before the baseline gate and any model call. An execute run also raises it,
+before retrieval, for a practice id `config/practices.json` does not define; a
+dry run logs the same parts as a warning and continues.
+`scripts/refactor_practice.py` ends a run that raises it with exit 2 through
+`report`. The template's `tests/integration/test_practice_refactor.py` holds these cases.
 
 Its vendor-specific trigger is the `.claude/skills/practice-refactor/` skill; its
 thin CLI entrypoint is `scripts/refactor_practice.py`. See
@@ -84,7 +88,8 @@ The apply doer recovers before applying the next spec and logs recovered paths.
 A refusal after the startup journal check that leaves no edit in the tree carries `applied: false`; an ordinary
 refusal skips the chunk and logs its error.
 A `journal_conflict: true` or `lock_busy: true` report stops the loop for
-evidence inspection or retry after the lock is released. A rollback failure
+evidence inspection or retry after the lock is released. A `gate_error: true`
+report stops it too, and an `error` beside a landed edit is logged. A rollback failure
 (`error` starting with `RollbackError:`) or an unexplained missing `applied` verdict also
 stops before another chunk or model call, naming the chunk and warning that
 the tree may be unrestored. Inspect the tree and retained journal before retrying.
@@ -97,17 +102,18 @@ objects; baseline and apply require objects. The refusal stops before baseline,
 proposal or the next chunk respectively. The CLI reports it as FAILED
 (exit 1); a nonzero query keeps `WalkRefused` and USAGE (exit 2). Readable
 baseline and apply reports keep their typed `ok` and `applied` verdicts even
-with nonzero status, unless apply reports a rollback failure or omits `applied`. The template's
-`tests/integration/test_practice_refactor.py` holds the report-shape cases,
+with nonzero status, unless apply reports a gate error or a rollback failure, or omits `applied`. The template's `tests/integration/test_practice_refactor.py` holds the report-shape cases,
 `tests/unit/agents/test_tool_report_fields.py` the rollback failure and
 `tests/integration/test_refactor_refusals.py` the real refusals. The agent calls
 `require_field` for baseline `ok` and apply `applied` (booleans), `recovered` and, on success,
-`files` (lists of strings). Optional `journal_conflict` and `lock_busy` must be booleans and `error` a string when present. Missing or mistyped required fields and the stops described above raise `ToolReportUnreadable`.
+`files` (lists of strings). Optional
+`journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when present. Missing or mistyped required fields raise `ToolReportUnreadable`, and the stops described above raise `ApplyStopped`.
 
 An `IncompleteReply` from the backend declines that chunk and logs its path
-and reason; the next chunk continues. Any other `ModelFailed` stops the run and
-the CLI reports a failure (exit 1) with that reason. Neither is an unavailable
-backend skip. `models` exports both.
+and reason; the next chunk continues. A `ModelStartError`, or any other
+`ModelError`, stops the run and the CLI reports a failure (exit 1) with that
+reason. No `ModelError` is an unavailable backend skip. Each is a public
+`RuntimeError` subclass in `models`.
 
 The report's `declined` field names each chunk id and file the model declined,
 including an empty or unusable edit reply and `IncompleteReply`. These chunks

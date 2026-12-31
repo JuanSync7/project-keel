@@ -1,31 +1,33 @@
 """
-title: Integration — the empty-selection guard catches each planted selection
+title: Integration — the empty-selection guard and the test-tier reader catch each case
 kind: tests
 layer: n/a
-summary: Proves that the guard on empty test runs tells a skipped, narrowed, declared or stale selection from a run that tested something, on a throwaway project.
+summary: Proves on made-up tests that a skip-only selection fails, and that the reader of the test tiers follows includes and refuses one it cannot read.
 
-The projects are made up. The gate itself, test_empty_selection.py, ships to
-projects; its proof stays in the template (ADR K-0033).
+`make_targets.empty_test_selections` lists a marker that may be empty, with a reason. It
+goes stale, and the run fails, once a test of that marker runs. A run narrowed by a path
+or `-k` is never excused. An xfail counts as ran, and `--collect-only`, which runs
+nothing by design, keeps pytest's own exit code.
+
+The gate itself, test_empty_selection.py, ships to projects; its proof stays in the
+template (ADR K-0033).
 """
 
 import shutil
-import sys
-from pathlib import Path
 
 import pytest
-
-_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_ROOT / "scripts"))
-
-import check_structure as cs  # noqa: E402
-from test_empty_selection import (  # noqa: E402, F401 -- `_pristine` is autouse here too
+import test_empty_selection as gate
+from test_empty_selection import (
     _PASS,
     _add_test,
     _make,
-    _pristine,
+    _pristine,  # noqa: F401 -- the autouse fixture that fills the scratch source
     _pytest,
+    _recipe_scripts,
     _scratch,
     _ship_paths,
+    _tiers,
+    cs,
 )
 
 pytestmark = [
@@ -33,17 +35,12 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("make") is None, reason="make not installed"),
 ]
 
-
 _SKIP = "import pytest\n\n\ndef test_skipped():\n    pytest.skip('not here')\n"
-
-
+_FAIL = "def test_fails():\n    assert False\n"
 _XFAIL = (
     "import pytest\n\n\n@pytest.mark.xfail(reason='known', strict=True)\n"
     "def test_known():\n    assert False\n"
 )
-
-
-_FAIL = "def test_fails():\n    assert False\n"
 
 
 def test_a_skip_only_selection_fails(tmp_path):
@@ -167,3 +164,36 @@ def test_pytest_selections_reads_every_recipe_line():
     assert cs.pytest_selections([("Makefile", text)]) == {
         "both": ("unit", "integration")
     }
+
+
+def test_tiers_follow_nested_includes(tmp_path, monkeypatch):
+    (tmp_path / "mk").mkdir()
+    (tmp_path / "Makefile").write_text("include mk/a.mk\n", encoding="utf-8")
+    (tmp_path / "mk/a.mk").write_text("include mk/b.mk\n", encoding="utf-8")
+    (tmp_path / "mk/b.mk").write_text(
+        "area-unit:\n\t$(PY) -m pytest -m unit\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert _tiers() == {"area-unit": ("unit",)}
+
+
+def test_tiers_recipe_scripts_follow_included_prerequisites(tmp_path, monkeypatch):
+    (tmp_path / "Makefile").write_text(
+        "include area.mk\ntest: area-ready\n\t$(PY) -m pytest\n", encoding="utf-8"
+    )
+    (tmp_path / "area.mk").write_text(
+        "area-ready:\n\t$(PY) scripts/area_ready.py\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    assert _recipe_scripts() == ("scripts/area_ready.py",)
+
+
+@pytest.mark.parametrize(
+    "include", ["include absent.mk", "-include $(AREAS)", "sinclude mk/*.mk", None]
+)
+def test_tiers_refuse_a_makefile_they_cannot_read(tmp_path, monkeypatch, include):
+    if include is not None:
+        (tmp_path / "Makefile").write_text(include + "\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    with pytest.raises(AssertionError, match="Makefile"):
+        _tiers()

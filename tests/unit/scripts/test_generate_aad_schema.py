@@ -220,13 +220,13 @@ def test_external_output_preserved(tmp_path, monkeypatch, spelling):
     root.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "s.json"
-    sentinel.write_text("sentinel")
+    witness = outside / "s.json"
+    witness.write_text("sentinel")
     (root / "link").symlink_to(outside, target_is_directory=True)
     monkeypatch.setattr(gas, "_ROOT", str(root))
     monkeypatch.setattr(gas, "_schema", lambda: {"title": "fresh"})
     code = gas.main(["--out", spelling])
-    assert sentinel.read_text() == "sentinel"
+    assert witness.read_text() == "sentinel"
     assert code == 2
 
 

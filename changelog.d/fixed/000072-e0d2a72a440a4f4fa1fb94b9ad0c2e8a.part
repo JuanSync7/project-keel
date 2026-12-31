@@ -1,0 +1,1 @@
+- Refuse blank checkout roots in the index enforcer and MCP root helpers; refuse undefined practice ids before executing a refactor, and warn on dry runs.

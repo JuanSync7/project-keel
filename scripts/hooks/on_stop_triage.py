@@ -8,7 +8,9 @@ summary: Hands an event's payload to the triage agent when a session or turn end
 With `--execute`, a cap of 0 or a conflict hunk is refused (exit 2). A refused
 setting is exit 14; so is a conflict hunk in a dry run, because a trigger may read
 exit 2 as a request to block its event. A model that cannot be built is exit 2; a
-model call that fails, or a second call, is exit 1. An unavailable model is a stated skip at exit 0.
+failed model call (an incomplete reply or a backend that will not start included),
+a model child ended at its limit or a second call is exit 1. An unavailable model
+is a stated skip at exit 0.
 """
 
 from __future__ import annotations
@@ -31,10 +33,11 @@ from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    ModelFailed,
+    ModelError,
     ModelUnavailable,
     RunNotApproved,
 )
+from module_identity import register_module  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
     ChildTimedOut,
@@ -119,12 +122,19 @@ def main(argv: list[str] | None = None) -> int:
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
-    except (ModelFailed, ChildTimedOut, ChildOutputTooLarge) as exc:
+    except ModelError as exc:
         return report(
             ExitCode.FAILED,
             "on_stop_triage: model call failed",
             str(exc),
             "correct the model request or backend, then rerun",
+        )
+    except (ChildTimedOut, ChildOutputTooLarge) as exc:
+        return report(
+            ExitCode.FAILED,
+            "on_stop_triage: the model call was ended at its limit",
+            str(exc),
+            "raise the key the message names, or find why the model hung, then rerun",
         )
     except ModelUnavailable as exc:
         # Absent, not broken: a hook that fires where no model runs must say so
@@ -132,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"on_stop_triage: model unavailable ({exc}); skipping")
     return ExitCode.OK
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())

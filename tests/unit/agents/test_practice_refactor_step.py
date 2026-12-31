@@ -36,7 +36,7 @@ def test_resume_refuses_changed_or_unrecorded_execution_fields(
     from runtimes import END, MemoryCheckpointer
 
     (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
+    (tmp_path / "config" / "practices.json").write_text('{"practices": [{"id": "p"}]}')
     state = {
         "root": str(tmp_path),
         "gate": "verify",
@@ -114,16 +114,13 @@ def test_registry_decode_refusal_names_file_and_repair(tmp_path, text):
         brain._load_practice(str(tmp_path), "p")
 
 
-def test_model_decode_refusal_names_reply_and_retry():
-    with pytest.raises(RuntimeError, match=r"model reply.*retry"):
-        propose(
-            "p",
-            {},
-            _NODE,
-            backend=_Seen(
-                "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
-            ),
-        )
+@pytest.mark.parametrize("depth", [JSON_MAX_DEPTH + 1, 100_000])
+def test_deep_reply_declines_only_this_chunk(caplog, depth):
+    reply = '{"edits":' + "[" * depth + "0" + "]" * depth + "}"
+    assert propose("p", {}, _NODE, backend=_Seen(reply)) is None
+    assert "nested too deeply" in caplog.text
+    good = _Seen(json.dumps({"edits": [_EDIT]}))
+    assert propose("p", {}, _NODE, backend=good)
 
 
 @pytest.mark.parametrize(
@@ -147,6 +144,7 @@ def test_tool_decode_refusal_names_tool_and_rerun(
     state = {
         "root": str(tmp_path),
         "practice": "p",
+        "practice_def": None,
         "max_nodes": 1,
         "gate": "check",
         "chunks": [_NODE],
@@ -311,3 +309,25 @@ def test_model_spec_at_depth_limit_is_accepted():
     spec = propose("p", {}, _NODE, backend=_Seen(text))
     assert spec["edits"] == [_EDIT]
     assert spec["practice"] == "p"
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [{}, {"practice": 5}, {"practice": None}, {"practice": ["p"]}],
+    ids=["missing", "number", "null", "list"],
+)
+def test_resume_refuses_a_saved_practice_that_is_not_a_string(tmp_path, recorded):
+    from agents.practice_refactor import refactor
+    from runtimes import END, MemoryCheckpointer, ResumeRefused
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "practices.json").write_text('{"practices": [{"id": "p"}]}')
+    root = str(tmp_path)
+    state = {"root": root, "gate": "verify", "execute": False, **recorded}
+    cp = MemoryCheckpointer()
+    # Refused on the state alone, before the runtime compares any identity.
+    snapshot = {"cursor": END, "state": state, "trace": []}
+    cp.save("practice_refactor", snapshot)
+    with pytest.raises(ResumeRefused, match="practice that is not a string"):
+        refactor("p", root=root, max_nodes=8, checkpointer=cp)
+    assert cp.load("practice_refactor") == snapshot

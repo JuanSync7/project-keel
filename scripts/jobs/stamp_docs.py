@@ -269,6 +269,14 @@ def main(argv=None):
         "that finishes the update under this interpreter",
     )
     args = ap.parse_args(argv)
+    if args.root == "":
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: refused",
+            "--root is empty",
+            "name the project's directory, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
     root = os.path.abspath(args.root)
     if not os.path.isdir(root):
         return report(
@@ -291,14 +299,6 @@ def main(argv=None):
             "repair config/project.json, resolving any hunk, then %s"
             % conflict_guard.next_run(args.finish_with, "rerun"),
         )
-    except corpus_level.ChainWalkRefused as exc:
-        return report(
-            ExitCode.USAGE,
-            "stamp_docs: a directory cannot be listed; nothing was written",
-            exc.directory,
-            "restore access to it, then %s"
-            % conflict_guard.next_run(args.finish_with, "run the job again"),
-        )
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,
@@ -308,6 +308,20 @@ def main(argv=None):
             "remove it, then %s"
             % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
+    except OSError as exc:
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: refused",
+            "%s cannot be listed or read: %s"
+            % (
+                config_loader.checkout_name(
+                    root, os.path.relpath(exc.filename or root, root)
+                ),
+                exc.strerror or exc,
+            ),
+            "make it readable, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
     for note in notes:
         print("stamp_docs: %s" % note, file=sys.stderr)
     unwritten = False
@@ -315,7 +329,7 @@ def main(argv=None):
         rows, unwritten = _write_rows(rows)
     if args.check or not args.quiet:
         for rel, *_rest in rows:
-            print(rel)
+            print(review_docs.printable(rel))
     if not any_governed:
         return report(
             ExitCode.FAILED,

@@ -10,7 +10,7 @@ tags: [practices, gate, advisory, ruff, mypy, types, llm, cuda, langgraph, guide
 summary: The catalogue of good-Python practices Keel promotes for general and LLM/CUDA/LangGraph code — each sorted onto the gate/advisory/doc line, sourced from config/practices.json.
 id: docs-guides-coding-practices
 created: 2026-07-06
-updated: 2026-12-28
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -39,7 +39,7 @@ it deterministically, with no model and no network?**
 | Tier | Where it runs | Fails the build? | Boundary |
 |------|---------------|------------------|----------|
 | **gate** | `make verify` (ruff / mypy / `check_structure.py`) | **yes** | provable from the source text alone |
-| **advisory** | `make advise` (`check_practices.py`) | never (exits 0) | a *smell* — real judgment, over/under-flags |
+| **advisory** | `make advise` (`check_practices.py`) | no finding fails it | a *smell* — real judgment, over/under-flags |
 | **doc** | this guide + review | no | a convention a static check can't certify |
 
 This is the same line CONVENTIONS §18 draws: *"a static check cannot prove code
@@ -158,8 +158,10 @@ name comma-separated codes, each declared for that path in
 
 ### Advisories — smells, never block (`make advise`)
 
-Real judgment calls. `check_practices.py` reports them and always exits 0; each
-finding can be waived with `# practice-ok: <reason>`:
+Real judgment calls. `check_practices.py` reports them, a finding never fails it,
+and each can be waived with `# practice-ok: <reason>`. With no active detector it
+says so and exits 0; with one active and no parsed file it exits 13
+(`NOTHING_JUDGED`), and on a config fault 14 (`CONFIG`):
 
 | Practice | Smell |
 |----------|-------|
@@ -208,7 +210,7 @@ It is an ordinary keel agent — a neutral `Plan` on a `Runtime`, model from
    raises `RollbackError` and retains the journal for startup replay. Both
    agents log recovered paths. A refusal after the startup journal check that leaves no edit in the tree carries
    `applied: false`; an ordinary refusal skips the chunk and logs its error.
-   A journal conflict or lock contention stops for inspection or retry. A
+   A journal conflict, lock contention or gate error stops for inspection or retry. A
    failed rollback or unexplained missing `applied` verdict also stops the run. These last two name the chunk
    and warn that the tree may be unrestored; inspect it and the retained
    journal before retrying.

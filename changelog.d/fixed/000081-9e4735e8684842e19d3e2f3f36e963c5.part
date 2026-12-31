@@ -1,0 +1,3 @@
+- **The MCP action server relays a doer's error without host paths.** A
+  checkout root reads as its folder name and the home folder as `~`; the rest of
+  the message is unchanged.
