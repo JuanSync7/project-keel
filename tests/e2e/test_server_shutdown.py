@@ -101,8 +101,11 @@ def test_a_sigkilled_harness_leaves_no_live_server(tmp_path, ready, second):
         "        if time.monotonic() >= deadline: raise RuntimeError('child not ready')\n"
         "        time.sleep(0.01)\n"
         "live_server._wait_ready = wait_ready\n"
+        # A rename publishes the record, so it is whole as soon as it exists.
         "def record(info):\n"
-        "    Path(%r).write_text(json.dumps(info), encoding='utf-8')\n"
+        "    partial = Path('server.partial')\n"
+        "    partial.write_text(json.dumps(info), encoding='utf-8')\n"
+        "    partial.replace(%r)\n"
         "    time.sleep(60)\n"
         "with live_server.live_server(%r, %r, on_start=%s) as server:\n"
         "    if %r:\n"

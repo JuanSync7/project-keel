@@ -986,6 +986,10 @@ _INVENTORY = {
                 "test_split_campaign_plans_preserve_ids_and_never_ship",
                 "dest.rglob('*.md')",
             ),
+            (
+                "test_the_shipped_tests_pass_with_a_projects_required_secret_and_failing_check",
+                "(dest / 'tests').rglob('test_*.py')",
+            ),
         ),
         "not-source",
         "lists generated destinations; the globs of the checkout tests directory name the template-only meta-test modules, and the helpers and proofs they import; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",

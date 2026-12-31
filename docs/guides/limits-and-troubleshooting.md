@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-29
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -467,9 +467,10 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   exposed whatever either layer says: see "A credential was committed".
   `docs/guides/deterministic-checks.md` section 15 lists each way past that
   was tried and its outcome.
-- **Example settings files with no loader.** `config/default.example.toml`,
-  `config/rag.example.toml` and `models/config/default.example.toml` are read
-  by no code; a typo in a copy of one goes unnoticed.
+- **A setting read around the reader.** A service setting the code takes from the
+  environment itself, not through `backend.util.read_settings`, is not checked when
+  the server starts. A variable whose name no field has is ignored, a misspelled
+  optional one included.
 
 ## I disagree with a rule
 
@@ -913,7 +914,7 @@ may add its own. The test does not compare the When column with the code.
 |--------|------|
 | `api/grpc/server.py` | 0: the server stops normally. 2: config/project.json holds a merge-conflict hunk. 14: a server setting is refused before it listens |
 | `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable. 14: config/project.json holds a value the app refuses |
-| `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: uvicorn is installed but its import fails. 2: the server limits hold a merge-conflict hunk. 11: uvicorn is absent. 14: the limits or project identity are refused before serving |
+| `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: uvicorn is installed but its import fails. 2: the server limits hold a merge-conflict hunk. 11: uvicorn is absent. 14: the limits, the project identity or a class in `required_settings` of `project_api.py` is refused before serving |
 | `demo/aad_reference_agent/app.py` | 0: uvicorn returns after serving the reference agent. Argument refusals are argparse's exit 2; this example defines no other exit-helper verdict |
 | `demo/run_demo.py` | 0: the public API example returns and is printed. This example defines no refusal or wrapped-tool status |
 | `mcp/action_server.py` | 0: the stdio server ends normally or on its owned stop signal. 2: a consumed manifest setting holds a merge-conflict hunk. 14: a server or tool limit is refused before serving |
@@ -970,7 +971,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/record_gate_baseline.py` | 0: the baseline is recorded. 1: findings grew without an update, a committed baseline is missing, or gate tests time out. 2: this is the template checkout, project answers or git are refused, or consumed configuration holds a merge-conflict hunk. 13: a required check judged nothing. 14: baseline configuration or its confined path is refused. Otherwise a nonzero gate-test status passes through |
 | `scripts/refactor_practice.py` | 0: the refactor finishes or its model is unavailable. 1: with `--execute`, the baseline is red or the gated apply reports a journal conflict, a busy lock, a gate without a verdict or a tree that may be unrestored; a tool report is unreadable, a run exceeds `runtimes.max_steps`, the model-call cap is reached, or a child exceeds its time or output limit. 2: the checkout, approval, resume, walk or spend request is refused, or consumed settings hold a merge-conflict hunk. 13: with `--execute`, nothing was judged. 14: consumed model, runtime or call-cap settings are refused |
 | `scripts/refresh.py` | 0: nothing is stale, or it rebuilt what was; always 0 before a gate, which judges next. 1: a file is still stale, or `--before commit` rebuilt one and stops the commit once. 2: git, the run date or a file cannot be read, or config/project.json holds a merge-conflict hunk. 14: config/project.json is refused for any other cause |
-| `scripts/run_app.py` | 0: the composition root returns normally or raises SystemExit with None. An integer SystemExit passes through with Python's low-eight-bit conversion. 1 (FAILED): a noninteger SystemExit. 2: the composition root is absent or invalid, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents launch |
+| `scripts/run_app.py` | 0: the composition root returns normally or raises SystemExit with None. An integer SystemExit passes through with Python's low-eight-bit conversion. 1 (FAILED): a noninteger SystemExit. 2: the composition root is absent or invalid, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents launch, or the app lets a `SettingsError` through |
 | `scripts/run_evals.py` | 0: every suite passed. 1: a suite failed: below `evals.threshold`, an errored case or a stale recording. 2: refused: a schema the `evals` block names that cannot be read, a malformed or empty dataset, a live run over `evals.live.max_calls`, a null or unknown `evals.live.model`, an `evals.report_dir` git does not ignore, or a git command that ran and failed. 11: the live backend is absent; the first case is `absent` and the rest `not-run`. 14: an `evals` value is missing, unknown or wrong, each key at fault named on its own stderr line first |
 | `scripts/run_make_target.py` | 0: the admitted target succeeds and the tree is unchanged. 1: the gate fails, times out, changes the tree, leaks processes, leaves output held outside its session, or loses its child's status. 2: the target, timeout or gate admission is refused, or the manifest holds a merge-conflict hunk. 14: the interpreter probe, time-limit settings or manifest is refused as configuration. 130: interrupted after ending the supervised processes |
 | `scripts/scan_secrets.py` | 0: a scan judged at least one file or commit and every finding is a `secrets.scanner.exclusions` entry. 1: a finding, each one `file:line rule` stdout line (a history finding with its commit after it), never the value, and nothing else. 2: not exactly one of `--staged`, `--history` or `--staged-or-history`, a git command that ran and failed, or no git inside a repository. 11 (`BACKEND_ABSENT`): for any scan, no record, a record naming another program or rev, a recorded path that is gone or a program whose digest changed; or a scanner that ran and gave no verdict: a status other than 0 and the finding status, a report that is not a JSON list of findings, no report, or a status and report that disagree. 13 (`NOTHING_JUDGED`): no repository, a history with no commit, a history scan in a shallow clone, `secrets.scanner.history_log_opts` that reach no commit, or a `--staged` scan of a stage that adds or changes no file. 14 (`CONFIG`): a bad `secrets.scanner` block, a `secrets.scanner.name` other than the one scanner the adapter adapts, the scanner's own config or ignore file in the tree, an escaping record path, or an exclusion the history scan did not use |

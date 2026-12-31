@@ -699,6 +699,21 @@ version rather than a bare commit:
   no `project_api.py`, so `copier update` leaves it alone while it updates `app.py`.
   `/health` stays above that router, so a catch-all route in it cannot hide the probe.
   A project that added its routes to `app.py` changes nothing.
+- **A reader for your service's settings and secrets.** Declare a dataclass, and
+  `backend.util.read_settings` fills it from the environment. Every missing or wrong
+  variable is named at once, a `Secret` never shows its value, and `serve.py` and
+  `make run` stop with exit 14 for a refused one. `serve.py` reads only the classes
+  `project_api.py` lists in `required_settings`. CONVENTIONS §8 states one rule for
+  which reader a value has. The example TOMLs nothing read, two in `config/` and one in
+  `models/config/`, are gone: an update removes yours unless you changed it, and
+  a `models/config/` you keep needs its row back in `models/README.md`
+  (`docs/adr/keel/K-0036-a-service-reads-its-settings-into-a-dataclass.md`).
+- **`GET /ready` says whether the REST server can do its work.** It runs the checks
+  `api/rest_fastapi/project_api.py` lists in `ready_checks`, answers 503 naming each
+  that failed or took over two seconds, and logs why. With no check it answers 200.
+  A GET `/ready` route in your own `project_api.py` replaces it. One you wrote in `app.py`
+  is matched after keel's: move it to `project_api.py`, or
+  `tests/unit/api/test_rest_app.py` names the pair.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -1390,6 +1405,15 @@ version rather than a bare commit:
   `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
   end with a refusal in a project. One closing line names them; in the template they
   are listed as before.
+- **The child-process analysis of check_X is a module of its own, `scripts/spawn_flow.py`.**
+  `scripts/check_structure.py` still finds and parses the files and reports, and
+  no finding changes. It hands on the names it uses itself, `nodes` among them; a
+  project script that reads another name of that analysis imports it from
+  `spawn_flow`. A project that copies `check_structure.py` alone to run it
+  elsewhere copies the new file too. If you edited the analysis that moved,
+  the update leaves a conflict in `check_structure.py`: take keel's side and make
+  your edit in `spawn_flow.py`. An edit to a function `check_structure.py` still
+  defines stays there.
 - BREAKING: the gRPC server refuses calls past `transports.grpc.maximum_concurrent_rpcs` instead of queuing them without end. Left out, the limit is 32 or the worker count if that is higher; a set value below the worker count is refused. **Action:** if your project sets `transports.grpc.workers` above 32, set `maximum_concurrent_rpcs` to at least that value when you update, or leave the key out.
 - A generated project no longer receives the tests that only prove keel's own tools: the planted-fault cases of its gates, the end-to-end runs of the doc reviewer, the practice refactorer and the agent resume and stop paths, and, without the `edge_nginx` transport, the nginx edge test; the gates that judge your files still ship.
 ### Fixed

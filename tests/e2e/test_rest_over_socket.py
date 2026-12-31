@@ -58,6 +58,13 @@ def test_health_answers_over_a_real_socket(rest_server):
     assert body == {"status": "ok"}
 
 
+@pytest.mark.endpoint("rest GET /ready")
+def test_ready_says_yes_or_no_over_a_real_socket(rest_server):
+    """A check may need what a test server lacks, and a project may serve its own."""
+    status = rest_server.request("GET", "/ready")[0]
+    assert status == 503 or 200 <= status < 300
+
+
 @pytest.mark.endpoint("rest POST /things")
 def test_creating_a_thing_returns_it_and_a_bad_body_is_422(rest_server):
     status, body = rest_server.json("POST", "/things", {"name": "n", "value": 3})

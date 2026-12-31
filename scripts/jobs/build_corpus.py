@@ -42,20 +42,10 @@ from urllib.parse import unquote  # noqa: E402
 import config_loader  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
 from check_structure import (  # noqa: E402
-    _MD_LINK,
     _SECTION_CITE,
-    _URL_SCHEME,
     CODE_ROOTS,
-    _heading_slug,
-    _link_document,
-    _markdown_headings,
-    _prose_lines,
-    _resolve_link,
-    _unfenced_lines,
-    code_spans,
     kept_markdown,
     left_out_dirs,
-    markdown_paragraphs,
     served_chain,
     walked_paths,
 )
@@ -74,6 +64,18 @@ from corpus_level import (  # noqa: E402
 from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
 from link_corpus import link_corpus  # noqa: E402
+from markdown_reader import (  # noqa: E402
+    MD_LINK,
+    URL_SCHEME,
+    code_spans,
+    heading_slug,
+    link_document,
+    markdown_headings,
+    markdown_paragraphs,
+    prose_lines,
+    resolve_link,
+    unfenced_lines,
+)
 from module_identity import register_module  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
@@ -324,15 +326,15 @@ def _raw_references(text: str, rel: str) -> list:
     # as check_Q reads them. Blanking adds no character, so a text without a
     # bracket holds no link and one without a backtick no span. Neither is
     # scanned: 83% and 53% of the texts of a minimal project.
-    lines = _prose_lines(text) if "[" in text else []
+    lines = prose_lines(text) if "[" in text else []
     prose = [(rel, i, line) for i, line in enumerate(lines, 1)]
     for _rel, _first, paragraph, _starts in markdown_paragraphs(prose):
-        for m in _MD_LINK.finditer(paragraph):
+        for m in MD_LINK.finditer(paragraph):
             target = m.group(1) if m.group(1) is not None else m.group(2)
-            if _URL_SCHEME.match(target):
+            if URL_SCHEME.match(target):
                 continue
             path, _, fragment = target.partition("#")
-            doc = _resolve_link(base, unquote(path)) if path else rel
+            doc = resolve_link(base, unquote(path)) if path else rel
             if doc is None:
                 continue
             refs.append(("link", target, (doc, unquote(fragment))))
@@ -345,9 +347,9 @@ def _raw_references(text: str, rel: str) -> list:
         for m in _SECTION_CITE.finditer(text if "§" in text else "")
     )
     # A span may wrap onto the next line, so spans are read on the joined
-    # paragraph by the rule the drift scans use (check_structure.code_spans);
+    # paragraph by the rule the drift scans use (markdown_reader.code_spans);
     # a line break inside a span is not a path character.
-    lines = _unfenced_lines(text) if "`" in text else []
+    lines = unfenced_lines(text) if "`" in text else []
     numbered = [(rel, i, line) for i, line in enumerate(lines, 1)]
     for _rel, _first, paragraph, _starts in markdown_paragraphs(numbered):
         for start, end, width in code_spans(paragraph):
@@ -376,7 +378,7 @@ def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
                 numbered.setdefault((n["path"], int(m.group(1))), n["node_id"])
 
     def node_at(path):
-        return by_path.get(_link_document(path, by_path))
+        return by_path.get(link_document(path, by_path))
 
     edges = {}
     for source_id, kind, via, spec in refs:
@@ -385,7 +387,7 @@ def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
             doc, fragment = spec
             target = node_at(doc)
             if target and fragment:
-                doc = _link_document(doc, by_path)
+                doc = link_document(doc, by_path)
                 target = (
                     by_rendered.get((doc, fragment))
                     or by_anchor.get((doc, fragment))
@@ -470,13 +472,13 @@ def _doc_and_sections(
         }
     )
     first_section = len(nodes)
-    headings = list(_markdown_headings(_unfenced_lines(body), skip_frontmatter=False))
+    headings = list(markdown_headings(unfenced_lines(body), skip_frontmatter=False))
     _sections(body, headings, doc_id, rel, doc_res, visibility, nodes, refs, default)
     by_line = {n["lineno"]: n["node_id"] for n in nodes[first_section:]}
     counts = {}
     # Every rendered heading consumes a suffix, even one without a section node.
     for line, _depth, heading in headings:
-        slug = _heading_slug(heading)
+        slug = heading_slug(heading)
         count = counts.get(slug, 0)
         counts[slug] = count + 1
         anchor = slug if count == 0 else "%s-%d" % (slug, count)
@@ -494,7 +496,7 @@ def _mask_owner_markers(body: str) -> str:
     masked = body
     for match in _SECTION_OWNER_RE.finditer(body):
         start, end = match.span()
-        if _unfenced_lines(masked[:start] + "owner")[-1].endswith("owner"):
+        if unfenced_lines(masked[:start] + "owner")[-1].endswith("owner"):
             shown = match.group().replace("<", " ").replace(">", " ")
             masked = masked[:start] + shown + masked[end:]
     return masked
@@ -506,9 +508,9 @@ def _sections(
     """Append the sections of *body*, whose rendered headings are *headings*."""
     lines = body.splitlines()
     masked = _mask_owner_markers(body)
-    visible = _unfenced_lines(masked)
+    visible = unfenced_lines(masked)
     if masked != body:
-        headings = _markdown_headings(visible, skip_frontmatter=False)
+        headings = markdown_headings(visible, skip_frontmatter=False)
     h1_lines = {line for line, depth, _title in headings if depth == 1}
     blocks = []
     cur = None

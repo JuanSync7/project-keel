@@ -79,7 +79,7 @@ def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
 
 
 @pytest.fixture
-def serve(monkeypatch):
+def serve(monkeypatch, tmp_path):
     """serve.py loaded with a fake uvicorn; `.runs` holds each uvicorn.run's
     keyword arguments and the SIGTERM handler in force during it, `.caps` each
     cap asked for."""
@@ -95,6 +95,8 @@ def serve(monkeypatch):
         resource_limits, "cap_memory", lambda mb: caps.append(mb) or "memory cap: seen"
     )
     module = _load_serve(_SERVE)
+    # No project_api.py here, so the project's own settings decide nothing.
+    monkeypatch.setattr(module, "_HERE", str(tmp_path))
     module.runs, module.caps = runs, caps
     return module
 

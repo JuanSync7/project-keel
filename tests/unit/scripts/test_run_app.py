@@ -113,6 +113,21 @@ def test_a_noninteger_app_exit_uses_a_member(
         assert message in capsys.readouterr().err
 
 
+def test_settings_the_environment_cannot_fill_exit_as_config(project, capsys):
+    body = (
+        "from dataclasses import dataclass\n"
+        "from backend.util import Secret, read_settings\n"
+        "@dataclass\n"
+        "class Settings:\n"
+        "    run_app_token: Secret\n"
+        "read_settings(Settings)\n"
+    )
+    _root_module(project, "needy_root", body)
+    _declare(project, {"path": "src/needy_root", "module": "needy_root"})
+    assert run_app.main([], root=str(project)) is ExitCode.CONFIG
+    assert "RUN_APP_TOKEN is not set" in capsys.readouterr().err
+
+
 def test_a_module_that_returns_normally_exits_zero(project):
     _root_module(project, "quiet_root", "x = 1\n")
     _declare(project, {"path": "src/quiet_root", "module": "quiet_root"})

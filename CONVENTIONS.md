@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-29
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -705,21 +705,24 @@ tune:
 
 | Kind of value | Example | Home |
 |---------------|---------|------|
-| runtime, app-wide, language-neutral | RAG chunk size, top-k, max context, ports, timeouts | `config/` — committed `default.*` / `*.example.*`, grouped by concern (e.g. `config/rag.example.toml`, copied to an untracked `config/rag.local.toml` for local values); no TOML loader ships, so the reader is code you write (`scripts/config_loader.py` reads only the JSON manifests of §15) |
-| model-backend selection / launch | which embedding model or reranker adapter + flags | `models/config/` — next to the registry that picks by name |
+| service setting | page size, chunk size, a timeout, a database path | a field of your service's settings dataclass: the default is in the field, and the variable of its upper-case name overrides it |
+| model-backend selection / launch | which backend, its model and address | `config/project.json` `models.options`; `models/registry.py` picks the backend by name |
 | build-time, component-coupled | frontend font, colours, footer (design tokens) | with the frontend package (`src/frontend/<app>/src/styles` / theme) — the build is the consumer |
-| secret | API keys, tokens | the environment (a gitignored `.env` is yours to load: nothing in the template reads one) — **never** `config/`; a secret variable gets a `scripts/config_loader.py` `KEYS` row with `secret=True`, and `tests/integration/test_committed_secrets_gate.py` fails a file a commit could carry that gives its name a value |
+| secret | API keys, tokens | the environment (a gitignored `.env` is yours to load: nothing in the template reads one) — **never** `config/`. A service's secret is a field of type `Secret` with no default, and its name goes in `config/project.json` `e2e.server.secret_env`. A model adapter's credential gets a `scripts/config_loader.py` `KEYS` row with `secret=True`. For both, `tests/integration/test_committed_secrets_gate.py` fails a file a commit could carry that gives the name a value |
 | child-process environment | which variable NAMES a child receives; which an adapter's child also receives | `config/project.json` `child_env`, `models.credential_env` — names only; values stay in the environment |
 | credential destination | which hosts an adapter that sends a credential itself may send it to | `config/project.json` `models.allowed_hosts` — exact `host` or `host:port` entries, empty by default |
 
-Decision rule: *runtime + app-wide + neutral → `config/`; provider
-launch → `models/config/`; build-time + package-coupled → with the
-package; secret → env; which variables a child process may see →
-`config/project.json`, by name only.* Keep one source of truth: if a container or the
-`app/` layer needs a port, it reads the value from `config/` rather than
-re-declaring it. Running code receives values via injection (the `app/`
-layer loads config and passes it down) — domain code never reads files
-itself.
+**The owner of a value decides its reader.** What `config/project.json` and
+`config/practices.json` hold configures keel's tools and the transports' limits, and
+`scripts/config_loader.py` alone reads it and the variables they declare
+(`docs/adr/keel/K-0022-one-config-loader.md`). Your service's own settings and secrets
+are one dataclass, and `backend.util.read_settings` alone reads them
+(`docs/adr/keel/K-0036-a-service-reads-its-settings-into-a-dataclass.md`). Never add a
+service setting to the loader's table. `api/rest_fastapi/README.md` has the example.
+
+Read settings once, where the process starts, and pass the values down: domain code
+never reads the environment or a config file. A missing or wrong setting stops
+the start with exit 14, `CONFIG`, naming every variable at once.
 
 ## 9. Integrating a third-party tool (e.g. cdmon)
 

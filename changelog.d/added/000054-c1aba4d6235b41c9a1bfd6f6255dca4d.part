@@ -1,0 +1,9 @@
+- **A reader for your service's settings and secrets.** Declare a dataclass, and
+  `backend.util.read_settings` fills it from the environment. Every missing or wrong
+  variable is named at once, a `Secret` never shows its value, and `serve.py` and
+  `make run` stop with exit 14 for a refused one. `serve.py` reads only the classes
+  `project_api.py` lists in `required_settings`. CONVENTIONS §8 states one rule for
+  which reader a value has. The example TOMLs nothing read, two in `config/` and one in
+  `models/config/`, are gone: an update removes yours unless you changed it, and
+  a `models/config/` you keep needs its row back in `models/README.md`
+  (`docs/adr/keel/K-0036-a-service-reads-its-settings-into-a-dataclass.md`).

@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside config/.
 id: config-agent
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-29
 visibility: internal
 canonical: true
 ---
@@ -20,4 +20,4 @@ These rules are **local and authoritative** for this directory. They inherit fro
 ## Rules
 
 - Never commit secrets — only defaults and `*.example.*`.
-- Config is data, not code; the `app/` layer reads it, the domain layers receive values via injection.
+- Config is data, not code. A setting of your own service goes in its settings dataclass, not here (CONVENTIONS §8).
