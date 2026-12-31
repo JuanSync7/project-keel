@@ -4,7 +4,8 @@ name: canary
 # as an update from the previous release tag, and that project's own make verify
 # runs. Weekly, not nightly: one run is four project verifies. Keel-only
 # (copier.yml `_exclude`): a generated project's `make canary` is a stub.
-# A second job runs keel's unit tests on the oldest and the newest Python.
+# A second job runs keel's unit tests, and the proofs of the gates that ship, on
+# the oldest and the newest Python.
 on:
   schedule:
     - cron: "0 3 * * 1"        # Mondays at 03:00 UTC
@@ -18,10 +19,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The unit tests on both ends of the Pythons keel claims: the floor is
-  # pyproject.toml requires-python, the other config/project.json
+  # The unit tests and the gates' proofs on both ends of the Pythons keel claims:
+  # the floor is pyproject.toml requires-python, the other config/project.json
   # canary.python_newest. The releases between are inferred, not tested, and
-  # ci.yml tests toolchain.python on every push.
+  # suite-shards.yml tests toolchain.python on every push.
   python-ends:
     strategy:
       # One end's failure must not hide the other's.
@@ -43,6 +44,9 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
       - run: make unit
+      # What a project does not run on its own Python (ADR K-0033).
+      - run: python -m pytest -n auto tests/integration/test_*_proof.py tests/integration/test_model_call_deadline.py
+        env: { PYTHONPATH: "src:." }
 
   canary:
     runs-on: ubuntu-24.04
