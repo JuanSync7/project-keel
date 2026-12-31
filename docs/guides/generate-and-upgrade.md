@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -419,8 +419,13 @@ Tests that prove a tool keel ships stay in the template: `tests/unit/scripts/`,
 and the modules the table above names under `tests/integration/`
 ([ADR-K-0033](../adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)).
 keel's suite runs them on every version, so a project that left the tools alone
-learns nothing from a second run. A test that judges a file you write still
+learns little from a second run. A test that judges a file you write still
 arrives.
+
+So your suite does not prove that keel's tools work on your operating system, on a
+Python that keel's CI does not run, or after you edit one of them,
+`tests/conftest.py` or a test helper. If one of these is your case, copy the test as
+shown below.
 
 The update that crosses this change removes each one you never changed. It keeps
 and names one you did change. No later update reaches that file, so remove it

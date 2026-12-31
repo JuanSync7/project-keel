@@ -9,7 +9,7 @@ tags: [adr, template, tests, copier]
 summary: "A test that proves a tool keel ships and judges no file a project's author writes stays in the template: tests/unit/scripts/, the tests of the test helpers, about 40 modules of tests/integration/ and the helpers only they use. A module that also judges project files ships, or its judging test moves to a small one that does; the planted cases of a gate that ships are in test_<name>_proof.py, which one glob leaves out. A script header or a practice names a test left behind as template-test:<path>, which resolves on the file in the template and on the recorded _commit in a project. copier.yml _exclude is the one list; an update removes each listed test the project never changed, keeps and names a changed one, and leaves the project's own tests alone."
 id: docs-adr-0033-tests-of-keel-s-own-scripts-stay-in-the-template
 created: 2026-12-25
-updated: 2026-12-28
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -65,7 +65,7 @@ and check_T and check_V refuse a path that is not on disk.
   needs no line of its own. The objection below to a name pattern does not hold
   here, because a proof is a new file and the gate stays where it was. The proof imports the gate; the gate never imports the
   proof. A case that is the only judge of something in a project stays in the
-  gate: the commit-message hook in `test_work_trailers.py` is one. Seventeen gates
+  gate: the commit-message hook in `test_work_trailers.py` is one. Twenty-one gates
   are split.
 - **A test only the template can run goes in the proof too.** Such a test reads
   `copier.yml` or a `.jinja` twin and skips in every project, so it leaves with the
@@ -92,8 +92,17 @@ and check_T and check_V refuse a path that is not on disk.
 - A changed test that an update kept gets no further update, and its row in
   `pattern_allowlist.allowed` leaves the manifest, so the project puts the row
   back or removes the test. It may import a helper that left, and then needs that too.
-- In a project, `template-test:` rests on the recorded version and proves nothing
-  about a tool the project edited.
+- **A project no longer proves that keel's tools work where it runs them.** Its suite
+  says that its own files pass keel's gates. It does not say that a gate still
+  catches a fault, or that the eval run, the empty-selection guard or the model
+  adapter behaves:
+  - on its machine and operating system. keel's CI runs on Ubuntu alone;
+  - on its Python. keel's CI runs every test on `toolchain.python` at each push. Each
+    week it runs the unit tests and the `test_*_proof.py` modules on the oldest and the
+    newest Python (`.github/workflows/canary.yml`). It infers the releases between, and
+    the other integration modules left behind run on `toolchain.python` alone;
+  - after an edit to a tool, to `tests/conftest.py` or to a test helper. In a project,
+    `template-test:` rests on the recorded version and proves nothing about that edit.
 - Four tests asked a project for a row in a table inside keel's own test file, and
   they stay behind. `test_manifest_refusals.py` wanted one for each script that reads
   the manifest; `tests/integration/test_config_reads_gate.py` ships and judges how a
@@ -105,7 +114,8 @@ and check_T and check_V refuse a path that is not on disk.
 
 - The first fifteen split gates hold about 11,300 fewer lines in a minimal project,
   and the two split after them about 1,020. One planted fault or more per gate gave
-  the same findings before and after the split.
+  the same findings before and after the split. The four split last, with the model
+  adapter's deadline tests, took 114 tests out of a project's `make verify`.
 - An update merges a split gate as it merges any file. A project that changed none of
   the moved cases loses them. One that changed a moved case, or added a test at the
   end of the file, gets one conflict whose new side is empty.
@@ -115,6 +125,11 @@ and check_T and check_V refuse a path that is not on disk.
 
 ## Alternatives considered
 
+- **A line that tells a project it edited a shipped tool.** `config/shipped-targets.json`
+  holds a digest for each program a recipe reaches, so the line is possible. The person
+  who made the edit knows of it, and the line would repeat on every run for as long as
+  the edit stands. The record also leaves out `tests/conftest.py`, the edit that reaches
+  furthest. The upgrade guide says how to copy the test instead.
 - **A shipped list of template-only paths.** A second record beside `copier.yml`
   that goes stale without a sign.
 - **One directory, or a name pattern, for the tests that stay behind.** One line in
