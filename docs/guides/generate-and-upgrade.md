@@ -285,10 +285,12 @@ a remote template source first and run the target in the clone.
 
 ## Adopting keel into an existing repository
 
-With your work committed, generate into the repository's own directory, on a
-branch, and take keel's copy of every file both have; git keeps yours:
+Adopt in a second clone, made from your repository's folder. The clone holds only
+what you committed, so nothing below touches your folder or the ignored,
+untracked and uncommitted files in it. To give up, delete the clone:
 
 ```bash
+git clone . ../adopt-keel && cd ../adopt-keel
 git switch -c adopt-keel
 copier copy --trust --vcs-ref HEAD --overwrite gh:JuanSync7/project-keel .
 git diff HEAD                         # each file of yours that keel replaced
@@ -300,14 +302,15 @@ Then move your parts into keel's copy. Until you commit,
 | File | Move into keel's copy |
 |---|---|
 | `pyproject.toml` | `name`, `version`, `description`, `dependencies`, `[project.scripts]` and your other metadata; your test packages go in the `dev` extra. Keep keel's tool tables and `[build-system]`: move to your own build backend after the gate is green |
-| `Makefile` | your targets, at the end; one with a keel name (`test`, `lint`) goes. Each opens its help with `## [local]` or the label that fits, and lists `check-python` first when it runs `$(PY)` |
+| `Makefile` | your targets, at the end; one with a keel name (`test`, `demo`) goes or is renamed. Each opens its help with `## [local]` or the label that fits, and lists `check-python` first when it runs `$(PY)` |
 | `.github/workflows/ci.yml` | nothing: it runs the whole gate, your tests included. A job that does more, such as a publish, goes in a second workflow, held to the same rules: pinned actions, `permissions`, a runner from `toolchain.runner_images` and the install lines of `ci.yml` |
 | `.pre-commit-config.yaml` | your hooks, at the end, less a formatter or linter that repeats ruff. Each has a row in the hooks table of `docs/guides/deterministic-checks.md` |
-| `.gitignore` | your lines, at the end |
+| `.gitignore` | your lines, at the end, less one that hides a file keel brought, such as `.claude/settings.json` |
 | `README.md` | your text, in place of the first line under the title; to keep your own file instead, see the end of this section |
 | `CONTRIBUTING.md` | your own steps, as a section |
+| `CHANGELOG.md` | its versions go into `docs/internals/CHANGELOG.md` as `## [0.2.0] — 2025-02-01`, and the root file goes. Each needs its tag: `git tag v0.2.0 <commit>` for one you never tagged |
 
-Commit, and run `make setup`.
+Commit as `chore: adopt keel`, and run `make setup`.
 
 Keep your tests under `tests/`; unit tests mirror `src/` as
 `tests/unit/<package>/test_<module>.py` (CONVENTIONS §17).
@@ -356,16 +359,19 @@ Code under `src/` that starts a child process cannot import `scripts/child_env.p
 
 check_X accepts that name only while `make check-child-env-copy` is clean, which is in `check-all`. A relative import of the copy stays a finding. Without `root` the copy reads the frozen file beside it, which verification holds equal to the live policy; a call that passes `root` makes it read the `config/project.json` at that root instead, an allowlist nothing verified, so check_X refuses a call through the copy that can pass `root`: the keyword, a third positional argument, `*args` or `**kwargs`. `scripts/child_env_copy.py` deletes nothing and refuses to read or write through a symbolic link anywhere under the declared directory, and refuses a declaration under `tests/` or `scripts/`, a search root that is absolute or has a `..` part, a search root at or inside the declared directory (each root read as written and by its real location), a second home for the same import name, a name an earlier search root shadows and a directory that a search root holding it would import under a name keel's own code imports: `scripts`, or `child_env`, `config_loader` or `module_identity`, bare or under `scripts.`. The wheel carries the frozen file through the `[tool.setuptools.package-data]` line in `pyproject.toml`, and a build that leaves it out makes every child start refuse. A working-folder run, or an editable install, reads the copy where it stands, so only a non-editable install proves the shipped file is present.
 
-To back out before you merge, remove the hooks and the ignored files the gate
-made, then leave the branch. Drop `.venv` from the list if it was yours:
+When the gate is green, `git push --tags origin adopt-keel` in the clone puts the
+branch into your folder's repository and changes no file there. Merge it there,
+or push it on and open a pull request. Either way, a folder takes the result with:
 
 ```bash
-.venv/bin/pre-commit uninstall && .venv/bin/pre-commit uninstall -t commit-msg
-git clean -fdXq .venv .evidence .secret-scan wiki '*__pycache__*'
-git switch - && git branch -D adopt-keel
+git merge --ff-only --no-overwrite-ignore adopt-keel    # or origin/<branch>, after the pull request
 ```
 
-After a merge, `git revert` takes the place of the last line.
+It stops and names each ignored or untracked file keel would replace, such as a
+`.claude/settings.json` of your own; move those away first. A plain `git merge`
+or `git pull` overwrites an ignored one without a word. Then run `make setup`
+there; for a commit hook of your own it prints the command that keeps both. A
+later way back is `git revert`, with `-m 1` for a merge commit.
 
 If you keep your own `README.md`, as most projects do after its first update
 conflict, its headings are yours. Two rules of `tests/integration/test_doc_drift.py`
@@ -498,21 +504,9 @@ texts: the root file stays, and stderr says to merge the two by hand. A root
 `tests/integration/test_exit_gate.py`, part of `make test`, reads every Python
 file the structure gate walks, and that includes the scripts you wrote. It
 fails, naming the file and line, a `sys.exit`, a `raise SystemExit`, the
-builtins `exit` and `quit`, and an argparse `.exit(...)`. `os._exit` is accepted only as a call inside the child branch of a fork: in
-the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
-non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
-or `if 0 < pid:`, in the same function (or module body) as an earlier
-assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first
-name of a pair), with `pid` bound nowhere else there or in anything nested in
-it, and `os` bound only by plain imports made in the module's own scope (`import
-os`, `import os as <name>`, `import os.<sub>`; no star import in the module). The
-gate still fails the early-return form, the parent branch, a fork in another
-function, a `pid` bound twice, an `os._exit` in a def, lambda, class or helper
-the branch calls, an `import os` made only inside a def or class, a bare
-reference such as `f = os._exit`, `from os import _exit`, and every other exit
-form, the child branch included; a nested def with its own local or parameter
-named `pid` is refused on purpose. It does not judge the argument of
-`os._exit`; the full statement is in `docs/guides/limits-and-troubleshooting.md`.
+builtins `exit` and `quit`, and an argparse `.exit(...)`. `os._exit` is accepted only
+as a call inside the child branch of a fork, in the shape
+`docs/guides/limits-and-troubleshooting.md` states in full.
 No setting waives a file the structure gate walks, and `structure.excluded_trees` leaves out only a git-ignored directory git does not track. A project whose scripts end on `sys.exit(main())` is
 therefore red after the update that brings `scripts/exit_codes.py`, until each
 script is moved:

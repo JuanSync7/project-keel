@@ -10,8 +10,10 @@ rerun_proof: template-test:tests/integration/test_stamp_conflicts.py
 
 It writes only when the hunk is the document's sole conflict and both rebuilt sides
 equal git's own `--ours` and `--theirs` merges, so clean changes on both sides are
-kept. Every refusal leaves the file and the index as they were and names its reason
-on stderr. A git or write failure exits 2, and an unusable configuration 14.
+kept. A resolved file is staged, so a plain `git commit` of the merge holds both
+sides; as a `copier update` migration it stays unstaged, like every other file the
+update wrote. Every refusal leaves the file and the index as they were and names its
+reason on stderr. A git or write failure exits 2, and an unusable configuration 14.
 """
 
 # 3.6-safe and stdlib-only on purpose: copier runs this under its own
@@ -396,10 +398,11 @@ def _skip(root, rel, stages):
     return None
 
 
-def run(root):
+def run(root, stage):
     """(resolved, left, failed): the paths resolved, (path, reason) for each
-    one left, and failure messages. Raises JobError when the worklist cannot be
-    read."""
+    one left, and failure messages. A resolved path is staged as it now reads,
+    or, without *stage*, marked merged at the project's own blob. Raises
+    JobError when the worklist cannot be read."""
     resolved, left, failed = [], [], []
     staged = []
     work = sorted(unmerged(root).items())
@@ -445,19 +448,24 @@ def run(root):
         except OSError as e:
             failed.append("%s: %s" % (rel, e))
             continue
+        resolved.append(rel)
+        if stage:
+            continue
         mode, sha = stages["2"]
         null = "0" * len(sha)  # 40, or 64 in a sha256 repository
         staged.append("0 %s\t%s\0%s %s 0\t%s\0" % (null, rel, mode, sha, rel))
-        resolved.append(rel)
-    if staged:
+    if resolved:
         # One call, mode-0 removal before the stage-0 entry, as copier records
         # the stages itself; -z so no path needs quoting.
         try:
-            _git(
-                root,
-                ["update-index", "-z", "--index-info"],
-                os.fsencode("".join(staged)),
-            )
+            if stage:
+                _git(root, ["add", "--"] + resolved)
+            else:
+                _git(
+                    root,
+                    ["update-index", "-z", "--index-info"],
+                    os.fsencode("".join(staged)),
+                )
         except JobError as e:
             failed.append(
                 "%s; the markers are gone from %s but the index still lists "
@@ -498,7 +506,7 @@ def main(argv=None):
             % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     try:
-        resolved, left, failed = run(root)
+        resolved, left, failed = run(root, args.finish_with is None)
     except (JobError, PathEscape) as e:
         refusal = config_loader.refusal_cause(e)
         if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):
@@ -519,7 +527,13 @@ def main(argv=None):
             % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     if not args.quiet and (resolved or left or failed):
-        sys.stderr.write("resolved %d stamp-only conflict(s)\n" % len(resolved))
+        sys.stderr.write(
+            "resolved %d stamp-only conflict(s)%s\n"
+            % (
+                len(resolved),
+                " and staged them" if resolved and args.finish_with is None else "",
+            )
+        )
     for rel, reason in left:
         sys.stderr.write("left %s: %s\n" % (rel, reason))
     if left:

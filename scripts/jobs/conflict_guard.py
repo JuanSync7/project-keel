@@ -103,6 +103,7 @@ CLOSE = ">" * MARKER_SIZE
 # What git leaves in its directory while one of its own merges is stopped.
 _GIT_STATES = (
     "MERGE_HEAD",
+    "SQUASH_MSG",
     "CHERRY_PICK_HEAD",
     "REVERT_HEAD",
     "rebase-merge",
@@ -169,7 +170,7 @@ def conflict_line(text):
 
 
 def merge_under_way(root):
-    """True when git is stopped inside a merge, a rebase, a cherry-pick or a
+    """True when git is stopped inside a merge, a squash, a rebase, a cherry-pick or a
     revert at *root*, so its conflicts are not an update's: `copier update`
     leaves none of git's own state files. Read from the files, not asked of
     git, because the child environment may be what the conflict broke."""

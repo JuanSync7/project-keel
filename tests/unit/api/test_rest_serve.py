@@ -205,13 +205,13 @@ def test_symlinked_entry_restores_modules(
 
 @pytest.mark.parametrize("package", ["fastapi", "uvicorn"])
 def test_a_missing_package_is_backend_absent_naming_it_and_the_setup(
-    monkeypatch, capsys, package
+    serve, monkeypatch, capsys, package
 ):
     """Under --reload only the child imports fastapi, so without this the
     supervisor waits on a child that died of a traceback."""
     monkeypatch.setitem(sys.modules, package, None)
-    ended = _load_serve(_SERVE).main(["--port", "8123", "--reload"])
-    assert ended is ExitCode.BACKEND_ABSENT
+    ended = serve.main(["--port", "8123", "--reload"])
+    assert ended is ExitCode.BACKEND_ABSENT and serve.runs == []
     err = capsys.readouterr().err
     assert package + " is not installed" in err and "make setup" in err, err
 

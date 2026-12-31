@@ -1,4 +1,4 @@
 - **"Adopting keel" is a procedure.** The generate guide lists what to move into
   keel's copy of each file both repositories have, names
-  `commit_subject.adoption_boundary` for the subjects of older commits, and says
-  how to back out.
+  `commit_subject.adoption_boundary` for the subjects of older commits, and works
+  in a second clone, so your own folder is untouched until you merge.
