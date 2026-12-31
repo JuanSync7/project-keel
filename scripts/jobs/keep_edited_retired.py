@@ -719,7 +719,7 @@ def _walk_files(full, rel):
     return sorted(entries, key=lambda e: e[1]), dirs, errors
 
 
-def _prune_reason(rel, ref, keel, why):
+def _prune_reason(rel, ref, why):
     """Why a file under a pruned path stays: absent from the template, a
     render that cannot be judged, or differing bytes."""
     if why == "absent":
@@ -825,7 +825,7 @@ def _judge_prune_one(
     keel, why = _keel_render(src, template, rel, answers)
     mode_reason = _mode_reason(template, rel, heads.get(rel))
     if keel is None or is_edited(data, keel) or mode_reason:
-        reason = _prune_reason(rel, ref, keel, why)
+        reason = _prune_reason(rel, ref, why)
         if mode_reason:
             reason = "%s; it stays until you remove it (`git rm %s`)" % (
                 mode_reason,

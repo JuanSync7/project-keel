@@ -5569,7 +5569,7 @@ def _section_cites(text):
         end = m.end()
 
 
-def _citation_findings(relpath, text, files, tree, sections_of):
+def _citation_findings(relpath, text, tree, sections_of):
     errs = []
     base = posixpath.dirname(relpath)
     for m in _section_cites(text):
@@ -5664,7 +5664,7 @@ def _crossref_findings(files, tree, scan=None):
         if name.endswith(".md"):
             errs.extend(_link_findings(relpath, text, files, tree, anchors_of))
         if name in _CITING_NAMES or name.endswith(_CITING_SUFFIXES):
-            errs.extend(_citation_findings(relpath, text, files, tree, sections_of))
+            errs.extend(_citation_findings(relpath, text, tree, sections_of))
     return errs
 
 

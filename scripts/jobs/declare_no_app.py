@@ -196,11 +196,6 @@ def _runner_rules(makefile_text: str) -> List[Tuple[str, int]]:
     return sorted(found)
 
 
-def runner_targets(makefile_text: str) -> List[str]:
-    """The sorted targets whose recipes run RUNNER; expansions stay literal."""
-    return sorted({target for target, _line in _runner_rules(makefile_text)})
-
-
 def _mark_name(node):
     """`name` for a bare `pytest.mark.name`, else None (a call such as
     `pytest.mark.skipif(...)` selects nothing)."""
