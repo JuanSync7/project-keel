@@ -96,6 +96,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A computed gate table must not disappear as a skipped test.
+empty_parameter_set_mark = "fail_at_collect"
 # Test scratch goes under config/project.json tests.scratch_root (tests/conftest.py
 # moves tempfile there). "failed" removes a passed test's tmp_path at its teardown
 # and a passed session's numbered basetemp at its end, and keeps a failed test's

@@ -41,6 +41,7 @@ from typing import (
     Iterator,
     List,
     Optional,
+    Sequence,
     Set,
     Tuple,
 )
@@ -252,8 +253,8 @@ def checkout(
     `<checkout>/CORPUS_PATH`, so
     *corpus* gives the checkout and *root* gives the corpus; with neither,
     *default* is the checkout. Raises NotACheckout for both given, since two
-    choices could pair one checkout's corpus with another's files, for an
-    empty root, for a corpus that is not at some directory's CORPUS_PATH,
+    choices could pair one checkout's corpus with another's files, for a
+    blank root, for a corpus that is not at some directory's CORPUS_PATH,
     and for a corpus named that does not exist. *name* formats a checkout
     and relative path in refusals only; it never changes the read paths."""
     if root is not None and corpus is not None:
@@ -272,13 +273,14 @@ def checkout(
             ),
             "pass the checkout as the root, or its %s as the corpus" % CORPUS_PATH,
         )
-    if root == "":
+    root = None if root is None else os.fspath(root)
+    if root is not None and not root.strip():
         # abspath("") is the caller's directory and `"" or default` the
         # default: either would read a checkout the caller did not name.
         raise NotACheckout(
             "the root named is empty",
-            "root ''",
-            "pass the checkout's path, or leave the root out for %s"
+            "root %r" % root,
+            "pass the checkout's path, or leave the root (--root) out for %s"
             % name(default, ""),
         )
     if corpus is None:
@@ -382,14 +384,19 @@ def walk_markdown(
     that walked one would rewrite what the gate never judges. A directory is
     matched by its real path, not its name, so another folder of the same name
     is still walked. The caller asks once; this module imports nothing of the
-    project. The CLAUDE.md import file (is_import_stub) is never listed. A
-    directory that cannot be listed raises ChainWalkRefused."""
+    project. The CLAUDE.md import file (is_import_stub) is never listed.
+    An unlistable directory raises OSError naming it; partial walks are refused.
+    An absent directory, the root included, lists nothing."""
     left_out = _checked_leave_out(leave_out)
     if os.path.realpath(root) in left_out:
         return []
     found = []
-    refuse = functools.partial(_refuse_listing, root)
-    for dirpath, dirnames, filenames in os.walk(root, onerror=refuse):
+
+    def unreadable(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
         dirnames[:] = sorted(
             d
             for d in dirnames
@@ -608,18 +615,32 @@ def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
     return fm.get("kind") == "doc" or "form" in fm
 
 
-def docstring_meta(doc: str) -> Tuple[Dict[str, str], str]:
-    """(the title:/summary:/layer:/public_api:/owner:/visibility: lines of
-    module docstring *doc*, its first other non-blank line)."""
+def docstring_meta(
+    doc: str, keys: Sequence[str] = _DOCSTRING_KEYS
+) -> Tuple[Dict[str, str], str]:
+    """(the `key: value` lines of module docstring *doc* whose key is one of
+    *keys*, its first other non-blank line). The header block runs to the first
+    blank line. Inside it a key may have space before its colon and the last
+    occurrence wins. Below it such a spaced line is prose, as in a numpy-style
+    field list, and no line overrides a key the block states."""
     meta = {}  # type: Dict[str, str]
+    block = set()  # type: Set[str]
     first = ""
+    seen, in_block = False, True
     for line in doc.splitlines():
         s = line.strip()
         if not s:
+            in_block = in_block and not seen
             continue
-        if ":" in s and s.split(":", 1)[0] in _DOCSTRING_KEYS:
-            k, _, v = s.partition(":")
-            meta[k.strip()] = v.strip()
+        seen = True
+        head, colon, value = s.partition(":")
+        key = head.strip()
+        if colon and key in keys and (in_block or head == key):
+            if in_block:
+                block.add(key)
+            elif key in block:
+                continue
+            meta[key] = value.strip()
         elif not first:
             first = s
     return meta, first

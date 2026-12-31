@@ -1496,3 +1496,24 @@ def test_a_prune_run_after_a_carry_does_not_put_the_carried_file_back(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert exit_line.read(r.stderr).before == "", r.stderr
     assert _state(project) == first
+
+
+def test_a_kept_link_says_so_when_it_points_at_nothing(tmp_path):
+    template, project, env = _prune_setup(tmp_path, {})
+    _write(project, {"d/there.md": "rules\n"})
+    os.symlink("gone.md", str(project / "d" / "dangling"))
+    os.symlink("there.md", str(project / "d" / "live"))
+    _git(project, env, "add", "-A")
+    _git(project, env, "commit", "-qm", "two links")
+
+    r = _prune(project, env, template, "d", ref="HEAD")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = {
+        name: next(x for x in r.stderr.splitlines() if "kept d/%s: " % name in x)
+        for name in ("dangling", "live")
+    }
+    assert "it points at nothing" in lines["dangling"], r.stderr
+    assert "git rm d/dangling" in lines["dangling"], r.stderr
+    assert "points at nothing" not in lines["live"], r.stderr
+    assert os.path.islink(str(project / "d" / "dangling"))

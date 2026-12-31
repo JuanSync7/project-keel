@@ -42,14 +42,16 @@ class _CollisionRefused(ValueError):
 
 def _collected_tests(root: Path, target: Path) -> list[Path]:
     """List pytest's test files and refuse a mirror outside its collection scope."""
+    # Imported here: tomllib is stdlib from 3.11, so a module-level import sorts
+    # differently under each floor.
     try:
         import tomllib
     except ImportError:  # Python 3.10, where the `dev` extra brings tomli
         import tomli as tomllib
     project = root / "pyproject.toml"
-    config = (
-        tomllib.loads(project.read_text(encoding="utf-8")) if project.exists() else {}
-    )
+    config = {}
+    if project.exists():
+        config = tomllib.loads(project.read_text(encoding="utf-8"))
     options = config.get("tool", {}).get("pytest", {}).get("ini_options", {})
 
     def patterns(key: str, default: tuple[str, ...]) -> list[str]:

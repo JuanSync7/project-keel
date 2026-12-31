@@ -9,9 +9,10 @@ rerun: fixed-point
 rerun_proof: test:tests/integration/test_evals_gate.py
 
 Exit 0 when every suite passed, 1 on any fail, and 2 when the run was refused: the
-dataset or a schema, the call cap, an unknown model, a git that failed, or a report
-folder that is linked or that git does not ignore. A setting it cannot use is CONFIG
-and an absent live backend is BACKEND_ABSENT.
+dataset or a schema, the call cap, an unknown model, git that is unavailable inside
+a repository or fails, or a report folder that is linked or that git does not
+ignore. A setting it cannot use is CONFIG and an absent live backend is
+BACKEND_ABSENT.
 
 A red placeholder report is written first, so a crash never leaves an earlier green
 one. A live run writes its answers under `<evals.report_dir>/live-candidates/` and
@@ -28,6 +29,7 @@ import os
 import shutil
 import sys
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
@@ -53,6 +55,12 @@ from evals import (  # noqa: E402
     replay,
     run_live,
 )
+from models import using_root  # noqa: E402
+
+if TYPE_CHECKING or __package__:
+    from .module_identity import register_module
+else:
+    from module_identity import register_module
 
 # The live run's candidate lines go here, under evals.report_dir, so they share
 # its ignore rule; the directory is rebuilt whole each live run.
@@ -107,12 +115,11 @@ def _refuse_symlinks(report_dir: str, linked: Sequence[str]) -> None:
 def _unignored(root: str, paths: Sequence[str]) -> list[str]:
     try:
         return [p for p in paths if not git_tree.is_ignored(root, p)]
-    except git_tree.NoGitError:  # noqa: DROP001 -- no git is no tracked tree to dirty; a git that fails reaches the caller
-        # git is not installed, or there is no repository: no tracked tree to
-        # dirty. This guard is only about dirtying the tree; staying inside the
-        # project is git_tree.through_symlink's, which needs no git and has
-        # already run. A git that ran and failed is not caught here on purpose:
-        # git_tree.GitFailedError reaches the caller, which refuses.
+    except git_tree.NoGitError:
+        # Only repository absence proves there is no tracked tree to dirty;
+        # missing git inside one leaves the ignore rule unknown.
+        if git_tree.inside_a_repository(root):
+            raise
         return []
 
 
@@ -168,7 +175,7 @@ def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
     probes = [p if p.endswith(".json") else p + "/x.jsonl" for p in stale]
     try:
         loose = _unignored(root, probes)
-    except git_tree.GitFailedError as exc:
+    except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
         print(
             "run_evals: git could not say whether `evals.report_dir` %s is "
             "ignored (%s), so an earlier report was not removed and may still "
@@ -202,10 +209,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--mode", choices=("replay", "live"), default="replay")
     parser.add_argument(
-        "--root", default=None, help="project root (default: this file's repo)"
+        "--root",
+        type=exit_codes.path_argument,
+        default=None,
+        help="project root (default: this file's repo)",
     )
     args = parser.parse_args(argv)
-    root = os.path.abspath(args.root or _REPO)
+    if args.root == "":
+        return exit_codes.report(
+            exit_codes.ExitCode.USAGE,
+            "run_evals: --root is empty",
+            "--root",
+            "pass --root a checkout directory that exists, then rerun",
+        )
+    root = os.path.abspath(_REPO if args.root is None else args.root)
     if not os.path.isdir(root):
         return exit_codes.report(
             exit_codes.ExitCode.USAGE,
@@ -243,7 +260,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     try:
-        return _run(root, cfg, mode)
+        with using_root(root):
+            return _run(root, cfg, mode)
     except BrokenPipeError:
         # The reader of stdout went away: no report file is at fault.
         raise
@@ -293,7 +311,7 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
         guarded.append(candidates_dir + "/x.jsonl")
     try:
         loose = _unignored(root, guarded)
-    except git_tree.GitFailedError as exc:
+    except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
         return exit_codes.report(
             exit_codes.ExitCode.USAGE,
             "run_evals: git could not say whether config/project.json "
@@ -301,7 +319,7 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
             "nothing was written",
             "%s (%s)%s"
             % (config_loader.quoted(cfg.report_dir), _shown(str(exc)), earlier),
-            "repair the repository git reads here and run it again",
+            "install git, or repair the repository git reads here, and run it again",
         )
     if loose:
         return exit_codes.report(
@@ -425,6 +443,8 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
         "read the report's detail, correct what it names and run it again",
     )
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     exit_codes.finish(main())

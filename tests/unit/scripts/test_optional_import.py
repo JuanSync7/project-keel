@@ -31,6 +31,21 @@ pytestmark = pytest.mark.unit
 DECLARED = ("fastapi", "pydantic")
 
 
+def test_python_floor_metadata_is_utf8_under_an_ascii_locale(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text(
+        '# Metadata — UTF-8\n[project]\nrequires-python = ">=3.12"\n',
+        encoding="utf-8",
+    )
+    open_file = builtins.open
+
+    def ascii_default(path, *args, **kwargs):
+        kwargs.setdefault("encoding", "ascii")
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", ascii_default)
+    assert oi.required_min(str(tmp_path)) == (3, 12)
+
+
 @pytest.mark.parametrize("literal_fallback", [False, True])
 @pytest.mark.parametrize(
     "text",

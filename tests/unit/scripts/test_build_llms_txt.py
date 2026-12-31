@@ -227,11 +227,11 @@ def test_external_output_preserved(escaped, monkeypatch):
     root, outside = escaped
     (root / "config").mkdir()
     (root / "config" / "project.json").write_text("{}", encoding="utf-8")
-    sentinel = outside / "llms.txt"
+    witness = outside / "llms.txt"
     before = b"external sentinel"
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     rc = llms.main(["--root", str(root), "--out-dir", "linked"])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 

@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/doc_reviewer/.
 id: agents-doc-reviewer-agent
 created: 2026-09-02
-updated: 2026-12-09
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---
@@ -19,7 +19,7 @@ These rules are **local and authoritative** for this directory. They inherit fro
 
 ## Rules
 
-- Policy/prompt only. Invoke `scripts/` doers as **tools** via their CLI (per `agents/tools/` specs in `tools.md`); never `import` script logic. `review` is the only public symbol; keep prompt/policy in `_brain.py` private behind `__init__.py`.
+- Policy/prompt only. Invoke `scripts/` doers as **tools** via their CLI (per `agents/tools/` specs in `tools.md`); never `import` script logic. The public symbols are those listed in `__all__`; keep prompt/policy in `_brain.py` private behind `__init__.py`.
 - Get the model from `models/` (`get_model`); never name a provider. A missing model is `ModelUnavailable`, and the doers that call this agent turn it into a stated skip (exit 0).
 - Default to dry-run (`execute=False`): `review`, `retrieve` and `baseline` run so the report is real; `propose` (model) and `apply` (writes) are skipped. Editing needs `execute=True`.
 - Control flow is a neutral `Plan` (steps + edges; see `runtimes/`) executed by a `Runtime`; the dry-run effect-guard lives in the runtime, not in inline `if`s.
@@ -30,4 +30,5 @@ These rules are **local and authoritative** for this directory. They inherit fro
 
 The apply doer recovers before applying the next spec and logs recovered paths.
 A `journal_conflict: true` or `lock_busy: true` report stops the loop for
-evidence inspection or retry after the lock is released.
+evidence inspection or retry after the lock is released. A `gate_error: true`
+report stops it until the gate is repaired.

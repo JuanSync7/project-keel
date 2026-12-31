@@ -20,8 +20,10 @@ app and no accepted row it says so and exits 0.
 
 The refusal line carries npm's own diagnostic, cut to
 `dependency_audit.max_shown_chars` and then redacted, since a registry or proxy
-chooses that text. The redaction rules (a) to (e) are in the comment above the
-patterns. It writes nothing in the tree; npm writes its own per-user log and cache.
+chooses that text. The redaction rules (a) to (f) are in the comment above the
+patterns. It changes no tracked file. `make` points npm's cache at the ignored
+node_modules/.cache/npm; set `npm_config_cache` to choose another. Run without that
+variable, npm uses its own cache.
 """
 
 import argparse
@@ -40,7 +42,7 @@ import audit_dependencies_data  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import run_date  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 _BLOCK = ("dependency_audit",)
@@ -86,7 +88,8 @@ _DECLARING_FIELDS = (
 #     (c) and by (b), which reads the clause after the scheme name;
 # (b) a value after a key holding one of _SECRET_WORDS is hidden. After `=`
 #     or `:` (an assignment) it is hidden whatever it is, to the line's end
-#     or the next assignment (_NEXT_ASSIGNMENT). After whitespace or any mark
+#     or the next assignment (_NEXT_ASSIGNMENT), which (f) cuts shorter for all
+#     but `Bearer` and `Basic`. After whitespace or any mark
 #     (prose) the clause that follows is read word by word, and a word is
 #     kept only when scripts/audit_dependencies_data.py's closed vocabulary
 #     holds it, it is three marks or fewer, or it starts with a URL (a)
@@ -119,6 +122,11 @@ _DECLARING_FIELDS = (
 # the clause runs on, and after `=` or `:` the rest of the value is hidden.
 # (e) runs after (b) so a secret word inside a path has its value hidden
 # first.
+# (f) over all of these, the line is hidden from the first assignment by
+#     `=` or `:` to a name holding a secret word, or one of _KEY_PARTS as a
+#     whole part, to its end, a scheme name and realm included. The rewritten
+#     line is read the same way (_ended). The key parts are ordinary prose too, so none of
+#     them opens or ends a clause.
 # A registry or proxy chooses this text, so no pattern may backtrack more than
 # linearly. A run is bounded unless a literal fixes where it starts (a URL's
 # `://`, a separator, a quote) or it is the whole pattern, so no two open runs
@@ -224,16 +232,10 @@ _SCHEME_VALUE = re.compile(
     + _VALUE,
     re.IGNORECASE,
 )
-_SECRET_WORDS = (
-    "auth",
-    "token",
-    "password",
-    "passwd",
-    "secret",
-    "key",
-    "credential",
-    "cookie",
-)
+_SECRET_WORDS = audit_dependencies_data.SECRET_WORDS
+# Keys only as a whole name part, and only before `=` or `:` (see
+# _assigned_name_end).
+_KEY_PARTS = audit_dependencies_data.KEY_PART_WORDS
 # The scheme names (c) keeps: each is a key too, so the words after the
 # value (c) hid are judged as a clause after a secret word's are, and
 # `Bearer <hidden> <value>` shows no second value.
@@ -444,12 +446,14 @@ def _parse(argv):
     parser.add_argument(
         "apps",
         nargs="*",
+        type=path_argument,
         metavar="APP_DIR",
         help="a frontend app directory, relative to the checkout; its name is "
         "the key under dependency_audit.accepted",
     )
     parser.add_argument(
         "--report",
+        type=path_argument,
         action="append",
         default=[],
         metavar="NAME=FILE",
@@ -566,6 +570,16 @@ def _scheme_shown(match):
     )
 
 
+def _name_edge(line, at):
+    """Whether a name part may begin or end between line[at - 1] and line[at]:
+    anywhere but between two letters, and between two where the case turns
+    (`passPhrase`, `DBPwd`, but not `SIGKILL`)."""
+    left, right = line[at - 1 : at], line[at : at + 1]
+    if not (left.isalpha() and right.isalpha()):
+        return True
+    return right.isupper() and (left.islower() or line[at + 1 : at + 2].islower())
+
+
 def _key_values_shown(line):
     """*line* with the value after each secret word hidden: after `=` or `:`
     whatever it is (see _assigned_end), and in prose every word of the clause
@@ -576,16 +590,8 @@ def _key_values_shown(line):
         shown.append(line[at:end])
         assigned = _ASSIGNMENT.match(line, end)
         start = (assigned or _SPACE.match(line, end)).end()
-        if assigned and _DONE_VALUE.match(line, start):
-            at = _after_done(line, end, start, shown)
-            continue
         if assigned:
-            value_end = _assigned_end(line, start)
-            if value_end > start:
-                shown.append(line[end:start] + _HIDDEN)
-                at = value_end
-                continue
-            at = end
+            at = _assignment_shown(line, end, start, shown)
             continue
         realm = (
             match.group(0).lower() in _SCHEME_WORDS
@@ -598,6 +604,55 @@ def _key_values_shown(line):
         clause, at = _clause_shown(line, end, opened=bool(realm))
         shown.append(clause)
     return "".join(shown) + line[at:]
+
+
+def _holds_part(line, start, end):
+    """Whether the name at line[start:end] holds a key part as a whole name
+    part (see _name_edge), every part being tried at every position."""
+    return any(
+        _name_edge(line, at)
+        and any(
+            line[at : at + len(part)].lower() == part
+            and _name_edge(line, at + len(part))
+            for part in _KEY_PARTS
+        )
+        for at in range(start, end)
+    )
+
+
+def _assigned_name_end(line):
+    """Where the value starts after the first name that holds a secret word or
+    a key part and is followed by an assignment, else None. A name is a whole
+    run of letters, digits, `_`, `.` and `-`, of any length, so each is read
+    once; one closing quote may follow it, as _KEY takes after a key."""
+    start = 0
+    while start < len(line):
+        end = start
+        while end < len(line) and (line[end].isalnum() or line[end] in "_.-"):
+            end += 1
+        name = line[start:end].lower()
+        if any(word in name for word in _SECRET_WORDS) or _holds_part(line, start, end):
+            after = line[end + 1 : end + 2]
+            if line[end : end + 1] in ('"', "'") and not (
+                after.isalnum() or after == "_"
+            ):
+                end += 1
+            if assigned := _ASSIGNMENT.match(line, end):
+                return assigned.end()
+        start = max(end, start + 1)
+    return None
+
+
+def _assignment_shown(line, end, start, shown):
+    """Append to *shown* the assignment from *end*, the key's end, whose value
+    starts at *start*, with that value hidden. Returns where it ended."""
+    if _DONE_VALUE.match(line, start):
+        return _after_done(line, end, start, shown)
+    value_end = _assigned_end(line, start)
+    if value_end > start:
+        shown.append(line[end:start] + _HIDDEN)
+        return value_end
+    return end
 
 
 def _after_done(line, end, start, shown):
@@ -784,7 +839,36 @@ def _shown(text, limit):
 
 def _redacted(line):
     """*line* with every span that could carry a credential rewritten by the
-    rules above and the rest of it kept."""
+    rules above and the rest of it kept. After a secret name's assignment (see
+    _assigned_name_end) nothing is kept: the line is one `<hidden>` from there.
+    That is read on the raw line, since a rule may hide or rewrite the name.
+    What comes before is shown only as far as the rules show it both on the
+    whole line and cut there, so neither reading shows what the other hides (a
+    userinfo's `@` or a host's path may lie past the cut)."""
+    shown = _spans_shown(line)
+    cut = _assigned_name_end(line)
+    if cut is None or not line[cut:].strip():
+        return _ended(shown)
+    head = os.path.commonprefix([shown, _spans_shown(line[:cut])])
+    if head.rfind("<") > head.rfind(">"):
+        head = head[: head.rfind("<")]
+    if head.rstrip().endswith(_HIDDEN):
+        return head.rstrip()
+    # A cut that ends where the whole line's rules end adds no marker.
+    return _ended(head if head == shown else head + _HIDDEN)
+
+
+def _ended(shown):
+    """*shown*, cut at an assignment a rewrite left standing: a rule that
+    hides part of a name can leave the rest of it as a secret name."""
+    cut = _assigned_name_end(shown)
+    if cut is None or not shown[cut:].strip():
+        return shown
+    return shown[:cut] + _HIDDEN
+
+
+def _spans_shown(line):
+    """*line* with each span rules (a) to (e) name rewritten."""
     line = _URL.sub(_url_shown, line)
     line = _OTHER_URL.sub(_url_shown, line)
     line = _SCHEME_VALUE.sub(_scheme_shown, line)
@@ -977,8 +1061,9 @@ def _check_dependencies(doc, declares, patterned, where, refuse):
     total = counted.get("total") if isinstance(counted, dict) else None
     if declares and (type(total) is not int or total < 1):
         raise refuse(
-            "the report audited no dependency (metadata.dependencies.total is %r) "
-            "and the app's package.json declares some" % (total,),
+            "the report audited no dependency (metadata.dependencies.total must "
+            "be a positive integer; got %s) and the app's package.json declares some"
+            % type(total).__name__,
             where,
             "run `make fe-install` so package-lock.json holds the tree%s, then "
             "audit again"
@@ -1006,8 +1091,8 @@ def _check_counts(doc, entries, where, refuse):
         if type(counts.get(key)) is not int or counts[key] != want:
             raise _not_a_report(
                 where,
-                "metadata.vulnerabilities.%s is %r and the report holds %d such "
-                "entries" % (key, counts.get(key), want),
+                "metadata.vulnerabilities.%s must be the integer %d; got %s"
+                % (key, want, type(counts.get(key)).__name__),
                 refuse,
             )
 
@@ -1031,14 +1116,14 @@ def _findings(doc, where, refuse=_Unusable):
             if isinstance(item, str):
                 if item not in vulnerabilities:
                     raise _not_a_report(
-                        where, "a via item naming no entry: %r" % (item,), refuse
+                        where, "a via item naming no entry (str)", refuse
                     )
                 continue
             if not isinstance(item, dict):
                 raise _not_a_report(
                     where,
-                    "a via item that is neither an advisory nor a package: %r"
-                    % (item,),
+                    "a via item that is neither an advisory nor a package (%s)"
+                    % type(item).__name__,
                     refuse,
                 )
             url = item.get("url")
@@ -1047,11 +1132,15 @@ def _findings(doc, where, refuse=_Unusable):
             )
             if not config_loader.is_advisory_id(advisory):
                 raise _not_a_report(
-                    where, "a via url with no GHSA id: %r" % (url,), refuse
+                    where, "a via url with no GHSA id (%s)" % type(url).__name__, refuse
                 )
             severity = item.get("severity")
             if severity not in config_loader.AUDIT_SEVERITIES:
-                raise _not_a_report(where, "severity %r" % (severity,), refuse)
+                raise _not_a_report(
+                    where,
+                    "invalid advisory severity (%s)" % type(severity).__name__,
+                    refuse,
+                )
             package = item.get("name")
             if not isinstance(package, str) or not package:
                 raise _not_a_report(where, "a via entry with no package name", refuse)
@@ -1061,14 +1150,18 @@ def _findings(doc, where, refuse=_Unusable):
             )
         severity = entry.get("severity")
         if severity not in config_loader.AUDIT_SEVERITIES:
-            raise _not_a_report(where, "entry severity %r" % (severity,), refuse)
+            raise _not_a_report(
+                where, "invalid entry severity (%s)" % type(severity).__name__, refuse
+            )
         entries.append(severity)
     _check_counts(doc, entries, where, refuse)
     return sorted(found)
 
 
-def _judge(apps, reports, accepted, fail_at, max_review_days, today):
-    """(failure lines, listed lines) of every app's findings and every row."""
+def _judge(apps, reports, accepted, fail_at, max_review_days, today, limit):
+    """(failure lines, listed lines) of every app's findings and every row. A
+    package name and a title are the report's text, so each is bounded to
+    *limit* and redacted where its line is written; matching reads them raw."""
     floor = config_loader.AUDIT_SEVERITIES.index(fail_at)
     failures, listed = [], []
     for name in apps:
@@ -1077,13 +1170,14 @@ def _judge(apps, reports, accepted, fail_at, max_review_days, today):
         for advisory, package, severity, title in reports[name]:
             held.add((advisory, package))
             row = rows.get(advisory)
+            named, about = _shown(package, limit), _shown(title, limit)
             if row is not None and row["package"] == package:
                 listed.append(
                     "%s: accepted %s %s (%s) until %s: %s"
                     % (
                         name,
                         advisory,
-                        package,
+                        named,
                         severity,
                         row["review_by"],
                         row["reason"],
@@ -1092,13 +1186,12 @@ def _judge(apps, reports, accepted, fail_at, max_review_days, today):
             elif config_loader.AUDIT_SEVERITIES.index(severity) >= floor:
                 failures.append(
                     "%s: %s %s (%s) is at or above fail_at %s and no accepted row "
-                    "covers it: %s"
-                    % (name, advisory, package, severity, fail_at, title)
+                    "covers it: %s" % (name, advisory, named, severity, fail_at, about)
                 )
             else:
                 listed.append(
                     "%s: %s %s (%s) is below fail_at %s, so it is listed, not "
-                    "failed: %s" % (name, advisory, package, severity, fail_at, title)
+                    "failed: %s" % (name, advisory, named, severity, fail_at, about)
                 )
         for advisory, row in sorted(rows.items()):
             review_by = datetime.date.fromisoformat(row["review_by"])
@@ -1164,6 +1257,7 @@ def _run(root, args, settings, today, run_audit):
         settings["fail_at"],
         settings["max_review_days"],
         today,
+        settings["max_shown_chars"],
     )
     for line in listed:
         sys.stdout.write(line + "\n")

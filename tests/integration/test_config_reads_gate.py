@@ -14,8 +14,9 @@ cannot tell what it reads.
 
 It cannot see a file path built at run time, a file opened by another module's function,
 or a read through a subprocess or importlib. In a generated project the findings go
-through the expiring tier; in the template every one is red. The cases that plant each
-fault are in test_config_reads_gate_proof.py, which stays in the template.
+through the expiring tier; in the template every one is red.
+
+test_config_reads_gate_proof.py plants each fault and stays in the template.
 """
 
 import io
@@ -31,6 +32,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 import shell_gate  # noqa: E402
@@ -57,8 +59,8 @@ _LOADER = "scripts/config_loader.py"
 _CEILING = 5
 # Separate file and site bounds keep a reviewed exception from silently
 # admitting another reference in the same file. Generated projects ship fewer.
-_GENERIC_CEILING = 7
-_GENERIC_SITE_CEILING = 24
+_GENERIC_CEILING = 6
+_GENERIC_SITE_CEILING = 23
 # The finding tests' check ids in scripts/expiring_tier_data.py CHECKS: the
 # tier judges what each one sees (red in the template, warn-then-fail in a
 # generated project).
@@ -82,7 +84,6 @@ _UNJUDGED_FIX = (
 _UNJUDGED_RULE = ": reads the environment unjudged"
 _SHELL_FIX = "print the value with scripts/config_get.py KEY, " + _ALLOW
 _SHELL_RULE = " in shell code"
-_PATHS = config_loader.PROJECT_READS
 # A `#` that opens a word starts a shell comment, and a word opens after a
 # blank, an operator character or a backquote. One inside quotes is read as a
 # comment too, which can hide a read but never invents one.
@@ -152,7 +153,7 @@ def _test_helper(relpath, test_helpers_root):
 
 
 def direct_reads(
-    root, roots, paths, variables, search_roots, *, test_helpers_root=None
+    root, roots, paths, variables, search_roots, *, test_helpers_root=None, copies=None
 ):
     """{files, findings}: *files* the walked files, *findings* {file: [line]}
     for each direct read of a declared config file in *paths* or of a variable
@@ -162,17 +163,20 @@ def direct_reads(
     constants a path may name. Raises SourceTreeError for a walk over no root,
     no file, no declared file or no declared variable. Also judges the Python
     helpers directly under *test_helpers_root*, except conftest.py and test_*.py,
-    whose config reads and writes build fixtures."""
+    whose config reads and writes build fixtures. A file *copies*
+    (child_env_copy.current_sources) maps to the loader is the loader."""
     if not roots:
         raise st.SourceTreeError("%s: no code root to walk -- zero items" % root)
     if not paths:
         raise st.SourceTreeError("%s: no declared config file -- zero items" % root)
     if not variables:
         raise st.SourceTreeError("%s: no declared variable -- zero items" % root)
+    copies = copies or {}
     files = [
         f
         for f in st.python_files(root)
-        if (_under(f, roots) or _test_helper(f, test_helpers_root)) and f != _LOADER
+        if (_under(f, roots) or _test_helper(f, test_helpers_root))
+        and copies.get(f, f) != _LOADER
     ]
     if not files:
         raise st.SourceTreeError(
@@ -319,6 +323,7 @@ def _tree():
     if not _RESULT:
         manifest = config_loader.read(str(_ROOT))
         policy = reads_policy(manifest)
+        copies = child_env_copy.current_sources(str(_ROOT), manifest)
         result = direct_reads(
             _ROOT,
             policy["roots"],
@@ -326,9 +331,22 @@ def _tree():
             declared_variables(manifest),
             st.import_layers(_ROOT)["search_roots"],
             test_helpers_root=policy["test_helpers_root"],
+            copies=copies,
         )
-        _RESULT.update(policy=policy, **result)
+        _RESULT.update(policy=policy, copies=copies, **result)
     return _RESULT
+
+
+def _excused(policy, copies, relpath, line, lines):
+    """Whether an entry excuses *line*, one of *lines*, found in *relpath*: the
+    file's own, or the entry of the script it is a current copy of."""
+    source = copies.get(relpath, relpath)
+    if _UNJUDGED_RULE in line:
+        generic = policy["generic"]
+        entry = generic.get(relpath, generic.get(source))
+        sites = sum(_UNJUDGED_RULE in item for item in lines)
+        return entry is not None and sites == entry["sites"]
+    return relpath in policy["allowed"] or source in policy["allowed"]
 
 
 def _unexcused(rules, check):
@@ -345,13 +363,7 @@ def _unexcused(rules, check):
         for line in lines:
             if not any(rule in line for rule in rules):
                 continue
-            if _UNJUDGED_RULE in line:
-                entry = policy["generic"].get(relpath)
-                sites = sum(_UNJUDGED_RULE in item for item in lines)
-                excused = entry is not None and sites == entry["sites"]
-            else:
-                excused = relpath in policy["allowed"]
-            if not excused:
+            if not _excused(policy, tree["copies"], relpath, line, lines):
                 found.append(line)
     return expiring_tier.apply(check, found, str(_ROOT))
 
@@ -436,6 +448,9 @@ def test_the_allowlist_only_shrinks():
         "the new one through scripts/config_loader.py instead"
         % (len(allowed), _CEILING)
     )
+
+
+_PATHS = config_loader.PROJECT_READS
 
 
 def _run_date_variable():

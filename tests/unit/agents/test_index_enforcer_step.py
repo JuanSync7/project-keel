@@ -25,6 +25,18 @@ from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("root", ["", " ", "\t\n"])
+@pytest.mark.parametrize("execute", [False, True])
+def test_blank_root_is_refused_before_any_work(monkeypatch, root, execute):
+    from scripts.corpus_level import NotACheckout
+
+    runtime = Mock(side_effect=AssertionError("runtime reached"))
+    monkeypatch.setattr("agents.index_enforcer._brain.runtime_for", runtime)
+    with pytest.raises(NotACheckout, match="root named is empty"):
+        enforce(root=root, execute=execute)
+    runtime.assert_not_called()
+
+
 @pytest.mark.parametrize("resume", [False, True])
 def test_filtered_gap_is_reported_once_and_next_gap_fills(
     tmp_path, monkeypatch, resume
@@ -490,7 +502,9 @@ def test_owner_report_uses_the_corpus_under_the_agent_root(tmp_path, monkeypatch
     ]
 
 
-@pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
+@pytest.mark.parametrize(
+    "relative", [False, True, None], ids=["absolute", "relative", "pathlike"]
+)
 def test_every_tool_uses_the_absolute_agent_root(tmp_path, monkeypatch, relative):
     root = tmp_path / "rel"
     corpus = root / "wiki" / "corpus.json"
@@ -508,7 +522,10 @@ def test_every_tool_uses_the_absolute_agent_root(tmp_path, monkeypatch, relative
         )
 
     monkeypatch.setattr("agents.index_enforcer._brain._run", run)
-    report = enforce(root="rel" if relative else str(root), execute=True)
+    selected = "rel" if relative else str(root)
+    if relative is None:
+        selected = root
+    report = enforce(root=selected, execute=True)
     assert calls == [
         ["scripts/check_structure.py", "--root", str(root)],
         [
@@ -599,3 +616,27 @@ def test_unreadable_owner_report_with_failed_status_fails_the_run(
     monkeypatch.setattr("agents.index_enforcer._brain._run", run)
     with pytest.raises(ToolReportUnreadable, match="exited 1"):
         enforce(root=str(tmp_path))
+
+
+def test_every_tool_child_reads_its_limits_under_the_agent_root(tmp_path, monkeypatch):
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki/corpus.json").write_text('{"nodes": []}', "utf-8")
+    seen = []
+
+    def run_tool(argv, **kwargs):
+        seen.append((argv[1], kwargs.get("root")))
+        return Mock(returncode=0, stdout="[]", stderr="")
+
+    monkeypatch.setattr("agents.gated_edits.run_tool", run_tool)
+
+    enforce(root=str(tmp_path), execute=True)
+
+    assert seen == [
+        (tool, str(tmp_path))
+        for tool in (
+            "scripts/check_structure.py",
+            "scripts/jobs/build_corpus.py",
+            "scripts/jobs/link_corpus.py",
+            "scripts/accountability_report.py",
+        )
+    ]

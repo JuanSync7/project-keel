@@ -510,6 +510,11 @@ def _at_least_one_second(value: Any) -> bool:
     return bool(1 <= value <= _MOST_SECONDS)
 
 
+def _at_least_one_minute(value: Any) -> bool:
+    # A key in minutes is a wait in seconds once read, so it takes the same bound.
+    return bool(1 <= value <= _MOST_SECONDS / 60)
+
+
 # The most bytes a byte cap may hold: the longest a Python bytes object, and
 # so a kept stream, can be. scripts/resource_limits.py run_bounded refuses a
 # cap past it too; a refusal here names the key before a child starts.
@@ -558,7 +563,8 @@ def _options_by_adapter(value: Any) -> bool:
 def _no_parent_part(value: Any) -> bool:
     # Absolute is allowed (a farm job's local disk); `..` never is, so a
     # relative value cannot climb out of the checkout it resolves against.
-    return ".." not in str(value).replace("\\", "/").split("/")
+    text = str(value)
+    return "\0" not in text and ".." not in text.replace("\\", "/").split("/")
 
 
 # CONVENTIONS §12's owner token: one word of letters, digits and `._@-`.
@@ -751,21 +757,46 @@ def _bare_url(value: Any) -> Optional[urllib.parse.SplitResult]:
 _ORIGIN_SCHEMES = {"http": 80, "https": 443}
 
 
+def _origin_host(host: str) -> Optional[str]:
+    # *host* as a browser writes it in an origin, or None when it sends no such
+    # host. An IPv6 address is compressed and in brackets.
+    if any(char in "%,;" for char in host):
+        return None
+    if ":" not in host:
+        return host
+    try:
+        address = ipaddress.IPv6Address(host)
+    except ValueError:  # noqa: DROP001 -- not an address, so no browser sends it
+        return None
+    mapped = address.ipv4_mapped
+    if mapped is None:
+        return "[%s]" % address.compressed
+    # Browsers write the mapped form in hex; Python 3.13 compresses it dotted.
+    return "[::ffff:%x:%x]" % divmod(int(mapped), 0x10000)
+
+
 def _is_origin(value: str) -> bool:
     # The one text a browser sends as an Origin header, since the server
     # compares the two exactly: a scheme and a lower-case host, and a port only
-    # when it is not the scheme's own. A path, a trailing slash, a capital or
-    # a wildcard inside the host would match no request in silence.
+    # when it is not the scheme's own. A path, a trailing slash, a capital, a
+    # wildcard inside the host, a zero-padded port or a long form of an IPv6
+    # address would match no request in silence.
     parts = _bare_url(value)
     if parts is None or not parts.hostname or "*" in value:
         return False
     if parts.scheme not in _ORIGIN_SCHEMES or parts.path:
         return False
+    host = _origin_host(parts.hostname)
+    if host is None or parts.port == _ORIGIN_SCHEMES[parts.scheme]:
+        return False
+    sent = "%s://%s" % (parts.scheme, host)
+    if parts.port is not None:
+        sent += ":%d" % parts.port
     return (
-        value == value.lower()
-        and value.isascii()
-        and not value.endswith(":")
-        and parts.port != _ORIGIN_SCHEMES[parts.scheme]
+        value == sent
+        and value == value.lower()
+        # str.isascii is 3.7+, and a commit hook runs this file under 3.6.
+        and all(ord(char) < 128 for char in value)
     )
 
 
@@ -1345,6 +1376,18 @@ KEYS = tuple(
                 "reference fragment discovery root, folder and entry suffixes, and output/head/folder sets",
             ),
             _row(
+                ("audit", "child_timeout_seconds"),
+                "int",
+                900,
+                "the seconds one git or copier child of the project audit, or of "
+                "the template snapshot it shares with the canary, may run before "
+                "its session is ended",
+                accepts=(
+                    _at_least_one_second,
+                    "a value >= 1 and <= %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
+            _row(
                 ("audit", "max_judged_trees"),
                 "int",
                 16,
@@ -1481,9 +1524,10 @@ KEYS = tuple(
                 ("agents", "tool_max_output_bytes"),
                 "int",
                 67108864,
-                "the bytes an agent's tool child, or the MCP action server's "
-                "doer, may write to stdout or to stderr before its session is "
-                "ended and the call refused",
+                "the bytes an agent's tool child, the MCP action server's doer, "
+                "or a child of the project audit or template snapshot may write "
+                "to stdout or to stderr before its session is ended and the call "
+                "refused",
                 accepts=(
                     _one_to_most_bytes,
                     "a value >= 1 and <= %s" % _MOST_BYTES_TEXT,
@@ -1552,14 +1596,6 @@ KEYS = tuple(
                 "to its answers over copier.yml's defaults",
             ),
             _row(
-                ("canary", "python_newest"),
-                "nonempty_str",
-                "3.14",
-                "the newest Python the template's weekly run tests, beside the "
-                "requires-python floor",
-                accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
-            ),
-            _row(
                 ("canary", "scratch_root"),
                 "nonempty_str",
                 ".canary",
@@ -1567,14 +1603,17 @@ KEYS = tuple(
                 "checkout, git-ignored, or an absolute path off the system "
                 "temporary directory",
                 env="KEEL_CANARY_SCRATCH",
-                accepts=(_no_parent_part, "a path with no `..` part"),
+                accepts=(_no_parent_part, "a path with no `..` part and no NUL byte"),
             ),
             _row(
                 ("canary", "step_timeout_minutes"),
                 "int",
                 90,
                 "the minutes one canary step may run before it is killed and failed",
-                accepts=(_at_least_one, "a value >= 1"),
+                accepts=(
+                    _at_least_one_minute,
+                    "1 <= value <= " + _MOST_SECONDS_TEXT + " / 60",
+                ),
             ),
             _row(
                 ("canary", "workers"),
@@ -2073,7 +2112,7 @@ KEYS = tuple(
                 "the seconds scripts/refresh.py lets one build or check command run",
                 accepts=(_gate_timeout, "a value from 1 to %d" % _GATE_TIMEOUT_MAX),
             ),
-            # 15 s: on SIGTERM a test's handler stops the uvicorn server it
+            # 15 s: on SIGTERM the e2e harness stops the uvicorn server it
             # started, outside make's session, with SIGTERM and then SIGKILL
             # after e2e.server.stop_timeout_s (10 s); this grace must outlast
             # that, or the runner's SIGKILL ends pytest first and the server is
@@ -2205,7 +2244,7 @@ KEYS = tuple(
                 60,
                 "how long `make secrets-install` waits on the release server "
                 "before it gives up",
-                accepts=(_at_least_one, "a whole number, 1 or more"),
+                accepts=(_at_least_one_second, "1 <= value <= " + _MOST_SECONDS_TEXT),
             ),
             _row(
                 ("secrets", "scanner", "install_root"),
@@ -2213,7 +2252,10 @@ KEYS = tuple(
                 NONE,
                 "the per-user directory, outside the checkout, `make "
                 "secrets-install` installs the scanner under",
-                accepts=(_user_path, "an absolute path or one under `~/`, no `..`"),
+                accepts=(
+                    _user_path,
+                    "an absolute path or one under `~/`, no `..`, no NUL byte",
+                ),
             ),
             _row(
                 ("secrets", "scanner", "leak_exit_code"),
@@ -2674,7 +2716,7 @@ KEYS = tuple(
                 "where test scratch lives: an absolute path, `~` allowed, "
                 "outside the system temporary directory and the checkout",
                 env="KEEL_TEST_SCRATCH",
-                accepts=(_no_parent_part, "a path with no `..` part"),
+                accepts=(_no_parent_part, "a path with no `..` part and no NUL byte"),
             ),
             _row(
                 ("tests", "memory_scratch_root"),
@@ -2683,7 +2725,7 @@ KEYS = tuple(
                 "where test scratch lives when memory can hold it: an absolute "
                 "path in a memory-backed directory, `-<uid>` appended; null "
                 "leaves tests.scratch_root",
-                accepts=(_no_parent_part, "a path with no `..` part"),
+                accepts=(_no_parent_part, "a path with no `..` part and no NUL byte"),
             ),
             _row(
                 ("tests", "memory_scratch_min_free_mb"),
@@ -2724,6 +2766,16 @@ KEYS = tuple(
                 "the Python version CI installs, which must satisfy "
                 "layers.backend.python and requires-python",
                 accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
+            ),
+            _row(
+                ("toolchain", "python_next"),
+                "nonempty_str_or_null",
+                None,
+                "the optional newer Python release tested in CI; null tests no second release",
+                accepts=(
+                    _or_null(_dotted_release),
+                    "a version written MAJOR.MINOR[.PATCH]",
+                ),
             ),
             _row(
                 ("toolchain", "runner_images"),
@@ -2848,18 +2900,17 @@ KEYS = tuple(
                 ),
             ),
             _row(
-                ("transports", "grpc", "max_concurrent_calls"),
-                "int",
-                64,
-                "how many gRPC calls the server holds at once, those waiting for a "
-                "worker included; one past them is answered RESOURCE_EXHAUSTED",
-                accepts=(_at_least_one, "a value >= 1"),
-            ),
-            _row(
                 ("transports", "grpc", "workers"),
                 "int",
                 8,
                 "how many threads the gRPC transport's server answers calls on",
+                accepts=(_at_least_one, "a value >= 1"),
+            ),
+            _row(
+                ("transports", "grpc", "maximum_concurrent_rpcs"),
+                "int",
+                32,
+                "maximum simultaneous RPCs the gRPC server admits",
                 accepts=(_at_least_one, "a value >= 1"),
             ),
         ),
@@ -3616,7 +3667,12 @@ def changelog_headings(
 def checkout_name(root: str, relpath: str = "") -> str:
     """Name a checkout and an optional relative file without its host path.
     Keep the folder name so a local operator can identify the checkout."""
+    # An empty root is the current directory; a whitespace one is no folder at all.
+    # A blank folder name is quoted: report() refuses a blank message part.
+    root = os.fspath(root)
     folder = os.path.basename(os.path.abspath(root)) or "<root>"
+    if not folder.strip():
+        folder = repr(folder)
     return os.path.join(folder, relpath) if relpath else folder
 
 

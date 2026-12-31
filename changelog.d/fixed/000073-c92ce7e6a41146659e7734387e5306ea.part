@@ -1,0 +1,1 @@
+- Read the exact tool pins from the parsed `dev` extra and the ruff hook revision from its own pre-commit repository, so a comment can no longer stand in for either, and test every refusal of the full-gate option allowlist.

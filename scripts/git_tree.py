@@ -26,7 +26,9 @@ the write is not caught.
 
 git runs with the allowlisted environment and without the developer's global
 excludes file for listing calls; `read_only_argv` keeps that file and switches off
-every filter command the repository's config names.
+every filter command the repository's config names. The allowlist is this module's
+own project's; `tree_snapshot`, `repository_kind` and `inside_a_repository` also
+take `policy_root`, the project whose `child_env` policy their git calls run under.
 
 It writes nothing and decides nothing about which gates run.
 scripts/gate_evidence.py imports it under the old interpreter, so it stays 3.6-safe.
@@ -250,12 +252,12 @@ class BareRepositoryError(GitFailedError):
         )
 
 
-def inside_a_repository(root, env=None):
+def inside_a_repository(root, env=None, *, policy_root=None):
     """True when *root* is in a repository of either kind (work tree or bare):
     `repository_kind` is not NO_REPOSITORY. A caller that needs a work tree asks
     `repository_kind` and refuses a bare repository. It does not say the
     repository is readable: that is what a GitFailedError reports."""
-    return repository_kind(root, env) != NO_REPOSITORY
+    return repository_kind(root, env, policy_root=policy_root) != NO_REPOSITORY
 
 
 def _bare_signature(directory):
@@ -267,7 +269,7 @@ def _bare_signature(directory):
     )
 
 
-def repository_kind(root, env=None):
+def repository_kind(root, env=None, *, policy_root=None):
     """WORK_TREE, BARE or NO_REPOSITORY for the directory git, started in *root*
     with *env*, would search. A `.git` entry at *root* or at a directory above
     it that git would reach (the walk stops below a directory
@@ -280,16 +282,17 @@ def repository_kind(root, env=None):
     files (HEAD, objects, refs): git refusing those is a repository it cannot
     read, a GitFailedError, never "none". git not being installed is
     NO_REPOSITORY here, as the walk needs no git. *env* defaults to the
-    allowlisted environment git is given here. It does not say the repository
-    is readable: that is what a GitFailedError reports."""
+    allowlisted environment git is given here. *policy_root* names the project
+    whose child_env policy builds that environment. It does not say the
+    repository is readable: that is what a GitFailedError reports."""
     if env is None:
-        env = child_env.build_child_env()
+        env = child_env.build_child_env(**_policy(policy_root))
     current = os.path.realpath(root)
     if not os.path.lexists(os.path.join(current, ".git")) and _bare_signature(current):
-        return _bare_or_none(root, env)
+        return _bare_or_none(root, env, policy_root)
     if repository_directory(root, env) is not None:
         return WORK_TREE
-    return _bare_or_none(root, env)
+    return _bare_or_none(root, env, policy_root)
 
 
 def repository_directory(root, env=None):
@@ -320,13 +323,24 @@ def repository_directory(root, env=None):
         current = parent
 
 
-def _bare_or_none(root, env):
+def _policy(policy_root):
+    # root= is passed only when set, so a caller that patches build_child_env
+    # with a stand-in that takes no root still works.
+    return {} if policy_root is None else {"root": policy_root}
+
+
+def _bare_or_none(root, env, policy_root=None):
     """BARE when git says *root*'s repository is bare, else NO_REPOSITORY."""
     # Only the two variables that bound git's discovery are carried over, so git
     # looks where the walk looked.
     discovery = {n: env[n] for n in (_CEILINGS, _CROSS_FILESYSTEM) if n in env}
     try:
-        proc = _run(root, ("rev-parse", "--is-bare-repository"), extra_env=discovery)
+        proc = _run(
+            root,
+            ("rev-parse", "--is-bare-repository"),
+            extra_env=discovery,
+            policy_root=policy_root,
+        )
     except NoGitError:  # noqa: DROP001 -- documented: no git installed answers "none", as the walk needs none
         return NO_REPOSITORY
     if proc.returncode != 0:
@@ -355,17 +369,19 @@ def _run(
     stdin=None,
     extra_env=None,
     command=None,
+    policy_root=None,
 ):
     # Default listing calls ignore global excludes: a personal ignore must not
     # hide a change from the snapshot. Explicit commands keep their own policy.
-    # The keyword is passed only when set, so a caller that patches
+    # A keyword is passed only when set, so a caller that patches
     # build_child_env with a no-argument stand-in still works.
+    scope = _policy(policy_root)
     if extra_env:
-        env = child_env.build_child_env(extra=extra_env)
+        env = child_env.build_child_env(extra=extra_env, **scope)
     elif repo_context:
-        env = child_env.build_child_env(repo_context=True)
+        env = child_env.build_child_env(repo_context=True, **scope)
     else:
-        env = child_env.build_child_env()
+        env = child_env.build_child_env(**scope)
     try:
         return subprocess.run(  # noqa: S603 — argv list, never a shell string
             command if command is not None else ["git", *_QUIET] + list(argv),
@@ -386,22 +402,22 @@ def _run(
         raise GitFailedError(None, str(exc)) from exc
 
 
-def _failed(proc, root):
+def _failed(proc, root, policy_root=None):
     """Why a git that ran did not answer: NoRepositoryError when *root* is in no
     repository, else GitFailedError. The filesystem decides, because git's exit
     status is the same for both."""
     stderr = proc.stderr
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf-8", "replace")
-    if not inside_a_repository(root):
+    if not inside_a_repository(root, policy_root=policy_root):
         return NoRepositoryError(stderr.strip() or "git exited %d" % proc.returncode)
     return GitFailedError(proc.returncode, stderr)
 
 
-def _git(root, *argv, repo_context=False):
-    proc = _run(root, argv, repo_context=repo_context)
+def _git(root, *argv, repo_context=False, policy_root=None):
+    proc = _run(root, argv, repo_context=repo_context, policy_root=policy_root)
     if proc.returncode != 0:
-        raise _failed(proc, root)
+        raise _failed(proc, root, policy_root)
     return proc.stdout
 
 
@@ -470,6 +486,12 @@ def read_only_argv(root, *args, filter_drivers=None):
     if filter_drivers is None:
         filter_drivers = configured_filter_drivers(root)
     for name in filter_drivers:
+        if any(char in name for char in ("=", "\n", "\r", "\0")):
+            raise GitConfigError(
+                None,
+                "filter driver name cannot be represented in a git -c override",
+                message="git was not run",
+            )
         for key, value in (
             ("clean", ""),
             ("smudge", ""),
@@ -500,7 +522,7 @@ def read_only_git(root, *args, filter_drivers=None, env=None):
     return os.fsdecode(proc.stdout)
 
 
-def _digest(path):
+def _digest(path, policy_root=None):
     if os.path.islink(path):
         return "link:" + os.readlink(path)
     if os.path.isfile(path):
@@ -511,13 +533,14 @@ def _digest(path):
         return "sha:" + sha.hexdigest()
     if os.path.isdir(path):
         if os.path.lexists(os.path.join(path, ".git")):
-            return "repo:" + snapshot_digest(tree_snapshot(path))
+            nested = tree_snapshot(path, policy_root=policy_root)
+            return "repo:" + snapshot_digest(nested)
         return "dir"
     return "absent"
 
 
-def _working_state(path):
-    content = _digest(path)
+def _working_state(path, policy_root=None):
+    content = _digest(path, policy_root)
     if content == "absent":
         return content
     return "%s|mode:%o" % (content, os.lstat(path).st_mode)
@@ -530,7 +553,7 @@ def _lstat_mode(path):
         return "absent"
 
 
-def tree_snapshot(root):
+def tree_snapshot(root, *, policy_root=None):
     """Map HEAD identity and every path git status lists to their states.
 
     Path states contain the two-letter status, working content and lstat mode,
@@ -554,11 +577,24 @@ def tree_snapshot(root):
     `(HEAD branch)`. Each repository visited takes three git calls: its root,
     status with HEAD, and the whole index in one call.
     The lstat mode check is stricter than git's core.filemode and fails closed.
+    *policy_root* names the project whose child_env policy every git call here
+    runs under, nested repositories included; None is this module's own.
 
     Raises NoGitError when there is no git or no repository, and
     GitFailedError when git ran and failed for another reason or status omitted
     the branch.oid header."""
-    top = os.fsdecode(_git(root, "rev-parse", "--show-toplevel"))
+    try:
+        return _tree_snapshot(root, policy_root)
+    except (OSError, UnicodeError) as exc:
+        raise GitFailedError(
+            None, str(exc), message="cannot read tree snapshot"
+        ) from exc
+
+
+def _tree_snapshot(root, policy_root):
+    top = os.fsdecode(
+        _git(root, "rev-parse", "--show-toplevel", policy_root=policy_root)
+    )
     if top.endswith("\n"):  # noqa: FURB188 -- removesuffix needs Python 3.9; this module supports 3.6
         top = top[:-1]
     raw = _git(
@@ -569,6 +605,7 @@ def tree_snapshot(root):
         "-z",
         "--untracked-files=all",
         "--ignore-submodules=none",
+        policy_root=policy_root,
     )
     fields = raw.decode("utf-8", "surrogateescape").split("\0")
     snap = {}
@@ -605,7 +642,7 @@ def tree_snapshot(root):
         )
     index = {}
     tracked_modes = {}
-    raw_index = _git(top, "ls-files", "--stage", "-z")
+    raw_index = _git(top, "ls-files", "--stage", "-z", policy_root=policy_root)
     for entry in raw_index.decode("utf-8", "surrogateescape").split("\0"):
         state, tab, path = entry.partition("\t")
         if not tab:
@@ -618,13 +655,14 @@ def tree_snapshot(root):
         if mode == _GITLINK_MODE:
             # A gitlink git status lists already carries this state in its own key.
             if path not in codes:
-                snap[_MODE_PREFIX + path] = "gitlink|" + _working_state(full)
+                state = _working_state(full, policy_root)
+                snap[_MODE_PREFIX + path] = "gitlink|" + state
         else:
             snap[_MODE_PREFIX + path] = _lstat_mode(full)
     for path in sorted(codes):
         snap[path] = "%s|%s|index:%s" % (
             codes[path],
-            _working_state(os.path.join(top, path)),
+            _working_state(os.path.join(top, path), policy_root),
             ",".join(sorted(index.get(path, []))),
         )
     return snap

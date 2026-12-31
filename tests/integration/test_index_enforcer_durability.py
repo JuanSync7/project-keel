@@ -22,8 +22,10 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "scripts"))
 
 from agents.index_enforcer import SummaryRefused, enforce  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from models import CallCapReached, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
@@ -199,7 +201,8 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
     from scripts import accountability_report
 
     corpus = tmp_path / "wiki/corpus.json"
-    assert accountability_report.main(["--corpus", str(corpus), "--json"]) == 0
+    status = accountability_report.main(["--corpus", str(corpus), "--json"])
+    assert status == ExitCode.NOTHING_JUDGED
     captured = capsys.readouterr()
     assert json.loads(captured.out) == [] and "no corpus" in captured.err
     calls = []
@@ -207,7 +210,7 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
     def run(args, root):
         calls.append(args)
         if args[0] == "scripts/accountability_report.py":
-            return 0, captured.out, captured.err
+            return status, captured.out, captured.err
         return 0, "", ""
 
     monkeypatch.setattr(_BRAIN + "._run", run)

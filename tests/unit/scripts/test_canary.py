@@ -2,7 +2,8 @@
 title: Unit — canary (each answer set rendered fresh and as an update, then its own make verify)
 kind: tests
 layer: n/a
-summary: Tests the canary, which generates a project for each answer set, fresh and as an update, and runs that project's own checks. copier, git, make and the snapshot are replaced, so nothing is really rendered.
+summary: Tests the canary, which generates a project for each answer set, fresh and as an update, and runs that project's own checks. copier, make and the snapshot are replaced, so nothing is really rendered. git and a
+small environment probe run, in pytest's tmp_path only.
 
 The update starts from the newest released version before HEAD. A tag on HEAD itself is
 skipped, so a release is tested against the one before it. With no such tag the update
@@ -12,8 +13,12 @@ A passing project is deleted and a failing one is kept and named. Every set runs
 after a red one. Zero sets is NOTHING_JUDGED. The scratch root may not be under the
 system temporary directory, nor in the template unless git ignores it. A second run
 gives the same verdicts.
+
+The fresh path runs the README Quickstart's commands. A block that needs a shell, or
+a command or flag outside the closed list, is CONFIG before any copy.
 """
 
+import datetime
 import json
 import os
 import signal
@@ -32,6 +37,7 @@ import canary  # noqa: E402
 import run_date  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
+import optional_deps  # noqa: E402
 import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -131,6 +137,9 @@ class FakeTool(object):
                 self.running -= 1
 
 
+_ASKED_QUESTIONS = canary.asked_questions
+
+
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     """A template root holding a changelog, with the system temporary
@@ -140,6 +149,9 @@ def root(tmp_path, monkeypatch):
     (repo / "config").mkdir(parents=True)
     (repo / "docs/internals").mkdir(parents=True)
     (repo / "docs/internals/CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
+    (repo / "README.md").write_text(
+        (_ROOT / "README.md").read_text(encoding="utf-8"), encoding="utf-8"
+    )
     monkeypatch.setattr(canary, "ROOT", str(repo))
     monkeypatch.setattr(canary, "_interrupted", threading.Event())
     monkeypatch.delenv("KEEL_CANARY_SCRATCH", raising=False)
@@ -191,16 +203,69 @@ def _runner(git=None, copier=None, make=None, removed=None):
 
         shutil.rmtree(path)
 
+    make = make or FakeTool()
+    git = git or _released_git()
+
+    def command(args, cwd, log):
+        tool = git if args[0] == "git" else make
+        return tool(args[1:], cwd, log)
+
     return canary.Runner(
         copier=copier or FakeTool(),
-        git=git or _released_git(),
-        make=make or FakeTool(),
+        git=git,
+        make=make,
         remove=remove,
+        command=command,
     )
 
 
 def _lines(out):
     return [line for line in out.splitlines() if line.strip()]
+
+
+@pytest.mark.parametrize("stage", ["questions", "git", "changelog", "snapshot"])
+def test_unreadable_canary_inputs_are_refusals(root, monkeypatch, capsys, stage):
+    _config(root)
+
+    def broken(*args, **kwargs):
+        if stage == "snapshot":
+            raise canary.SnapshotError("snapshot unavailable")
+        if stage == "changelog":
+            raise PermissionError("changelog unreadable")
+        raise canary.CanaryError("input unavailable")
+
+    def no_removal(*args, **kwargs):
+        pytest.fail("a refusal must not remove any path")
+
+    monkeypatch.setattr(canary.shutil, "rmtree", no_removal)
+    if stage == "snapshot":
+        monkeypatch.setattr(canary, "snapshot_working_tree", broken)
+        result = canary._run(
+            {"answer_sets": _TWO_SETS, "step_timeout_minutes": 1},
+            ["alpha"],
+            ("update",),
+            "v0.3.0",
+            _runner(),
+            str(root / ".canary"),
+            str(root / "new-run"),
+            {},
+            datetime.date(2026, 12, 25),
+        )
+    else:
+        member = {
+            "questions": "asked_questions",
+            "git": "_scratch_fault",
+            "changelog": "_read_changelog",
+        }[stage]
+        monkeypatch.setattr(canary, member, broken)
+        result = canary.main(["--path", "update"], runner=_runner())
+    assert result is ExitCode.USAGE
+    error = capsys.readouterr().err
+    if stage == "changelog":
+        assert (
+            "docs/internals/CHANGELOG.md" in error
+            and "git could not answer" not in error
+        )
 
 
 def test_each_projects_make_uses_its_own_installed_interpreter(tmp_path, monkeypatch):
@@ -378,18 +443,16 @@ def test_each_set_and_path_prints_one_line_with_step_and_verdict(root, capsys):
         seen.add((name, path))
     assert seen == {(s, p) for s in _TWO_SETS for p in ("fresh", "update")}
 
-    make = FakeTool(red={("alpha-fresh", "fe-install"): 2})
+    make = FakeTool(red={("alpha-update", "fe-install"): 2})
     rc = canary.main([], runner=_runner(make=make))
     lines = _lines(capsys.readouterr().out)
     assert rc == ExitCode.FAILED
-    assert [ln for ln in lines if ln.startswith("alpha fresh ")][0].split(" ")[2:4] == [
-        "fe-install",
-        "fail",
-    ]
+    red = [ln for ln in lines if ln.startswith("alpha update ")][0]
+    assert red.split(" ")[2:4] == ["fe-install", "fail"]
     # The frontend steps run in every project, with or without an app: the
     # Makefile's FE_APPS decides what they install, so the canary keeps no
     # second copy of the app layout.
-    beta = [target for dest, target in make.calls if dest == "beta-fresh"]
+    beta = [target for dest, target in make.calls if dest == "beta-update"]
     assert beta == ["fe-install", "fe-browsers", "secrets-install", "verify"], beta
 
 
@@ -709,7 +772,7 @@ def test_git_error_text_naming_the_scratch_root_is_hidden(root, capsys, monkeypa
 
     monkeypatch.setattr(canary, "_scratch_fault", failing)
     _config(root, scratch_root="docs/" + _AT)
-    assert canary.main([], runner=_runner()) == ExitCode.FAILED
+    assert canary.main([], runner=_runner()) == ExitCode.USAGE
     err = capsys.readouterr().err
     assert "SENTINEL" not in err and _HIDDEN in err and "git could not answer" in err
 
@@ -724,13 +787,13 @@ def test_external_output_preserved(root, tmp_path, entry):
     run.mkdir(parents=True)
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"sentinel")
+    witness = outside / "sentinel"
+    witness.write_bytes(b"sentinel")
     if entry == "run":
         run.rmdir()
         run.symlink_to(outside, target_is_directory=True)
     else:
-        target = outside if entry == "alpha-fresh" else sentinel
+        target = outside if entry == "alpha-fresh" else witness
         (run / entry).symlink_to(target, target_is_directory=entry == "alpha-fresh")
     caught = None
     code = None
@@ -738,7 +801,7 @@ def test_external_output_preserved(root, tmp_path, entry):
         code = canary.main(["--path", "fresh"], runner=_runner())
     except OSError as exc:
         caught = exc
-    assert sentinel.read_bytes() == b"sentinel"
+    assert witness.read_bytes() == b"sentinel"
     assert code == ExitCode.CONFIG, caught
     link = run / entry if entry != "run" else run
     assert link.is_symlink()
@@ -757,8 +820,8 @@ def test_cleanup_external_output_preserved(root, tmp_path, monkeypatch):
     _config(root)
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"sentinel")
+    witness = outside / "sentinel"
+    witness.write_bytes(b"sentinel")
     original = canary.snapshot_working_tree
 
     def snapshot(template, scratch, extra, **kwargs):
@@ -773,7 +836,7 @@ def test_cleanup_external_output_preserved(root, tmp_path, monkeypatch):
         code = canary.main(["--path", "fresh"], runner=_runner())
     except OSError as exc:
         caught = exc
-    assert sentinel.read_bytes() == b"sentinel"
+    assert witness.read_bytes() == b"sentinel"
     assert code == ExitCode.CONFIG, caught
 
 
@@ -923,6 +986,279 @@ def test_a_refused_run_date_reports_the_remedy_for_its_own_cause(
     assert str(fault) in said
     assert ("edit that key" in said) is config
     assert ("evidence.run_date.env" in said) is not config
+
+
+@pytest.mark.parametrize("name", ["docs/internals/CHANGELOG.md", "copier.yml"])
+def test_an_input_that_is_not_utf8_is_refused_by_name(root, monkeypatch, capsys, name):
+    _config(root)
+    if name == "copier.yml":
+        optional_deps.importorskip("yaml", "template")
+        monkeypatch.setattr(canary, "asked_questions", _ASKED_QUESTIONS)
+    (root / name).write_bytes(b"\xff\xfe not text\n")
+
+    assert canary.main(["--path", "update"], runner=_runner()) is ExitCode.USAGE
+
+    assert name in capsys.readouterr().err
+
+
+def test_a_bad_snapshot_child_limit_is_a_config_refusal(
+    root, tmp_path, monkeypatch, capsys
+):
+    def refused(*args, **kwargs):
+        raise canary.config_loader.ConfigError(
+            None, ["config/project.json: audit.child_timeout_seconds is 0"]
+        )
+
+    monkeypatch.setattr(canary, "snapshot_working_tree", refused)
+    _config(root)
+    result = canary._run(
+        {"answer_sets": _TWO_SETS, "step_timeout_minutes": 1},
+        ["alpha"],
+        ("update",),
+        "v0.3.0",
+        _runner(),
+        str(root / ".canary"),
+        str(root / "new-run"),
+        {},
+        datetime.date(2026, 12, 25),
+    )
+    assert result is ExitCode.CONFIG
+    assert "audit.child_timeout_seconds" in capsys.readouterr().err
+
+
+# --- the fresh path runs the README Quickstart -------------------------------
+
+
+def _quickstart(*project_lines):
+    return "## Quickstart\n```bash\ncopier copy source dest\ncd dest\n%s\n```\n" % (
+        "\n".join(project_lines)
+    )
+
+
+@pytest.mark.parametrize("name", ["README.md", "README.md.jinja"])
+def test_the_checked_in_quickstart_is_a_workflow_the_canary_accepts(name):
+    commands = canary.quickstart_commands((_ROOT / name).read_text(encoding="utf-8"))
+    copy = next(args for args in commands if args[:2] == ["copier", "copy"])
+    assert copy[copy.index("--vcs-ref") + 1] == "HEAD"
+    assert ["make", "setup"] in commands
+    assert commands[-1] == ["make", "verify"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        "## Quickstart\n",
+        "## Quickstart\n```bash\n```\n",
+        "## Quickstart\n```text\ncopier copy source dest\n```\n",
+        "## Quickstart\n```bash\nmake verify\n```\n",
+        "## Quickstart\n```bash\ncopier copy source dest\ncd dest\n```\n",
+        "## Quickstart\n```bash\ncopier copy source dest\ncd dest\nmake verify\n",
+        "## Quickstart\n```bash\ncopier copy source dest\ncd other\nmake verify\n```\n",
+        _quickstart("make 'verify"),
+        _quickstart("# note \\", "make verify"),
+        _quickstart("make verify \\"),
+        _quickstart("make verify &&"),
+    ],
+)
+def test_a_quickstart_that_cannot_be_run_faithfully_is_refused(body):
+    with pytest.raises(canary.CanaryError, match="Quickstart"):
+        canary.quickstart_commands(body)
+
+
+def test_quickstart_continuations_comments_and_quoted_arguments():
+    text = (
+        "## Quickstart\n```sh\n"
+        'copier copy --trust \\\n --vcs-ref=v1 source "project space" # it\'s here\n'
+        'cd "project space"\n'
+        'git commit -q -m "first # commit" && make verify\n```\n'
+    )
+    assert canary.quickstart_commands(text) == [
+        ["copier", "copy", "--trust", "--vcs-ref=v1", "source", "project space"],
+        ["cd", "project space"],
+        ["git", "commit", "-q", "-m", "first # commit"],
+        ["make", "verify"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "python helper.py",
+        "NAME=value make setup",
+        "export NAME=value",
+        "cd ..",
+        "make",
+        "make publish",
+        "make setup verify",
+        "make setup#ignored",
+        "make setup > log",
+        "make setup | cat",
+        "make setup; git init",
+        "make -C child",
+        "make SHELL=sh",
+        "git push",
+        "git clone elsewhere",
+        "git init elsewhere",
+        "git -c alias.x='!id' x",
+        "git config --global alias.y '!id'",
+        "git add ../outside",
+        "git commit",
+        "git commit -m one --file=child",
+        "git commit -m one -q",
+        "git\xa0add -A",
+    ],
+)
+def test_only_the_closed_list_of_commands_runs_in_the_copy(line):
+    with pytest.raises(canary.CanaryError, match="Quickstart"):
+        canary.quickstart_commands(_quickstart(line, "make verify"))
+
+
+@pytest.mark.parametrize("flags", ["--answers-file x", "--data key=value", "--vcs-ref"])
+def test_copier_copy_takes_only_the_trust_and_version_flags(flags):
+    text = _quickstart("make verify").replace("copy source", "copy %s source" % flags)
+    with pytest.raises(canary.CanaryError, match="Quickstart"):
+        canary.quickstart_commands(text)
+
+
+@pytest.mark.parametrize("flags", [[], ["--vcs-ref", "v1.2.3"], ["--vcs-ref=HEAD"]])
+def test_fresh_runs_readme_commands_and_preserves_its_version(root, capsys, flags):
+    (root / "README.md").write_text(
+        "## Quickstart\n```bash\n"
+        "pipx install copier\n"
+        "copier copy --trust %s source generated\n"
+        "cd generated\n"
+        'git init && git add -A && git commit -m "first # commit"\n'
+        "make setup # install\n"
+        "make verify\n```\n" % " ".join(flags),
+        encoding="utf-8",
+    )
+    _config(root, answer_sets={"alpha": {}})
+    calls = []
+    copier = RecordingCopier()
+
+    def command(args, cwd, log):
+        calls.append((list(args), Path(cwd).name))
+        return 0, log
+
+    runner = _runner(copier=copier)._replace(command=command)
+    assert canary.main(["--path", "fresh"], runner=runner) == ExitCode.OK
+    copied = copier.argv[0]
+    assert copied[: 2 + len(flags)] == ["copy", "--trust"] + flags
+    assert ("--vcs-ref" in copied) == ("--vcs-ref" in flags)
+    assert calls == [
+        (["git", "init"], "alpha-fresh"),
+        (["git", "add", "-A"], "alpha-fresh"),
+        (["git", "commit", "-m", "first # commit"], "alpha-fresh"),
+        (["make", "setup"], "alpha-fresh"),
+        (["make", "verify"], "alpha-fresh"),
+    ]
+    captured = capsys.readouterr()
+    assert "verify pass" in captured.out
+    assert "pipx install copier: not run" in captured.err
+
+
+def test_a_red_readme_command_stops_the_ones_after_it(root, capsys):
+    _config(root, answer_sets={"alpha": {}})
+    calls = []
+
+    def command(args, cwd, log):
+        calls.append(list(args))
+        return (7 if args == ["make", "setup"] else 0), log
+
+    runner = _runner()._replace(command=command)
+    assert canary.main(["--path", "fresh"], runner=runner) == ExitCode.FAILED
+    assert calls[-1] == ["make", "setup"]
+    assert "setup fail" in capsys.readouterr().out
+
+
+def test_a_refused_readme_stops_the_run_before_any_copy(root, capsys):
+    _config(root)
+    (root / "README.md").write_text(_quickstart("make publish"), encoding="utf-8")
+    copier = RecordingCopier()
+    rc = canary.main(["--path", "fresh"], runner=_runner(copier=copier))
+    assert rc == ExitCode.CONFIG
+    assert copier.argv == []
+    assert "Quickstart" in capsys.readouterr().err
+    assert not (root / ".canary").exists()
+
+
+def _child_timeout():
+    key = ("tests", "child_timeout_seconds")
+    return canary.config_loader.resolve(
+        canary.config_loader.read(str(_ROOT)),
+        canary.config_loader.rows(key),
+        canary.config_loader.CONFIG_FILE,
+    )[key]
+
+
+def test_a_readme_command_gets_scratch_git_identity_and_repository_hooks(tmp_path):
+    extra = canary.scratch_env(str(tmp_path), datetime.date(2026, 1, 2))
+    tools = canary._bound(canary.Runner(), extra, _child_timeout())
+    repo = tmp_path / "project"
+    repo.mkdir()
+
+    def git(*args):
+        log = tmp_path / ("git-%d.log" % len(list(tmp_path.glob("git-*.log"))))
+        status, _ = tools.command(["git"] + list(args), str(repo), str(log))
+        return status, log.read_text(encoding="utf-8").strip()
+
+    assert git("init", "-q")[0] == 0
+    assert git("config", "user.name")[0] == 0
+    assert git("config", "core.excludesFile") == (0, os.devnull)
+    assert git("config", "core.hooksPath") == (1, "")
+
+
+def test_a_readme_command_sees_no_caller_interpreter_or_make_override(
+    tmp_path, monkeypatch
+):
+    names = ("PY", "MAKEFLAGS", "MAKEOVERRIDES")
+    for name in names:
+        monkeypatch.setenv(name, "caller-override")
+    tools = canary._bound(canary.Runner(), None, _child_timeout())
+    log = tmp_path / "environment.log"
+    code = "import os; print(sorted(set(%r) & set(os.environ)))" % (names,)
+    status, _ = tools.command([sys.executable, "-c", code], str(tmp_path), str(log))
+    assert status == 0
+    assert log.read_text(encoding="utf-8").strip() == "[]"
+
+
+def test_fresh_readme_commit_uses_scratch_identity_with_an_empty_home(
+    root, monkeypatch
+):
+    home = root.parent / "empty-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    for role in ("AUTHOR", "COMMITTER"):
+        for field in ("NAME", "EMAIL"):
+            monkeypatch.delenv("GIT_%s_%s" % (role, field), raising=False)
+    _config(root, answer_sets={"alpha": {}}, scratch_root=str(root.parent / "canary"))
+    commits = []
+    real_spawn = canary._spawn
+
+    def spawn(argv, cwd, log, extra, timeout):
+        if "make" in argv:
+            return 0, log
+        status, log = real_spawn(argv, cwd, log, extra, timeout)
+        if "commit" in argv:
+            commits.append(status)
+        return status, log
+
+    def copy(args, cwd, log):
+        dest = Path(args[-1])
+        dest.mkdir()
+        (dest / "generated.txt").write_text("generated\n", encoding="utf-8")
+        return 0, log
+
+    monkeypatch.setattr(canary, "_spawn", spawn)
+    runner = _runner(copier=copy)._replace(
+        git=None, command=None, remove=lambda path: None
+    )
+    rc = canary.main(["--path", "fresh"], runner=runner)
+    assert rc == ExitCode.OK
+    assert commits == [0]
+    assert list(home.iterdir()) == []
 
 
 # A step whose make starts its goal in a group of its own, as a gate does.

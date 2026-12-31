@@ -1,0 +1,3 @@
+- A generated project's own suite passes on a machine without Node.js: the
+  browser preflight test that runs the real probe now skips there, as its
+  neighbours do.

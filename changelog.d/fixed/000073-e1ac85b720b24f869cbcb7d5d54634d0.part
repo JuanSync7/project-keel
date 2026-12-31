@@ -1,0 +1,1 @@
+- check_W refuses a write guard that names an unattended variable only outside its test commands (`test`, `[`, `[[`, `case`), for example in the refusal message.

@@ -1,0 +1,1 @@
+- A structure check that adds a module global which run_checks does not reset fails a test, so no answer from one run reaches the next run in the same process.

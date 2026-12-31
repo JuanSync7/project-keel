@@ -10,7 +10,7 @@ tags: [tool, gate, make, verify]
 summary: Run one make target a gate may run (by its effect label) and report a structured pass/fail that also fails a run which changed the tree — the refactor loop's gate.
 id: tool-run-make-target
 created: 2026-07-07
-updated: 2026-12-11
+updated: 2026-12-25
 visibility: internal
 canonical: true
 tool_command: python3 scripts/run_make_target.py verify --json
@@ -75,7 +75,10 @@ of editing on top of failures. The labels are defined in
 
 ## Output
 With `--json`, `{target, ok, returncode, output, effects, changed, refused,
-timed_out, leaked, escaped, reaped}` on stdout. `timed_out` is true when make did not
+verdict, timed_out, leaked, escaped, reaped}` on stdout. `verdict` is false
+when the run could not judge the tree: it was refused, make could not be run or
+was reaped elsewhere, or the tree could not be read again. A timed out run has
+a verdict, red, when the tree could be read after it. `timed_out` is true when make did not
 finish within the limit. `leaked` lists `<pid> <command>` for each process still
 running in make's session after make exited; any entry makes the run red.
 `escaped` lists `<pid> <command>` for each process outside make's session that

@@ -527,6 +527,8 @@ def test_a_github_timeout_that_bounds_nothing_is_a_fault(tmp_path, value):
 
 
 def _github_mappings(value, path=()):
+    if not path:
+        assert isinstance(value, dict) and value, "expected a nonempty workflow mapping"
     if isinstance(value, dict):
         yield path, value
         for key, child in value.items():
@@ -534,6 +536,12 @@ def _github_mappings(value, path=()):
     elif isinstance(value, list):
         for index, child in enumerate(value):
             yield from _github_mappings(child, path + (index,))
+
+
+@pytest.mark.parametrize("document", [None, {}, [], "not a mapping"])
+def test_github_mapping_inventory_refuses_an_empty_subject(document):
+    with pytest.raises(AssertionError, match="workflow mapping"):
+        list(_github_mappings(document))
 
 
 @pytest.mark.parametrize("change", ["added", "removed"])
@@ -546,7 +554,9 @@ def test_every_github_mapping_has_a_closed_key_set(tmp_path, change):
     # key to keep the independent mutation writer faithful to GitHub's YAML.
     text = path.read_text().replace("on:", "'on':", 1)
     document = yaml.safe_load(text)
-    for parents, mapping in _github_mappings(document):
+    mappings = list(_github_mappings(document))
+    mutations = 0
+    for parents, mapping in mappings:
         keys = ["foreign-key"] if change == "added" else list(mapping)
         for key in keys:
             mutated = yaml.safe_load(text)
@@ -558,11 +568,13 @@ def test_every_github_mapping_has_a_closed_key_set(tmp_path, change):
             else:
                 del target[key]
             path.write_text("# keel-adapter: github\n" + yaml.safe_dump(mutated))
+            mutations += 1
             faults = ci_adapters.parity_faults(root)
             key_path = ".".join(map(str, parents + (key,)))
             assert any(
                 "ci.yml" in fault and "`%s`" % key_path in fault for fault in faults
             ), (change, key_path, faults)
+    assert mutations >= len(mappings), "the mapping checks judged too few mutations"
 
 
 @pytest.mark.parametrize(
@@ -1206,3 +1218,34 @@ def test_an_env_prefix_ends_only_at_a_space_or_a_tab(tmp_path, space, faults):
         '    - "%s"\n' % _ENV_STEP.replace(" make", space + "make"),
     )
     assert len(ci_adapters.parity_faults(root)) == faults
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"a: 2026-13-45\n",
+        b"a: " + b"9" * 5000 + b"\n",
+        b"a: !!bool maybe\n",
+        b"a: !!timestamp abc\n",
+        b"a: \xff\n",
+    ],
+    ids=["date", "huge-int", "bool-tag", "timestamp-tag", "not-utf-8"],
+)
+def test_a_file_the_loader_cannot_load_is_a_fault_never_an_exception(
+    tmp_path: Path, content: bytes, request: pytest.FixtureRequest
+) -> None:
+    optional_deps.importorskip("yaml", "dev")
+    if content.startswith(b"a: 999"):
+        if not hasattr(sys, "set_int_max_str_digits"):
+            pytest.skip("this interpreter converts an integer of any length")
+        # The limit is a process setting: pin it, so the file is too long here.
+        limit = sys.get_int_max_str_digits()
+        request.addfinalizer(lambda: sys.set_int_max_str_digits(limit))
+        sys.set_int_max_str_digits(4300)
+    path = tmp_path / "ci.yml"
+    path.write_bytes(content)
+
+    doc, top, node, fault = ci_adapters._load(path)
+
+    assert (doc, top, node) == (None, {}, None)
+    assert fault is not None and fault.startswith("ci.yml: ")

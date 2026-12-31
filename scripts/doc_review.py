@@ -4,6 +4,8 @@ title: doc_review — thin CLI over the doc reviewer agent
 kind: script
 layer: n/a
 summary: Reviews the documentation with the doc reviewer agent. The default dry run writes nothing and calls no model; `--execute` asks a model for edits and keeps each one only if the gate stays green. `make doc-review` runs the dry run.
+effect: writes
+rerun: unsafe
 
 `--execute` needs an approved bound: `--max-chunks` over `agents.max_model_calls`,
 or negative, is refused before the agent runs. Every call is counted, and the call
@@ -11,9 +13,9 @@ past the bound is never made.
 
 Exit 2: that refusal, a saved run made for another request or needing more calls, a
 refused or empty style-rule retrieval, or an empty `--root`. Exit 1: a tool ended at
-its limit, an unreadable tool report, an incomplete reply, or a call past the bound.
-Exit 14: a setting the config cannot give. An unavailable model is a stated skip at
-exit 0.
+its limit, an unreadable tool report, a failed model call, a loop that stops early,
+or a call past the bound. Exit 14: a setting the config cannot give. An unavailable
+model is a stated skip at exit 0.
 
 The report lists each finding never sent to the model as `withheld <id>: <why>`, and
 counts the chunks the model declined apart from the skipped ones.
@@ -36,6 +38,7 @@ import corpus_level  # noqa: E402
 import exit_codes  # noqa: E402
 import model_budget  # noqa: E402
 from agents.doc_reviewer import (  # noqa: E402
+    ApplyStopped,
     RulesRefused,
     ToolReportUnreadable,
     review,
@@ -43,11 +46,12 @@ from agents.doc_reviewer import (  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
-    ModelFailed,
+    ModelError,
     ModelUnavailable,
     RunNotApproved,
+    using_root,
 )
-from runtimes import ResumeRefused  # noqa: E402
+from runtimes import ResumeRefused, StepCapReached  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
     ChildTimedOut,
@@ -149,24 +153,30 @@ def main(argv=None):
                 exc.next_step,
             )
     try:
-        if args.execute:
-            chosen = model_budget.announce("doc_review", args.model)
-            if chosen is not None:
-                sys.stderr.write(chosen + "\n")
-        report = review(
-            execute=args.execute,
-            model=args.model,
-            gate=args.gate,
-            max_chunks=args.max_chunks,
-            root=root,
-            max_model_calls=args.max_chunks if args.execute else None,
-        )
+        with using_root(root):
+            if args.execute:
+                chosen = model_budget.announce("doc_review", args.model)
+                if chosen is not None:
+                    sys.stderr.write(chosen + "\n")
+            report = review(
+                execute=args.execute,
+                model=args.model,
+                gate=args.gate,
+                max_chunks=args.max_chunks,
+                root=root,
+                max_model_calls=args.max_chunks if args.execute else None,
+            )
     except (RunNotApproved, ResumeRefused, RulesRefused) as exc:
         what, on, next_step = exc.parts
         return exit_codes.report(
             exit_codes.ExitCode.USAGE, "doc_review: " + what, on, next_step
         )
     except ToolReportUnreadable as exc:
+        what, on, next_step = exc.parts
+        return exit_codes.report(
+            exit_codes.ExitCode.FAILED, "doc_review: " + what, on, next_step
+        )
+    except (ApplyStopped, StepCapReached) as exc:
         what, on, next_step = exc.parts
         return exit_codes.report(
             exit_codes.ExitCode.FAILED, "doc_review: " + what, on, next_step
@@ -199,7 +209,7 @@ def main(argv=None):
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
-    except ModelFailed as exc:
+    except ModelError as exc:
         return exit_codes.report(
             exit_codes.ExitCode.FAILED,
             "doc_review: model call failed",

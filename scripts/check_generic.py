@@ -3,7 +3,11 @@
 title: Generic-solution advisor
 kind: script
 layer: n/a
-summary: Read-only advisory. Flags "answer keys" - a distinctive literal a test asserts as its expected value AND hardcoded in src/ logic (the overfit-to-the-eval smell). Advisory only; never fails the build. Stdlib only; runs on Python 3.10+.
+summary: Read-only advisory for distinctive test expectations hardcoded in src/ logic, including golden tables and parametrized expectations.
+
+It reports how many files it parsed and skipped. Findings never fail it; an empty
+test or logic scan exits NOTHING_JUDGED and an unusable config exits CONFIG.
+Stdlib only; runs on Python 3.10+.
 """
 
 import argparse
@@ -75,6 +79,7 @@ _ASSERT_EQ_FUNCS = {
     "assertDictEqual",
     "assertListEqual",
 }
+_MOCK_ASSERT_FUNCS = {"assert_called_with", "assert_called_once_with"}
 
 _STR_THRESHOLD = 12
 _STR_THRESHOLD_STRICT = 8
@@ -164,8 +169,8 @@ def _docstring_ids(tree):
 
 
 def _allcaps_value_ids(tree):
-    """Node ids of values assigned to an ALL_CAPS name - naming a constant IS the
-    generic move, so its literal must not be flagged."""
+    """Node ids of a named scalar literal. A table built under a constant's name,
+    by a display or a call, can still be an answer key."""
     ids = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
@@ -181,17 +186,20 @@ def _allcaps_value_ids(tree):
         val = getattr(node, "value", None)
         if val is None:
             continue
-        # Everything inside a named constant is "named" data, at any depth.
-        for sub in ast.walk(val):
-            ids.add(id(sub))
+        # A signed number is a UnaryOp over its literal.
+        ids.add(id(getattr(val, "operand", val)))
     return ids
 
 
-def _add_expected(node, bucket, rel):
-    """Record a literal (or the one-level leaves of a container) as a test-expected value."""
+def _add_expected(node, bucket, rel, bindings, seen=frozenset()):
+    """Record nested literal leaves, resolving acyclic module-level bindings."""
     v = _literal(node)
     if v is not None:
         bucket.setdefault(v, set()).add("%s:%d" % (rel, getattr(node, "lineno", 0)))
+        return
+    if isinstance(node, ast.Name):
+        if node.id in bindings and node.id not in seen:
+            _add_expected(bindings[node.id], bucket, rel, bindings, seen | {node.id})
         return
     if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         elts = node.elts
@@ -200,62 +208,192 @@ def _add_expected(node, bucket, rel):
     else:
         return
     for e in elts:
-        ev = _literal(e)
-        if ev is not None:
-            bucket.setdefault(ev, set()).add("%s:%d" % (rel, getattr(e, "lineno", 0)))
+        _add_expected(e, bucket, rel, bindings, seen)
 
 
-def collect_expected(base):
-    """value -> {"testfile:line"} for literals a test asserts as the EXPECTED value.
+def _module_bindings(tree):
+    """Simple module-level assignments available to expectation expressions."""
+    bindings = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                bindings[target.id] = node.value
+    return bindings
 
-    Equality only: `==`/`assertEqual` operands. Membership (`in`) and identity
-    (`is`) compares are excluded - a header asserted with `in` is presentation,
-    not an answer key."""
-    expected = {}
+
+def _stated_operands(node):
+    """The expressions `node` states as expected values: the operands of an
+    asserted equality, of assertEqual, or of a mock's called-with check."""
+    if isinstance(node, ast.Assert):
+        for cmp in ast.walk(node.test):
+            if (
+                isinstance(cmp, ast.Compare)
+                and cmp.ops
+                and all(isinstance(op, ast.Eq) for op in cmp.ops)
+            ):
+                yield cmp.left
+                yield from cmp.comparators
+    elif isinstance(node, ast.Call):
+        attr = getattr(node.func, "attr", None)
+        # assertEqual-family signature is (first, second, msg=None): the message
+        # is not an expected value.
+        if attr in _ASSERT_EQ_FUNCS:
+            yield from node.args[:2]
+        elif attr in _MOCK_ASSERT_FUNCS:
+            yield from node.args
+            yield from (kw.value for kw in node.keywords)
+
+
+def _root_names(node):
+    """Names an operand reads its value from. A call's arguments are its inputs,
+    so a call contributes none."""
+    if isinstance(node, ast.Name):
+        yield node.id
+        return
+    if isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
+        children = [node.value]
+    elif isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        children = node.elts
+    elif isinstance(node, ast.Dict):
+        children = node.values
+    else:
+        return
+    for child in children:
+        yield from _root_names(child)
+
+
+def _resolve(node, bindings):
+    """Follow a chain of module-level names to the expression it is bound to."""
+    seen = set()
+    while isinstance(node, ast.Name) and node.id in bindings and node.id not in seen:
+        seen.add(node.id)
+        node = bindings[node.id]
+    return node
+
+
+def _elements(node, bindings):
+    return getattr(_resolve(node, bindings), "elts", [])
+
+
+def _read_fields(node):
+    """(name, key) for each name an operand reads: the literal subscript taken
+    straight from the name, or None when the whole value may be read."""
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+        yield node.value.id, getattr(node.slice, "value", None)
+    elif isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
+        yield from _read_fields(node.value)
+    else:
+        for name in _root_names(node):
+            yield name, None
+
+
+def _picked(cell, keys, bindings):
+    """The parts of a case *cell* under *keys*, or all of it when one key cannot
+    be found in it."""
+    node = _resolve(cell, bindings)
+    # Beside unpacking or a computed key, what a key or position holds is unknown.
+    if isinstance(node, ast.Dict):
+        hidden = not all(isinstance(k, ast.Constant) for k in node.keys)
+        table = {
+            getattr(k, "value", None): node.values[i] for i, k in enumerate(node.keys)
+        }
+    else:
+        elts = getattr(node, "elts", [])
+        hidden = any(isinstance(e, ast.Starred) for e in elts)
+        table = dict(enumerate(elts))
+    if hidden or None in keys or not keys <= set(table):
+        return [cell]
+    return [value for key, value in table.items() if key in keys]
+
+
+def _expected_cells(definition, bindings):
+    """The parametrize case values bound to a parameter that `definition` (a test
+    function or class) compares as an expected value; the rest are inputs."""
+    used = {}
+    for node in ast.walk(definition):
+        for operand in _stated_operands(node):
+            for name, key in _read_fields(operand):
+                used.setdefault(name, set()).add(key)
+    for dec in definition.decorator_list:
+        if not isinstance(dec, ast.Call):
+            continue
+        if getattr(dec.func, "attr", None) != "parametrize":
+            continue
+        args = {kw.arg: kw.value for kw in dec.keywords}
+        if dec.args:
+            args["argnames"] = dec.args[0]
+        if len(dec.args) > 1:
+            args["argvalues"] = dec.args[1]
+        argnames = _resolve(args.get("argnames"), bindings)
+        text = _literal(argnames)
+        if isinstance(text, str):
+            names = [n.strip() for n in text.split(",") if n.strip()]
+            packed = len(names) > 1
+        else:
+            names = [_literal(e) for e in getattr(argnames, "elts", [])]
+            packed = True
+        for case in _elements(args.get("argvalues"), bindings):
+            case = _resolve(case, bindings)
+            if (
+                isinstance(case, ast.Call)
+                and getattr(case.func, "attr", None) == "param"
+            ):
+                cells = case.args
+            else:
+                cells = _elements(case, bindings) if packed else [case]
+            for index, name in enumerate(names[: len(cells)]):
+                if name in used:
+                    yield from _picked(cells[index], used[name], bindings)
+
+
+def _parsed_files(base, counts):
+    """Yield readable parsed files and count every unusable candidate."""
+    counts.update(parsed=0, skipped=0)
     for path in py_files(base, ROOT):
         text = read_text(path)
-        if text is None:
-            continue
-        tree = parse(text)
+        tree = parse(text) if text is not None else None
         if tree is None:
+            counts["skipped"] += 1
             continue
+        counts["parsed"] += 1
+        yield path, text, tree
+
+
+def collect_expected(base, *, counts=None):
+    """value -> {"testfile:line"} for literals a test asserts as the EXPECTED value.
+
+    Read equality operands, mock call expectations and the parametrized values
+    of compared parameters. Membership and identity comparisons do not supply
+    expected literals."""
+    expected = {}
+    for path, _text, tree in _parsed_files(base, {} if counts is None else counts):
         rel = rel_path(path, ROOT)
+        bindings = _module_bindings(tree)
         for node in ast.walk(tree):
-            if isinstance(node, ast.Assert):
-                for cmp in ast.walk(node.test):
-                    if (
-                        isinstance(cmp, ast.Compare)
-                        and cmp.ops
-                        and all(isinstance(op, ast.Eq) for op in cmp.ops)
-                    ):
-                        _add_expected(cmp.left, expected, rel)
-                        for c in cmp.comparators:
-                            _add_expected(c, expected, rel)
-            # Not collapsed into one condition: that would orphan the comment
-            # explaining the args[:2] slice, and `elif A and B` silently
-            # reroutes non-matching calls the day an else joins this chain.
-            elif isinstance(node, ast.Call):  # noqa: SIM102 — see comment above
-                # assertEqual-family signature is (first, second, msg=None):
-                # only the two operands are expected values, never the message.
-                if getattr(node.func, "attr", None) in _ASSERT_EQ_FUNCS:
-                    for a in node.args[:2]:
-                        _add_expected(a, expected, rel)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                operands = _expected_cells(node, bindings)
+            else:
+                operands = _stated_operands(node)
+            for operand in operands:
+                _add_expected(operand, expected, rel, bindings)
     return expected
 
 
-def collect_src(base):
+def collect_src(base, *, counts=None):
     """value -> [(rel, line, suppressed)] for literals in non-data src/ logic, plus
     the locations of any reason-less `# generic-ok` pragmas (an accountability gap)."""
     occ = {}
     empty_pragmas = []
-    for path in py_files(base, ROOT):
+    counts = {} if counts is None else counts
+    for path, text, tree in _parsed_files(base, counts):
         if _is_data_module(path):
-            continue
-        text = read_text(path)
-        if text is None:
-            continue
-        tree = parse(text)
-        if tree is None:
+            counts["parsed"] -= 1
             continue
         rel = rel_path(path, ROOT)
         pragma = pragma_lines(text, _PRAGMA_RE)
@@ -275,13 +413,16 @@ def collect_src(base):
     return occ, empty_pragmas
 
 
-def find(*, strict=False):
+def find(*, strict=False, counts=None):
     """Return (findings, suppressed_count, empty_pragmas).
 
     A finding is a distinctive value present both as a test's expected value and
     hardcoded (un-suppressed) in non-data src/ logic."""
-    expected = collect_expected(os.path.join(ROOT, "tests"))
-    occ, empty_pragmas = collect_src(os.path.join(ROOT, "src"))
+    counts = {} if counts is None else counts
+    counts.update(tests={}, src={})
+    expected = collect_expected(os.path.join(ROOT, "tests"), counts=counts["tests"])
+    occ, empty_pragmas = collect_src(os.path.join(ROOT, "src"), counts=counts["src"])
+    counts["expected"] = len(expected)
     findings = []
     suppressed = 0
     for value in expected:
@@ -305,7 +446,7 @@ def find(*, strict=False):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Advisory: flag answer-key literals (a value a test asserts as "
-        "expected that is also hardcoded in src/ logic). Never fails the build."
+        "expected that is also hardcoded in src/ logic). Findings never fail it."
     )
     ap.add_argument("--json", action="store_true", help="emit findings as JSON")
     ap.add_argument(
@@ -315,14 +456,37 @@ def main(argv=None):
         "numbers (noisier; not wired into any make target)",
     )
     args = ap.parse_args(argv)
+    counts = {}
     try:
-        findings, suppressed, empty_pragmas = find(strict=args.strict)
+        findings, suppressed, empty_pragmas = find(strict=args.strict, counts=counts)
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
             "generic-solution: refused before any file was scanned",
             str(exc),
             "correct the config file it names, then run `make advise` again",
+        )
+
+    coverage = "; ".join(
+        "%s: %d parsed, %d skipped"
+        % (side, counts[side]["parsed"], counts[side]["skipped"])
+        for side in ("src", "tests")
+    )
+    if any(counts[side]["parsed"] == 0 for side in ("src", "tests")):
+        return report(
+            ExitCode.NOTHING_JUDGED,
+            "generic-solution: no comparison judged; " + coverage,
+            ROOT,
+            "provide readable Python tests and non-data src files, then rerun",
+        )
+    print(
+        "generic-solution: " + coverage + "; 1 detector",
+        file=sys.stderr if args.json else sys.stdout,
+    )
+    if not counts["expected"]:
+        print(
+            "generic-solution: the tests yield no expected values, so nothing was compared",
+            file=sys.stderr if args.json else sys.stdout,
         )
 
     if args.json:
@@ -334,12 +498,13 @@ def main(argv=None):
         print("generic-solution: suppression with no reason at %s" % loc)
 
     if not findings:
-        print("generic-solution: no hardcoded answer keys found.  (advisory)")
+        if counts["expected"]:
+            print("generic-solution: no hardcoded answer keys found.  (advisory)")
         return ExitCode.OK
 
     print(
         "generic-solution: scanning for hardcoded answer keys "
-        "(advisory; never fails the build)"
+        "(advisory; findings never fail it)"
     )
     files = set()
     for f in findings:

@@ -1,0 +1,1 @@
+- **A `backend_python` answer with an empty clause is refused at the question.** A leading, doubled or trailing comma, as in `>=3.14,`, or an answer of only spaces reached `requires-python`, which ruff cannot parse.

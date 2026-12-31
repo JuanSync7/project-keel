@@ -198,13 +198,13 @@ def test_path_loaded_rest_ignores_cached_bare_app(monkeypatch, cached):
     # A project's own routes may import src/app, so what is cached is that package.
     package = _ROOT / "src/app/__init__.py"
     cached = cached and package.is_file()
-    sentinel = rule["load_module"](str(package), "app") if cached else None
+    witness = rule["load_module"](str(package), "app") if cached else None
     module = rule["load_module"](
         str(_ROOT / "api/rest_fastapi/app.py"), "_keel_order_test_app"
     )
     assert "/health" in module.app.openapi()["paths"]
     found = sys.modules.get("app")
-    assert found is sentinel or not cached and Path(found.__file__) == package
+    assert found is witness or not cached and Path(found.__file__) == package
 
 
 @pytest.mark.parametrize(

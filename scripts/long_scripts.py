@@ -12,7 +12,7 @@ no duration is printed as `unjudged:` and counts neither way.
 Exit 0 when at least one run was judged and none is to be added, 1 when it proposes
 one, and 13 when it judged nothing. Exit 2 for an absent or conflicted manifest and
 for a durations file that is a symlink, that git would list or that is not a JSON
-object. A refused setting is 14.
+object, and for an unusable git in a repository. A refused setting is 14.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no
@@ -63,6 +63,15 @@ def _unjudged_reason(record):
         "no-capacity",
     ):
         return "outcome %s carries no duration" % record["outcome"]
+    # Well formed but for the measurement, by launch.py's own reader.
+    if (
+        isinstance(record, dict)
+        and record.get("seconds", 0) is None
+        and recorded_seconds(dict(record, seconds=0)) is not None
+    ):
+        return (
+            "outcome %s carries no measured duration (a farm run)" % record["outcome"]
+        )
     return "not a well-formed run record"
 
 
@@ -124,14 +133,16 @@ def _unsafe(root, path):
         )
     try:
         listed = not git_tree.is_ignored(root, path)
-    except git_tree.NoGitError:  # noqa: DROP001 -- with no repository nothing can commit the file, so nothing to refuse
-        # With no repository nothing can commit the file, so nothing to refuse.
-        listed = False
-    except git_tree.GitFailedError as exc:
+    except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
+        # Missing git cannot prove an existing repository ignores the records.
+        if isinstance(exc, git_tree.NoGitError) and not git_tree.inside_a_repository(
+            root
+        ):
+            return None
         return (
             "git could not say whether %s is ignored, and a failure is not an "
             "answer (%s)" % (path, exc),
-            "repair the repository git reads here and run it again",
+            "install git if missing, repair the repository it reads here and run it again",
         )
     if listed:
         return (
@@ -154,14 +165,15 @@ def main(argv=None):
         return _refuse(
             "argparse refused the arguments above", "call it as `long_scripts.py`"
         )
-    root = os.path.abspath(args.root or _DEFAULT_ROOT)
-    if not os.path.isdir(root):
+    checkout = _DEFAULT_ROOT if args.root is None else args.root
+    if not checkout or not os.path.isdir(checkout):
         return report(
             ExitCode.USAGE,
             "long_scripts: the root is not an existing directory",
-            config_loader.checkout_name(root),
+            config_loader.checkout_name(checkout),
             "pass --root a checkout directory that exists, then rerun",
         )
+    root = os.path.abspath(checkout)
     try:
         cfg = load_launcher_config(config_loader.read(root, _MANIFEST))
     except LauncherConfigError as exc:

@@ -91,6 +91,9 @@ HTML_BLOCK_TYPE_6_TAGS = (
     "ul",
 )
 
+# What ast.parse raises for a text that is not a module.
+_UNPARSEABLE = (SyntaxError, ValueError)
+
 
 def _fence_scan(
     text: str,
@@ -698,7 +701,7 @@ def docstrings(text: str) -> dict[str | None, str]:
     top-level name the one of that name's last documented definition."""
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError):  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
+    except _UNPARSEABLE:  # noqa: DROP001 -- the showcase renders an empty docstring for a module that does not parse
         return {}
     found: dict[str | None, str] = {None: ast.get_docstring(tree) or ""}
     for node in tree.body:

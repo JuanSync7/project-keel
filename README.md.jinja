@@ -64,6 +64,10 @@ For a first change, read **[`CONTRIBUTING.md`](CONTRIBUTING.md)**.
 - copier, at the version floor
   [generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) states, to
   generate or update a project.
+- shellcheck, shfmt and bats, the tools `config/project.json` `shell.linter`,
+  `shell.formatter` and `shell.test_runner` name, once the project has a shell
+  script and `shell.enabled` is `true`; keel installs none of them
+  ([shell-style.md](docs/guides/shell-style.md)).
 
 ## Quickstart
 
@@ -136,8 +140,8 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 ├── ops/            # deploy, IaC, runbooks, observability
 ├── models/         # model backends the agents/app run on (adapters + registry)
 ├── runtimes/       # agent control flow: a neutral Plan, engines as adapters
-{% if ci_pipeline != 'gitlab' -%}
-├── .github/        # CI definitions (workflows)
+{% if ci_pipeline != 'gitlab' %}├── .github/        # CI definitions (GitHub workflows)
+{% endif %}{% if ci_pipeline != 'github' %}├── .gitlab-ci.yml  # CI definition (GitLab test job)
 {% endif -%}
 ├── .agents/        # pages pinned from agent-kit, and the tool that copies them
 ├── .claude/        # agent config shared with the team (settings, skills)

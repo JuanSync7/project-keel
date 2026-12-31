@@ -1,0 +1,1 @@
+- check_K warns about a frozen-config marker comment that no class carries.

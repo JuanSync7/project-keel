@@ -66,6 +66,66 @@ def test_check_structure_hands_on_every_name_as_the_same_object():
         assert getattr(cs, old) is getattr(markdown_reader, name), name
 
 
+@pytest.mark.parametrize("end", ["", "## Next", "```\nx\n```"])
+def test_a_table_is_read_with_its_line_numbers_up_to_the_block_after_it(end):
+    text = "Prose.\n\n- A | B\n  ---|---\n  1 | 2\n" + end + "\n3 | 4\n"
+    assert markdown_reader._text_tables(text) == [
+        [(3, "A | B"), (4, "  ---|---"), (5, "  1 | 2")]
+    ]
+
+
+@pytest.mark.parametrize("prefix", ["", "> ", "> > "])
+@pytest.mark.parametrize("border", ["", "|"])
+@pytest.mark.parametrize(
+    "row, expected",
+    [
+        ("` | visible | `", "` | visible | `"),
+        ("`` | visible | ``", "`` | visible | ``"),
+        ("` | `hidden` | `", "` |          | `"),
+        (
+            r"left | `hidden\|still hidden` | right",
+            "left | " + " " * len(r"`hidden\|still hidden`") + " | right",
+        ),
+        (r"`hidden\\|visible | `", r"`hidden\\|visible | `"),
+    ],
+)
+def test_table_code_spans_stay_in_their_cells(prefix, border, row, expected):
+    header = prefix + border + "Left ` | Middle | ` Right" + border
+    delimiter = prefix + border + "---|---|---" + border
+    text = "\n".join([header, delimiter, prefix + border + row + border, ""])
+    wanted = "\n".join([header, delimiter, prefix + border + expected + border, ""])
+    prose = markdown_reader.prose_lines(text)
+    assert prose == wanted.split("\n")
+    assert [len(line) for line in prose] == [len(line) for line in text.split("\n")]
+
+
+@pytest.mark.parametrize("prefix", ["", "> "])
+def test_table_rows_cannot_pair_backticks_with_other_rows_or_prose(prefix):
+    lines = [
+        "Before `outside",
+        prefix + "Left|Right",
+        prefix + "---|---",
+        prefix + "`first|visible",
+        prefix + "last`",
+        "",
+        "after` prose",
+    ]
+    assert markdown_reader.prose_lines("\n".join(lines)) == lines
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("before `left | right` after", "before                after"),
+        ("before `left\nright` after", "before      \n       after"),
+        ("> before `left\n> right` after", "> before      \n         after"),
+        ("Left|Right\n---\n`left | right`", "Left|Right\n---\n              "),
+    ],
+)
+def test_code_spans_outside_tables_keep_their_scope(text, expected):
+    assert markdown_reader.prose_lines(text) == expected.split("\n")
+
+
 def test_the_corpus_build_takes_every_reader_name_from_the_reader():
     tree = ast.parse((_ROOT / "scripts/jobs/build_corpus.py").read_text("utf-8"))
     taken = {

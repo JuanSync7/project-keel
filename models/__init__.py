@@ -7,6 +7,9 @@ summary: What the agents and the app import to talk to a model: `get_model(name)
 `choose_model` says which model a name means and whether it was the default.
 `approve_resume` and `approve_same_flags` hold a saved run to what was approved.
 RedactedText marks a reply that must not be scored.
+
+ModelError (a RuntimeError) is a failed model call. IncompleteReply (an unfinished reply) and
+ModelStartError (no start) are its subclasses.
 """
 
 from .budget import (
@@ -27,10 +30,11 @@ from .budget import (
 from .contracts import (
     IncompleteReply,
     ModelBackend,
-    ModelFailed,
+    ModelError,
     ModelStartError,
     ModelUnavailable,
 )
+from .limits import using_root
 from .redaction import HIDDEN, RedactedText, declared_secrets, redact
 from .registry import ModelChoice, choose_model, get_model, list_models, model_identity
 
@@ -42,7 +46,7 @@ __all__ = [
     "IncompleteReply",
     "ModelBackend",
     "ModelChoice",
-    "ModelFailed",
+    "ModelError",
     "ModelMeter",
     "ModelStartError",
     "ModelUnavailable",
@@ -62,4 +66,5 @@ __all__ = [
     "list_models",
     "model_identity",
     "redact",
+    "using_root",
 ]

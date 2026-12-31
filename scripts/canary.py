@@ -15,6 +15,12 @@ conflict fails the step `update`. The sets are config/project.json
 `canary.answer_sets`; a key copier.yml does not ask is refused, because copier would
 ignore it and render the default.
 
+The fresh path runs the shell block under README.md `## Quickstart`, from
+`copier copy` to `make verify`. A block that needs a shell, or holds a command outside
+`quickstart_commands`' closed list, is CONFIG before anything renders. A command
+before the copy is named on stderr and never run. The update path gives its project
+its own `.venv` before the first make command.
+
 The checkout is snapshotted once, uncommitted edits included. Every set runs, also
 after a red one, each step within `canary.step_timeout_minutes`. A passing project
 is deleted; a failing one is kept beside its log. `--set` and `--path` choose the
@@ -89,10 +95,11 @@ _RELEASE = re.compile(r"^## \[(\d+\.\d+\.\d+)\] — (\d{4}-\d{2}-\d{2})\s*$")
 
 # Every callable is (args, cwd, log) -> (status, log): copier and make take
 # their own arguments, git its subcommand and arguments, and each appends the
-# child's output to *log*. remove(path) deletes a passing project. A None field
-# is the real tool, bound to the run's environment and step timeout.
+# child's output to *log*. command takes a whole argv of the README Quickstart.
+# remove(path) deletes a passing project. A None field is the real tool, bound to
+# the run's environment and step timeout.
 Runner = collections.namedtuple(
-    "Runner", "copier git make remove", defaults=(None, None, None, None)
+    "Runner", "copier git make remove command", defaults=(None,) * 5
 )
 
 # What a CI job log shows of a failed project's own log: a red pytest run's short
@@ -104,8 +111,137 @@ _Result = collections.namedtuple("_Result", "name path step verdict log elapsed 
 
 class CanaryError(Exception):
     """A question about the template checkout got no usable answer: git
-    exited with a status that means neither yes nor no, or copier.yml could
-    not be read."""
+    exited with a status that means neither yes nor no, copier.yml could
+    not be read, or the canary cannot run the README Quickstart as written."""
+
+
+# What the Quickstart may run in the generated project: nothing that reaches
+# beyond the copy or downloads what the update path does not already.
+_README_TARGETS = (
+    "setup",
+    "verify",
+    "fe-install",
+    "fe-browsers",
+    "secrets-install",
+)
+
+
+def _quickstart_shell(text):
+    """The lines of the first shell fence under the one Quickstart heading."""
+    lines = text.splitlines()
+    if lines.count("## Quickstart") == 1:
+        body = lines[lines.index("## Quickstart") + 1 :]
+        for index, line in enumerate(body):
+            if line.startswith("## "):
+                break
+            if line.startswith("```"):
+                fence = body[index + 1 :]
+                if line[3:] in ("bash", "sh", "shell") and "```" in fence:
+                    return fence[: fence.index("```")]
+                break
+    raise CanaryError("README Quickstart needs one heading and a whole shell fence")
+
+
+def _words(line):
+    """The words of one shell line, its comment dropped and `&&` its own word.
+    Nothing is expanded or run by a shell, so any other shell syntax stays a
+    word that the closed list refuses."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    # A `#` inside a word is part of the word to a shell; shlex would cut there.
+    lexer.commenters = ""
+    words = []
+    try:
+        word = lexer.get_token()
+        while word is not None and not word.startswith("#"):
+            words.append(word)
+            word = lexer.get_token()
+    except ValueError as exc:
+        raise CanaryError("README Quickstart has invalid shell quoting") from exc
+    return words
+
+
+def _commands(lines):
+    """The argv lists of *lines*: continuations joined, `&&` chains split."""
+    commands, pending = [], ""
+    for line in lines:
+        pending += line
+        if (len(pending) - len(pending.rstrip("\\"))) % 2:
+            # A shell ends a comment at the newline; joining would hide a line.
+            if "#" in pending:
+                raise CanaryError("README Quickstart continues a comment")
+            pending = pending[:-1] + " "
+            continue
+        command = []
+        words = _words(pending)
+        for word in words + ["&&"] if words else []:
+            if word != "&&":
+                command.append(word)
+                continue
+            if not command:
+                raise CanaryError("README Quickstart has an empty command")
+            commands.append(command)
+            command = []
+        pending = ""
+    if pending:
+        raise CanaryError("README Quickstart has an unfinished continuation")
+    return commands
+
+
+def _copy_is_closed(args):
+    """Whether `copier copy` has a source, a destination and no flag but
+    --trust and the version."""
+    flags, ends = args[2:-2], args[-2:]
+    if len(args) < 4 or any(word.startswith("-") for word in ends):
+        return False
+    while flags:
+        if flags[0] == "--trust" or flags[0].startswith("--vcs-ref="):
+            flags = flags[1:]
+        elif flags[0] == "--vcs-ref" and len(flags) > 1:
+            flags = flags[2:]
+        else:
+            return False
+    return True
+
+
+def _runs_in_the_copy(args):
+    """Whether *args* is one of the commands allowed after `cd`. The list names
+    what is allowed, since make and git both have options that run a shell."""
+    if args[0] == "make":
+        return len(args) == 2 and args[1] in _README_TARGETS
+    if args[0] != "git":
+        return False
+    rest = args[1:]
+    if rest[1:2] == ["-q"]:
+        rest = rest[:1] + rest[2:]
+    return rest in (["init"], ["add", "-A"]) or (
+        len(rest) == 3 and rest[:2] == ["commit", "-m"]
+    )
+
+
+def quickstart_commands(text):
+    """The commands of README *text*'s Quickstart, or CanaryError. One
+    `copier copy`, then `cd` into its destination, then the closed list,
+    ending with `make verify`. What precedes the copy is returned to be
+    named, never run."""
+    commands = _commands(_quickstart_shell(text))
+    copies = [i for i, args in enumerate(commands) if args[:2] == ["copier", "copy"]]
+    if len(copies) != 1:
+        raise CanaryError("README Quickstart needs exactly one copier copy")
+    copy, after = commands[copies[0]], commands[copies[0] + 1 :]
+    if not _copy_is_closed(copy) or after[:1] != [["cd", copy[-1]]]:
+        raise CanaryError(
+            "README Quickstart needs copier copy [--trust] [--vcs-ref REF] "
+            "SOURCE DEST, then cd DEST"
+        )
+    if not all(_runs_in_the_copy(args) for args in after[1:]):
+        raise CanaryError(
+            "README Quickstart may run after cd only make %s, git init, "
+            "git add -A and git commit -m" % "|".join(_README_TARGETS)
+        )
+    if commands[-1] != ["make", "verify"]:
+        raise CanaryError("README Quickstart must end with make verify")
+    return commands
 
 
 def asked_questions(root):
@@ -124,7 +260,7 @@ def asked_questions(root):
     try:
         with open(path, encoding="utf-8") as fh:
             data = yaml.safe_load(fh)
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise CanaryError("%s: %s" % (path, exc)) from exc
     if not isinstance(data, dict):
         raise CanaryError("%s: the top level is not a mapping" % path)
@@ -227,6 +363,23 @@ def _spawn(argv, cwd, log, extra, timeout):
 def _bound(runner, extra, timeout):
     """*runner* with each None field replaced by the real tool."""
     installed = set()
+    readme_extra = extra
+    if extra and "GIT_CONFIG_GLOBAL" in extra:
+        source = extra["GIT_CONFIG_GLOBAL"]
+        target = confined_entry(
+            os.path.dirname(source), "quickstart-gitconfig", refuse_link=True
+        )
+        # `make setup` installs the hooks, and pre-commit refuses to while any
+        # hooksPath is set; the identity and the rest of the isolation stay.
+        with open(source, encoding="utf-8") as fh:
+            lines = fh.readlines()
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.writelines(
+                line
+                for line in lines
+                if line.partition("=")[0].strip().lower() != "hookspath"
+            )
+        readme_extra = dict(extra, GIT_CONFIG_GLOBAL=target)
 
     def copier(args, cwd, log):
         return _spawn(
@@ -261,11 +414,19 @@ def _bound(runner, extra, timeout):
             installed.add(cwd)
         return _spawn(["make", "PY=%s" % venv] + list(args), cwd, log, extra, timeout)
 
+    def command(args, cwd, log):
+        # PY is in the allowlist (make_targets.gate_vars); a reader has none, and
+        # one here would replace the .venv `make setup` builds and uses.
+        return _spawn(
+            ["/usr/bin/env", "-u", "PY"] + list(args), cwd, log, readme_extra, timeout
+        )
+
     return Runner(
         copier=runner.copier or copier,
         git=runner.git or git,
         make=runner.make or make,
         remove=runner.remove or shutil.rmtree,
+        command=runner.command or command,
     )
 
 
@@ -336,10 +497,13 @@ def _marked(dest):
 class _Pair(object):
     """One set and path: its steps, run in order until one fails."""
 
-    def __init__(self, name, path, run, snap, answers, tag, tools, lock, boundary):
+    def __init__(
+        self, name, path, run, snap, answers, tag, tools, lock, boundary, quickstart
+    ):
         self.name, self.path, self.run = name, path, run
         self.snap, self.answers, self.tag = snap, answers, tag
         self.tools, self.lock = tools, lock
+        self.quickstart = quickstart
         self.boundary = boundary
         # The entries this run opens, appends to or removes, not what a link
         # there reaches: a link planted in the run would otherwise lead a
@@ -430,20 +594,50 @@ class _Pair(object):
                 fh.write("canary: the update left a conflict hunk in %s\n" % marked)
         return status == 0 and not listed.strip("\0\n ") and marked is None
 
+    def _quickstart(self):
+        """The README Quickstart, from its `copier copy` to its last command."""
+        cwd, copied = self.run, False
+        for args in self.quickstart:
+            if args[:2] == ["copier", "copy"]:
+                # The README's flags, so copier resolves the version a reader
+                # gets; the source, destination and answers are the canary's.
+                copied, tool, step = True, "copier", "copy"
+                args = args[1:-2] + [
+                    "--defaults",
+                    "--data-file",
+                    self.answers,
+                    self.snap,
+                    self.dest,
+                ]
+            elif not copied:
+                _say(
+                    self.lock,
+                    "%s: not run because it installs outside the scratch folder"
+                    % " ".join(shlex.quote(arg) for arg in args),
+                )
+                continue
+            elif args[0] == "cd":
+                cwd = self.dest
+                continue
+            else:
+                tool = "command"
+                step = "commit" if args[0] == "git" else args[1]
+            if not self._call(tool, step, args, cwd):
+                return False
+        return True
+
     def steps(self):
         if self.path == "fresh":
-            if not (self._copy("HEAD") and self._commit("chore: canary fresh render")):
-                return False
-        else:
-            if not (
-                self._copy(self.tag)
-                and self._commit("chore: canary render of %s" % self.tag)
-            ):
-                return False
-            if not self._update_is_clean():
-                return False
-            if not self._commit("chore: canary update to HEAD"):
-                return False
+            return self._quickstart()
+        if not (
+            self._copy(self.tag)
+            and self._commit("chore: canary render of %s" % self.tag)
+        ):
+            return False
+        if not self._update_is_clean():
+            return False
+        if not self._commit("chore: canary update to HEAD"):
+            return False
         # The frontend targets exit 0 in a project with no frontend app: the
         # Makefile's FE_APPS is the one statement of where apps live. The secret
         # scanner comes before verify, whose history scan is BACKEND_ABSENT
@@ -559,7 +753,7 @@ def main(argv=None, runner=None):
         asked = asked_questions(ROOT)
     except CanaryError as exc:
         return report(
-            ExitCode.FAILED,
+            ExitCode.USAGE,
             "the template's copier.yml could not be read",
             str(exc),
             "install the template extra (pip install -e '.[template]') or fix "
@@ -600,6 +794,19 @@ def main(argv=None, runner=None):
         )
     paths = PATHS if args.path == "both" else (args.path,)
 
+    quickstart = None
+    if "fresh" in paths:
+        try:
+            with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+                quickstart = quickstart_commands(fh.read())
+        except (OSError, UnicodeError, CanaryError) as exc:
+            return report(
+                ExitCode.CONFIG,
+                "the README Quickstart is refused",
+                "README.md: %s" % config_loader.shown(str(exc), bare=True),
+                "restore a Quickstart shell block the canary can run, then rerun",
+            )
+
     raw = settings["scratch_root"]
     scratch = os.path.realpath(os.path.join(ROOT, os.path.expanduser(raw)))
     timeout = settings["step_timeout_minutes"] * 60
@@ -612,15 +819,23 @@ def main(argv=None, runner=None):
         else "config/project.json canary.scratch_root"
     )
     try:
+        changelog = _read_changelog(settings["path"]) if "update" in paths else None
+    except (OSError, UnicodeError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "the changelog cannot be read",
+            "%s: %s" % (settings["path"], config_loader.shown(str(exc), bare=True)),
+            "restore a readable file there (config/project.json changelog.path), "
+            "then rerun",
+        )
+    try:
         fault = _scratch_fault(scratch, query.git)
         tag = (
-            previous_tag(_read_changelog(settings["path"]), query.git, ROOT)
-            if "update" in paths
-            else None
+            previous_tag(changelog, query.git, ROOT) if changelog is not None else None
         )
     except (CanaryError, OSError) as exc:
         return report(
-            ExitCode.FAILED,
+            ExitCode.USAGE,
             "git could not answer about the template checkout",
             "%s: %s" % (ROOT, config_loader.shown(str(exc), bare=True)),
             "run the canary from a keel git checkout",
@@ -660,7 +875,14 @@ def main(argv=None, runner=None):
         # removed every kept project with it.
         run = confined_entry(scratch, run_id, refuse_link=True)
         lock_path = confined_entry(scratch, run_id + ".lock", refuse_link=True)
-        for name in ("template", "cache", "tmp", "gitconfig", "copier-settings.yml"):
+        for name in (
+            "template",
+            "cache",
+            "tmp",
+            "gitconfig",
+            "quickstart-gitconfig",
+            "copier-settings.yml",
+        ):
             confined_path(scratch, os.path.join(run, name))
         outputs = {}
         for name in chosen:
@@ -700,10 +922,23 @@ def main(argv=None, runner=None):
                 reason,
                 "wait for an active run to finish, or repair the scratch lock path",
             )
-        return _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today)
+        return _run(
+            settings,
+            chosen,
+            paths,
+            tag,
+            runner,
+            scratch,
+            run,
+            outputs,
+            today,
+            quickstart,
+        )
 
 
-def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
+def _run(
+    settings, chosen, paths, tag, runner, scratch, run, outputs, today, quickstart=None
+):
     """Render and judge the selected pairs while main holds their run-id lock."""
     sets = settings["answer_sets"]
     timeout = settings["step_timeout_minutes"] * 60
@@ -724,7 +959,15 @@ def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
     # its own repository, git run in it finds the checkout, which ignores every
     # file there: the render's stamping task then sees no document to stamp.
     extra["GIT_CEILING_DIRECTORIES"] = run
-    tools = _bound(runner or Runner(), extra, timeout)
+    try:
+        tools = _bound(runner or Runner(), extra, timeout)
+    except PathEscape as exc:
+        return report(
+            ExitCode.CONFIG,
+            "the canary scratch outputs are refused",
+            config_loader.shown(str(exc), bare=True),
+            "keep scratch outputs inside canary.scratch_root",
+        )
     inside = _under(scratch, os.path.realpath(ROOT))
     try:
         snap, not_checked = snapshot_working_tree(
@@ -737,10 +980,18 @@ def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
         )
     except SnapshotError as exc:
         return report(
-            ExitCode.FAILED,
+            ExitCode.USAGE,
             "the template checkout could not be snapshotted",
             str(exc),
             "fix the checkout's git state, then rerun",
+        )
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.CONFIG,
+            "the snapshot's child limits are refused",
+            "; ".join(exc.lines),
+            "fix config/project.json audit.child_timeout_seconds or "
+            "agents.tool_max_output_bytes, then rerun",
         )
     lock = threading.Lock()
     for item in not_checked:
@@ -754,7 +1005,18 @@ def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
             with open(answers, "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(sets[name], sort_keys=True) + "\n")
             pairs.extend(
-                _Pair(name, path, run, snap, answers, tag, tools, lock, scratch)
+                _Pair(
+                    name,
+                    path,
+                    run,
+                    snap,
+                    answers,
+                    tag,
+                    tools,
+                    lock,
+                    scratch,
+                    quickstart,
+                )
                 for path in paths
             )
     except PathEscape as exc:

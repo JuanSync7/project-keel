@@ -6,8 +6,9 @@ summary: Tests how each document, module and function in the search index gets i
 
 A real owner anywhere above beats the default. A node that names no owner stays unowned.
 A README that cannot be read leaves the owner unknown (null) rather than guessed. The
-accountability report counts the default apart from owned and unowned. A refused default
-ends the job as CONFIG.
+accountability report counts the default apart from owned and unowned. Its `--json`
+lists unowned and unknown rows, and on an absent corpus it ends as NOTHING_JUDGED. A
+refused default ends the job as CONFIG.
 """
 
 import json
@@ -31,12 +32,10 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
-def test_absent_corpus_is_success_with_a_readable_json_report(
-    tmp_path, capsys, as_json
-):
+def test_absent_corpus_has_no_json_verdict(tmp_path, capsys, as_json):
     path = tmp_path / "absent.json"
     args = ["--corpus", str(path)] + (["--json"] if as_json else [])
-    assert ar.main(args) == ExitCode.OK
+    assert ar.main(args) == (ExitCode.NOTHING_JUDGED if as_json else ExitCode.OK)
     captured = capsys.readouterr()
     if as_json:
         assert captured.out == "[]\n"
@@ -45,6 +44,32 @@ def test_absent_corpus_is_success_with_a_readable_json_report(
         assert "no corpus at %s" % path in captured.out
         assert captured.err == ""
     assert not path.exists()
+
+
+@pytest.mark.parametrize("source", [[], ["frontmatter"], {}, {"name": "frontmatter"}])
+def test_mistyped_owner_sources_are_unknown_and_reported(tmp_path, capsys, source):
+    row = {"node_id": "unknown", "kind": "doc", "path": "a.md", "owner_source": source}
+    corpus = {"nodes": [row]}
+    assert ar.unknown(corpus) == [row]
+    path = tmp_path / "corpus.json"
+    path.write_text(json.dumps(corpus), encoding="utf-8")
+    assert ar.main(["--corpus", str(path)]) == ExitCode.OK
+    assert "1 of 1 nodes name no owner source" in capsys.readouterr().out
+
+
+def test_json_includes_unknown_owner_gaps(tmp_path, capsys):
+    rows = [
+        {"node_id": "missing", "kind": "doc", "path": "missing.md"},
+        {"node_id": "none", "kind": "doc", "path": "none.md", "owner_source": "none"},
+        {"node_id": "held", "owner_source": "default"},
+    ]
+    path = tmp_path / "corpus.json"
+    path.write_text(json.dumps({"nodes": rows}), encoding="utf-8")
+    assert ar.main(["--corpus", str(path), "--json"]) == ExitCode.OK
+    assert {row["node_id"] for row in json.loads(capsys.readouterr().out)} == {
+        "missing",
+        "none",
+    }
 
 
 _DEFAULT = "ops"

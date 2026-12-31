@@ -374,6 +374,14 @@ def main(argv=None):
             "frontend app directories. Installs nothing.\n"
         )
         return ExitCode.OK
+    for app in apps:
+        if not app.strip():
+            return report(
+                ExitCode.USAGE,
+                "doctor: an app argument is blank",
+                config_loader.shown(app),
+                "pass a frontend app directory, then rerun `make doctor`",
+            )
     try:
         config_loader.read(ROOT)
     except config_loader.ConfigError as exc:

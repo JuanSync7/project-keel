@@ -1,0 +1,1 @@
+- The realness gate follows called local helpers, module usefixtures marks, literal dynamic fixture requests and imported fixtures, `*` imports and `name=` fixtures included, and tiers direct pytest MonkeyPatch use as mock; fixture cycles continue lookup in outer scopes, and a `*` import it cannot read fails the gate.

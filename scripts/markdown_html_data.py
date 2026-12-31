@@ -1,6 +1,6 @@
 """
 title: CommonMark HTML block vocabulary
-summary: The fixed CommonMark 4.6 type-6 tag names scripts/markdown_reader.py blanks blocks by; imports, reads and writes nothing. This grammar data is not project policy (CONVENTIONS section 18).
+summary: The fixed CommonMark 0.31.2 section 4.6 type-6 tag names (https://spec.commonmark.org/0.31.2/#html-blocks) scripts/markdown_reader.py blanks blocks by; imports, reads and writes nothing. This grammar data is not project policy (CONVENTIONS section 18).
 """
 
 # A tuple literal stays usable by the 3.6 hook and file-free job closure.
@@ -56,7 +56,6 @@ HTML_BLOCK_TYPE_6_TAGS = (
     "param",
     "search",
     "section",
-    "source",
     "summary",
     "table",
     "tbody",

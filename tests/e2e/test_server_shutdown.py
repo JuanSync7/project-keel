@@ -17,7 +17,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -55,7 +54,7 @@ def _wait_for_probe(proc, url, config, log):
             with opener.open(url, timeout=config["request_timeout_s"]) as resp:
                 if resp.status == 200:
                     return
-        except (urllib.error.URLError, OSError):  # noqa: DROP001 -- not listening yet: keep polling until the deadline
+        except OSError:  # noqa: DROP001 -- not listening yet: keep polling until the deadline
             pass
         time.sleep(config["probe_interval_s"])
     pytest.fail(

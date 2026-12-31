@@ -1,0 +1,1 @@
+- The project audit lists a file under a folder it cannot search, and a pipe, socket or device, as not checked instead of treating the first as deleted and dropping the second without a word.

@@ -1,0 +1,1 @@
+- Raise `IncompleteReply` for a blank synthesized wiki answer instead of returning it as the answer.

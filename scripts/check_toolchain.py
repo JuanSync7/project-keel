@@ -3,7 +3,7 @@
 title: check_toolchain — the configured Node major, and the versions CI installs
 kind: script
 layer: n/a
-summary: Checks that the installed Node has the major version config/project.json `toolchain` asks for, before npm installs anything. The mode `versions` prints the Node and Python versions for CI to install.
+summary: Checks that the installed Node has the major version config/project.json `toolchain` asks for, before npm installs anything. The mode `versions` prints the Node and Python versions for CI to install, and `python_next` when `toolchain.python_next` is set.
 
 A wrong, absent or unreadable Node is FAILED, a refused setting is CONFIG and an
 unknown mode is USAGE. The CI step appends the printed lines to `$GITHUB_OUTPUT`, so
@@ -28,8 +28,11 @@ from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
-_KEYS = (("toolchain", "node_major"), ("toolchain", "python"))
-_NEWEST = ("canary", "python_newest")
+_KEYS = (
+    ("toolchain", "node_major"),
+    ("toolchain", "python"),
+    ("toolchain", "python_next"),
+)
 _NODE = ["node", "--version"]
 # `node --version` prints `v<major>.<minor>.<patch>`, a pre-release or build
 # suffix after it (Node's documented release format). 3.6 has no stdlib version
@@ -55,14 +58,14 @@ def _parse(argv):
         "mode",
         choices=("node", "versions"),
         help="node: refuse a Node whose major is not toolchain.node_major; "
-        "versions: print node=<major> and python=<version> for $GITHUB_OUTPUT.",
+        "versions: print node=<major>, python=<version>, and python_next=<version> when set for $GITHUB_OUTPUT.",
     )
     parser.add_argument(
         "--python",
-        choices=("configured", "floor", "newest"),
+        choices=("configured", "floor"),
         default="configured",
-        help="which Python `versions` prints: toolchain.python, the "
-        "requires-python floor or canary.python_newest.",
+        help="which Python `versions` prints: toolchain.python or the "
+        "requires-python floor.",
     )
     return parser.parse_args(argv)
 
@@ -119,9 +122,8 @@ def main(argv=None, runner=None, loaded=None):
     try:
         if loaded is None:
             loaded = config_loader.read(ROOT)
-        keys = _KEYS + ((_NEWEST,) if args.python == "newest" else ())
         values = config_loader.resolve(
-            loaded, config_loader.rows(*keys), config_loader.CONFIG_FILE
+            loaded, config_loader.rows(*_KEYS), config_loader.CONFIG_FILE
         )
     except config_loader.ConfigError as exc:
         return report(
@@ -131,12 +133,12 @@ def main(argv=None, runner=None, loaded=None):
             "fix the toolchain block of config/project.json, then rerun",
         )
     major, python = values[_KEYS[0]], values[_KEYS[1]]
-    if args.python == "newest":
-        python = values[_NEWEST]
-    elif args.python == "floor":
+    if args.python == "floor":
         python = "%d.%d" % check_python_version.required_min(ROOT)
     if args.mode == "versions":
         sys.stdout.write("node=%d\npython=%s\n" % (major, python))
+        if values[_KEYS[2]] is not None:
+            sys.stdout.write("python_next=%s\n" % values[_KEYS[2]])
         return ExitCode.OK
     return _node(major, _run if runner is None else runner)
 

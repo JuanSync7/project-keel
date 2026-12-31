@@ -17,10 +17,80 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import run_evals  # noqa: E402
-from evals import DatasetError, load_config, load_suites  # noqa: E402
+from evals import ConfigError, DatasetError, load_config, load_suites  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+def test_explicit_empty_root_is_refused_before_loading_or_removing_reports(
+    monkeypatch, capsys
+):
+    calls = []
+    monkeypatch.setattr(run_evals, "load_config", lambda root: calls.append(root))
+    monkeypatch.setattr(run_evals, "_remove_stale", lambda *args: calls.append(args))
+    with pytest.raises(SystemExit) as refused:
+        run_evals.main(["--root", ""])
+    assert refused.value.code == ExitCode.USAGE
+    assert calls == []
+    assert "--root" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["replay", "live"])
+@pytest.mark.parametrize("refused_config", [False, True])
+def test_missing_git_inside_a_repository_preserves_previous_artifacts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    *,
+    refused_config: bool,
+) -> None:
+    (tmp_path / ".git").mkdir()
+    cfg = replace(load_config(str(_ROOT)), report_dir="reports")
+    report = tmp_path / "reports" / (mode + ".json")
+    candidate = tmp_path / "reports/live-candidates/suite.jsonl"
+    candidate.parent.mkdir(parents=True)
+    report.write_text('{"result":"pass"}\n', encoding="utf-8")
+    candidate.write_text("previous candidates\n", encoding="utf-8")
+    before = {path: path.read_bytes() for path in (report, candidate)}
+
+    def config(_root: str):
+        if refused_config:
+            raise ConfigError(
+                "invalid eval config", report_dir=cfg.report_dir, in_config=True
+            )
+        return cfg
+
+    monkeypatch.setattr(run_evals, "load_config", config)
+    monkeypatch.setenv("PATH", str(tmp_path / "no-git"))
+
+    code = run_evals.main(["--root", str(tmp_path), "--mode", mode])
+
+    assert code == (ExitCode.CONFIG if refused_config else ExitCode.USAGE)
+    assert all(path.exists() for path in before)
+    assert {path: path.read_bytes() for path in before} == before
+    assert "git is not installed" in capsys.readouterr().err
+    assert set((tmp_path / "reports").rglob("*")) == {
+        report,
+        candidate.parent,
+        candidate,
+    }
+
+
+def test_missing_git_outside_a_repository_still_writes_a_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = replace(load_config(str(_ROOT)), report_dir="reports")
+    suites = load_suites(cfg, str(_ROOT))
+    monkeypatch.setattr(run_evals, "load_config", lambda _root: cfg)
+    monkeypatch.setattr(run_evals, "load_suites", lambda *_args: suites)
+    monkeypatch.setenv("PATH", str(tmp_path / "no-git"))
+
+    assert run_evals.main(["--root", str(tmp_path)]) == ExitCode.OK
+    assert (
+        json.loads((tmp_path / "reports/replay.json").read_bytes())["result"] == "pass"
+    )
 
 
 def test_help_describes_the_command_without_module_metadata(capsys) -> None:

@@ -1,0 +1,3 @@
+- A generated project that writes the packaged child-environment copy (`packaged_child_env.path`) passes
+  the config-reads, pattern-allowlist and settings environment-variable gates on it. A copy that verifies as current takes its source's
+  allowance; an edited or stale one is judged as the project's own code.

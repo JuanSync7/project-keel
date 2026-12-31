@@ -10,7 +10,7 @@ tags: [runtime, orchestration, control-flow, agents]
 summary: Execute an agent's control flow as a neutral Plan — engines (in-process, LangGraph) are adapters behind one contract.
 id: runtimes-readme
 created: 2026-06-22
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -71,6 +71,7 @@ the later items that are not `writes`.
 **State writes.** An ordinary step's in-place additions, replacements, deletions
 and nested mutations count as state updates on both engines.
 Its returned dict is merged over those mutations; `None` adds no update.
+Any other ordinary-step result raises `TypeError`, naming the step and the type.
 A pause preserves the mutations and restarts the step on resume.
 A raised body error propagates without saving the failed step's state.
 A mid-step exception or process kill leaves the last snapshot for retry.
@@ -191,6 +192,8 @@ with instructions to remove the checkpoint to start afresh.
 created exclusively with mode `0600` and `O_NOFOLLOW`, then replaced atomically.
 Both engines check `max_steps` before each Plan step; a cap of one permits
 exactly one step, including its effects and checkpoint.
+The step past the cap raises `StepCapReached`.
+A resume with no checkpoint raises `ResumeRefused`.
 The constructor argument overrides `config/project.json` `runtimes.max_steps`;
 both engines share its reader and validator in `runtimes/_inprocess.py`.
 An invalid argument raises `ValueError`; invalid configuration raises

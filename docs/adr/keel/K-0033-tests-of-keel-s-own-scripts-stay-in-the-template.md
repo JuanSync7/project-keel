@@ -134,10 +134,12 @@ and check_T and check_V refuse a path that is not on disk.
 **Status of this section:** proposed; the maintainer has not ruled on it. It
 applies the decision above to more tests and says what that costs a project.
 
-- **Four more gates are split, and one more module stays behind.** They are the
-  gates `test_empty_selection.py`, `test_evals_gate.py`,
-  `test_install_sources_gate.py` and `test_external_waiver_gate.py`, and
-  `test_model_call_deadline.py`. A project's `make verify` runs 97 fewer tests.
+- **One more gate is split, a split gate loses two more cases, and one more module
+  stays behind.** They are `test_evals_gate.py` (35 cases leave),
+  `test_empty_selection.py` (2) and `test_model_call_deadline.py` (21). A project's
+  `make verify` runs 58 fewer tests than one rendered from commit 3248f6cb, minimal
+  or default. That commit had already split the empty-selection, install-source and
+  external-waiver gates, so their cases are not in the 58.
 - **A test that runs a recipe of the project's own Makefile ships when no other
   shipped test catches the fault it plants**, though the input is made up. Two
   such tests stay for that reason: a frontend target that hides npm's failure
@@ -147,11 +149,12 @@ applies the decision above to more tests and says what that costs a project.
   says that its own files pass keel's gates. It does not say that a gate still
   catches a fault, or that the eval run or the model adapter behaves:
   - on its machine and operating system. keel's CI runs on Ubuntu alone;
-  - on its Python. keel's CI runs every test on `toolchain.python` at each push. Each
-    week it runs the unit tests, the `test_*_proof.py` modules and the deadline tests
-    on the oldest and the newest Python (`.github/workflows/canary.yml`). It infers the
-    releases between, and the other integration modules left behind run on
-    `toolchain.python` alone;
+  - on its Python. keel's CI runs every test on `toolchain.python` at each push, and on
+    `toolchain.python_next` for each pull request and each push to main
+    (`.github/workflows/python-next.yml`). Each week it runs the unit tests, the
+    `test_*_proof.py` modules and the deadline tests on the oldest Python
+    (`.github/workflows/canary.yml`). It infers the releases between, and the other
+    integration modules left behind do not run on the oldest;
   - after an edit to a tool, to `tests/conftest.py` or to a test helper.
 
 Rejected: a line that tells a project it edited a shipped tool.

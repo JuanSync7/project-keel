@@ -32,6 +32,7 @@ __all__ = [
     "fail",
     "finish",
     "passthrough",
+    "path_argument",
     "report",
 ]
 
@@ -165,6 +166,9 @@ def _failure_text(code, what, on, next_step):
     if code is ExitCode.OK:
         raise ValueError("report is for a failure; return ExitCode.OK itself")
     _require_parts(what, on, next_step)
+    what, on, next_step = (
+        " ".join(part.splitlines()) for part in (what, on, next_step)
+    )
     return _LINE % (what, on, next_step)
 
 
@@ -268,6 +272,20 @@ def report(code, what, on, next_step, stream=None):
     else:
         (sys.stderr if stream is None else stream).write(text)
     return code
+
+
+def path_argument(value):
+    """An argparse `type=` for an argument that names a file or directory:
+    *value* unchanged. A blank one raises, so argparse names the flag and exits
+    USAGE: `abspath("")` and `Path("")` both mean the current directory, which
+    the caller did not name."""
+    if not os.fspath(value).strip():
+        raise ValueError("a blank value names no path")
+    return value
+
+
+# argparse words its refusal with the type's name: "invalid non-blank path value".
+path_argument.__name__ = "non-blank path"
 
 
 def passthrough(returncode):

@@ -53,6 +53,11 @@ optional transports (`grpc`, `edge_nginx`), the optional surfaces
 copier copy --trust --vcs-ref HEAD --defaults --data project_name=my_service --data frontend_stack=none gh:JuanSync7/project-keel my-project
 ```
 
+With a floor of 3.14 or newer, ruff holds every Python file under `scripts/`,
+your own included, to `py313` syntax and formatting (`pyproject.toml`,
+`tool.ruff.per-file-target-version`); a script that needs newer syntax goes
+elsewhere, for example under `src/`.
+
 `--trust` is required. The template runs a task as it renders: it stamps
 every document's `updated:` with the generation day, so the project passes its
 own freshness gate on its first commit, and copier refuses a template that runs
@@ -204,7 +209,7 @@ exactly the files this judgment says arrive.
 | `tests/unit/scripts` `tests/unit/agents` `tests/unit/test_*.py` | never | the tests of keel's own scripts, agents and test helpers, which keel's suite ran at the `_commit` you record; each place is yours for tests of your own, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_check_twins_gate.py` `tests/integration/test_advisories.py` `tests/integration/test_check_structure_manifest_refusal.py` `tests/integration/test_excluded_trees_walkers.py` `tests/integration/test_gate_scan_work.py` `tests/integration/test_config_loader_read.py` `tests/integration/test_root_config_discovery.py` | never | the tests of keel's structure checks and advisors; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_doc_restamp.py` `tests/integration/test_edited_retired_files.py` `tests/integration/test_exit_codes_cli.py` `tests/integration/test_exit_codes_through_make.py` `tests/integration/test_finish_update.py` `tests/integration/test_launcher.py` `tests/integration/test_refactor_doers.py` `tests/integration/test_refactor_refusals.py` `tests/integration/test_refresh.py` `tests/integration/test_secret_scan.py` `tests/integration/test_setup_and_doctor.py` `tests/integration/test_stamp_conflicts.py` `tests/integration/test_update_without_app.py` `tests/integration/test_requirement_traceability.py` | never | the tests of keel's jobs and command-line scripts; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
-| `tests/integration/test_agent_resume_approval.py` `tests/integration/test_doc_reviewer.py` `tests/integration/test_evals_live_stub.py` `tests/integration/test_index_enforcer_durability.py` `tests/integration/test_model_call_deadline.py` `tests/integration/test_practice_refactor.py` | never | the tests of the agents keel ships, of the time limit its model adapter keeps, and of its live eval run; `tests/integration/test_agent_spend_cap_gate.py` and `tests/integration/test_evals_gate.py` arrive and judge yours, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_agent_resume_approval.py` `tests/integration/test_agent_stop_exits.py` `tests/integration/test_doc_reviewer.py` `tests/integration/test_evals_live_stub.py` `tests/integration/test_index_enforcer_durability.py` `tests/integration/test_model_call_deadline.py` `tests/integration/test_practice_refactor.py` | never | the tests of the agents keel ships, of the time limit its model adapter keeps, and of its live eval run; `tests/integration/test_agent_spend_cap_gate.py` and `tests/integration/test_evals_gate.py` arrive and judge yours, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_changed_tests_loop.py` `tests/integration/test_fast_selection.py` `tests/integration/test_gate_evidence_alongside.py` `tests/integration/test_gate_evidence_record.py` `tests/integration/test_local_recipe_guards.py` `tests/integration/test_preflight.py` `tests/integration/test_write_guard.py` | never | the tests of the recipes keel's Makefile ships; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_child_process_environment.py` `tests/integration/test_hermetic_git_clone.py` `tests/integration/test_isolation_gate.py` `tests/integration/test_live_server.py` `tests/integration/test_live_server_launcher.py` `tests/integration/test_makefile_copy.py` `tests/integration/test_scratch_root_gate.py` `tests/integration/test_script_copy.py` | never | the tests of keel's test helpers and of its pytest guards; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_atomic_write_gate.py` `tests/integration/test_doc_index.py` `tests/integration/test_edit_policy_docs.py` `tests/integration/test_ignore_patterns.py` `tests/integration/test_isolation_docs.py` `tests/integration/test_shell_style_sample.py` | never | hold keel's own documents and writers to keel's own code; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
@@ -225,6 +230,8 @@ exactly the files this judgment says arrive.
 | `tests/suite_shards.py` | never | deals out keel's suite for that workflow |
 | `tests/integration/test_suite_shards.py` | never | a test of that workflow |
 | `tests/integration/test_corpus_ranking.py` | never | asks keel's own corpus questions about keel |
+| `tests/integration/test_python_next_wiring.py` | never | a test of keel's additional Python release job |
+| `.github/workflows/python-next.yml` | never | keel's release coverage; generated projects choose their own |
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |
 | `src/frontend` | not when `frontend_stack` is `none` | no frontend |
@@ -235,6 +242,7 @@ exactly the files this judgment says arrive.
 | `api/grpc` | only when `transports` has `grpc` | an optional transport |
 | `tests/unit/api/test_grpc_server.py` | only when `transports` has `grpc` | the test of that transport's server |
 | `api/edge_nginx` | only when `transports` has `edge_nginx` | an optional transport |
+| `tests/unit/api/test_edge_nginx.py` | only when `transports` has `edge_nginx` | the test of that edge's configuration |
 | `containers` | only when `optional_surfaces` has `containers` | the image of the REST service |
 | `tests/integration/test_container_image.py` | only when `optional_surfaces` has `containers` | the test of that image |
 | `src/backend/showcase` | only with `showcase` | the showcase demo |
@@ -997,6 +1005,7 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune api/grpc` | `transports` lacks `grpc` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/grpc` |
 | `scripts/jobs/keep_edited_retired.py --prune tests/unit/api/test_grpc_server.py` | `transports` lacks `grpc` | removes the transport's test when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- tests/unit/api/test_grpc_server.py` |
 | `scripts/jobs/keep_edited_retired.py --prune api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/edge_nginx` |
+| `scripts/jobs/keep_edited_retired.py --prune tests/unit/api/test_edge_nginx.py` | `transports` lacks `edge_nginx` | removes the transport's test when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- tests/unit/api/test_edge_nginx.py` |
 | `scripts/jobs/keep_edited_retired.py --prune containers` `tests/integration/test_container_image.py` | `optional_surfaces` lacks `containers` | removes template-owned files matching the old render in bytes and HEAD git mode, discounting `updated:`, and keeps and names edited or project-authored files plus direct labels when any file stays, restoring missing HEAD labels without overwriting existing paths; labels are removed last, after all other removals succeed; read or restoration errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` for removed files; review files it keeps |
 | `scripts/jobs/keep_edited_retired.py --prune src/backend/showcase` | `showcase` is off | removes the read model's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/backend/showcase` |
 | `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/fixtures/showcase-search.json` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/e2e/test_showcase_journey.py` `tests/reclassify.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
@@ -1091,7 +1100,16 @@ question copier.yml asks: copier ignores any other key and renders that
 question's default, so the canary refuses such a key with exit 14 before it
 renders anything.
 
-1. **fresh**: `copier copy` of the snapshot, committed in a new git repository.
+1. **fresh**: the commands of the first shell block under `README.md`
+   `## Quickstart`, from `copier copy` to `make verify`, with the snapshot, the
+   canary's destination and the set's answers in place of the README's source
+   and destination. The version flag stays as the README writes it.
+   `scripts/canary.py` `quickstart_commands` refuses, with exit 14 and before it
+   renders anything, a block it cannot run without a shell: after `cd` it runs
+   only `make setup`, `verify`, `fe-install`, `fe-browsers` or
+   `secrets-install`, `git init`, `git add -A` and `git commit -m`. A command
+   before `copier copy` is named on stderr and not run. `make setup` builds the
+   project's `.venv` with the `python3` on `PATH`, as a reader's shell would.
 2. **update**: `copier copy` of the previous release tag, committed, then
    `copier update --conflict inline` to the snapshot with the set's answers
    given again, committed, so a question the tag did not ask takes the set's
@@ -1102,9 +1120,9 @@ renders anything.
    canary exits 2 before it renders anything; `CANARY_FLAGS="--path fresh"`
    runs the fresh path alone.
 
-Each project then runs `make fe-install` and `make fe-browsers`, which exit 0
-when the project's Makefile `FE_APPS` names no frontend app, `make secrets-install`,
-and then its own `make verify`. A step that runs past
+The update path's project then runs `make fe-install` and `make fe-browsers`,
+which exit 0 when the project's Makefile `FE_APPS` names no frontend app,
+`make secrets-install`, and then its own `make verify`. A step that runs past
 `canary.step_timeout_minutes` is killed and fails. Each set and path prints one
 line:
 
@@ -1121,6 +1139,7 @@ step says what failed:
 |------|----------------------|
 | `copy` | copier could not render the snapshot or the tag with the set's answers |
 | `commit` | git could not initialise the project or commit it |
+| `setup` | the README's `make setup` stopped: `python3` on `PATH` is below the project's `requires-python`, or an install it makes failed; the log names which |
 | `update` | `copier update` failed, or it left a path git lists as unmerged or a file holding a conflict hunk |
 | `fe-install` | `scripts/check_toolchain.py node` refused the Node major, or npm could not install a frontend app |
 | `fe-browsers` | the browser the end-to-end suites drive could not be installed |

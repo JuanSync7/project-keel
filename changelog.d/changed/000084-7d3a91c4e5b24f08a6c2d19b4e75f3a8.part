@@ -1,0 +1,1 @@
+- A generated project no longer receives the tests that only prove keel's own tools: the planted-fault cases of its gates, the end-to-end runs of the doc reviewer, the practice refactorer and the agent resume and stop paths, and, without the `edge_nginx` transport, the nginx edge test; the gates that judge your files still ship.

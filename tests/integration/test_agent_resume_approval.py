@@ -43,6 +43,7 @@ pytestmark = pytest.mark.integration
 _DOC_BRAIN = "agents.doc_reviewer._brain"
 _REF_BRAIN = "agents.practice_refactor._brain"
 _PRACTICE = "precise-container-types"
+_DEFINITION = {"id": _PRACTICE}
 
 
 def _edit(path):
@@ -105,7 +106,9 @@ def _served_docs(tmp_path):
     from disk only on that level."""
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text("{}")
-    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
+    (tmp_path / "config" / "practices.json").write_text(
+        json.dumps({"practices": [_DEFINITION]})
+    )
     guide = tmp_path / "docs/guides/doc-style.md"
     guide.parent.mkdir(parents=True)
     guide.write_text("---\nvisibility: internal\n---\n# Rules\n")
@@ -205,7 +208,7 @@ def _save_doc_run(root, chunks, model):
 def _save_refactor_run(root, chunks, model):
     state = {
         "practice": _PRACTICE,
-        "practice_def": None,
+        "practice_def": _DEFINITION,
         "model": model,
         "root": str(root),
         "corpus": str(root / "wiki" / "corpus.json"),
@@ -230,9 +233,10 @@ def _save_refactor_run(root, chunks, model):
     identity = {
         "root": str(root),
         "practice": _PRACTICE,
-        # The scratch project has no config/practices.json row for the practice,
-        # which digests as the canonical JSON `null`.
-        "practice definition": hashlib.sha256(b"null").hexdigest(),
+        # The canonical JSON of the scratch project's row for the practice.
+        "practice definition": hashlib.sha256(
+            json.dumps(_DEFINITION, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
         "gate": "verify",
         "max_nodes": chunks,
         "execute": True,

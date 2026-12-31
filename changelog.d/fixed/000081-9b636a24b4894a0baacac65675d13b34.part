@@ -1,0 +1,2 @@
+- **`check_corpus.py` sees a build that depends on hash order.** Its second
+  build runs in a child process under another `PYTHONHASHSEED`.

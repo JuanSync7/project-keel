@@ -23,8 +23,8 @@ A manifest it cannot open exits 14. When scripts/exit_codes.py is itself the
 conflicted file, the line is still written and the import error then ends the
 process with status 1, because no other code may choose an exit status.
 
-It imports nothing from the project until it refuses, so its own import cannot be
-the one that fails.
+It needs no project module until it refuses (module_identity is optional), so its
+own import cannot be the one that fails, and it spawns nothing.
 """
 
 # 3.6-safe and stdlib-only on purpose: copier runs the jobs that import this
@@ -34,6 +34,17 @@ import os
 import re
 import shlex
 import sys
+
+# Optional: absent from the path or conflicted, it must not stop the guard.
+# Loaded by the scripts package, the helper is that package's: its folder need
+# not be on the path. A copy of this file alone has no package to ask.
+try:
+    if (__package__ or "").startswith("scripts."):
+        from ..module_identity import register_module
+    else:
+        from module_identity import register_module
+except (ImportError, SyntaxError):  # noqa: DROP001 -- the guard itself names a conflicted file
+    register_module = None
 
 __all__ = [
     "BASE",
@@ -202,27 +213,23 @@ def _under(path, root):
 
 
 def _resolve(dotted, search_path):
-    """The files that importing *dotted* executes, outermost package first:
-    `<dir>/<part>/__init__.py` for each package and `<dir>/<last>.py` (or its
-    package) for the module, from the first search directory that has the
-    first part. [] when no directory has it (the standard library)."""
-    parts = dotted.split(".")
+    """The files that importing *dotted* executes, outermost package first.
+    As the import system does, the first directory holding a package or a
+    module of the first part wins; a directory with no `__init__.py` executes
+    no file, and is searched for the rest only when no directory holds either.
+    [] when nothing is found (the standard library)."""
+    head, _, rest = dotted.partition(".")
+    portions = []
     for base in search_path:
-        files = []
-        here = base
-        for i, part in enumerate(parts):
-            package = os.path.join(here, part, "__init__.py")
-            module = os.path.join(here, part + ".py")
-            if os.path.isfile(package):
-                files.append(package)
-                here = os.path.join(here, part)
-            elif os.path.isfile(module) and i == len(parts) - 1:
-                files.append(module)
-            else:
-                break
-        if files:
-            return files
-    return []
+        here = os.path.join(base, head)
+        package = os.path.join(here, "__init__.py")
+        if os.path.isfile(package):
+            return [package] + (_resolve(rest, [here]) if rest else [])
+        if os.path.isfile(here + ".py"):
+            return [here + ".py"]
+        if os.path.isdir(here):
+            portions.append(here)
+    return _resolve(rest, portions) if rest and portions else []
 
 
 def _imports(tree, path):
@@ -561,3 +568,8 @@ def read_refusals(text):
         if items:
             out.append((match.group("job"), items, match.group("rerun")))
     return out
+
+
+# scripts/config_loader.py loads this file by path, outside sys.modules.
+if register_module is not None and __name__ in sys.modules:
+    register_module(__name__, __file__)

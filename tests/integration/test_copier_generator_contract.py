@@ -893,7 +893,9 @@ class _Parsed(Exception):
 def _script_commands():
     """Each `_tasks` and `_migrations` command of copier.yml, as its argument list."""
     if not (_ROOT / "copier.yml").is_file():
-        return []  # a generated project, where this module skips
+        # A generated project skips this module, and pytest collects no empty table
+        # (pyproject.toml empty_parameter_set_mark).
+        return [["no copier.yml"]]
     text = _yaml_keys_and_values((_ROOT / "copier.yml").read_text())
     lists = [
         ln[ln.index("[") :] for ln in text.splitlines() if "_copier_python }}" in ln

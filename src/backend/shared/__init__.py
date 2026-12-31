@@ -20,6 +20,8 @@ class IdentityUnreadable(ValueError):
 
 
 _MANIFEST = ("config", "project.json")
+# What reading an absent or malformed manifest raises.
+_UNREADABLE = (OSError, ValueError)
 
 
 def display_title(name: str) -> str:
@@ -59,7 +61,7 @@ def project_identity(root: str) -> tuple[str, str]:
         ) from exc
     except FileNotFoundError:  # noqa: DROP001 -- a project with no manifest is unnamed, as documented
         data = {}
-    except (OSError, ValueError) as exc:
+    except _UNREADABLE as exc:
         raise IdentityUnreadable(
             "config/project.json cannot be read as JSON (%s); repair the manifest"
             % type(exc).__name__

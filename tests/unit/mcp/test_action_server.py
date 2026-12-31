@@ -26,6 +26,40 @@ from scripts.jobs import rebuild_index as index_job  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("root", ["", " ", "\t\n"])
+def test_blank_root_is_refused_before_server_construction(monkeypatch, root):
+    from scripts.corpus_level import NotACheckout
+
+    server = Mock(side_effect=AssertionError("server reached"))
+    monkeypatch.setattr(action_server, "ToolServer", server)
+    with pytest.raises(NotACheckout, match="root named is empty"):
+        action_server.build_action_server(root=root)
+    server.assert_not_called()
+
+
+@pytest.mark.parametrize("root", ["", " ", "\t\n"])
+def test_main_refuses_blank_root_before_reading_settings(monkeypatch, capsys, root):
+    limits = Mock()
+    serve = Mock()
+    monkeypatch.setattr(action_server, "tool_limits", limits)
+    monkeypatch.setattr(action_server, "run_stdio_server", serve)
+    assert action_server.main(root) is action_server.ExitCode.USAGE
+    assert "root named is empty" in capsys.readouterr().err
+    limits.assert_not_called()
+    serve.assert_not_called()
+
+
+@pytest.mark.parametrize("root", ["", "   "])
+def test_blank_limits_root_is_refused_before_server_construction(monkeypatch, root):
+    from scripts.corpus_level import NotACheckout
+
+    server = Mock(side_effect=AssertionError("server reached"))
+    monkeypatch.setattr(action_server, "ToolServer", server)
+    with pytest.raises(NotACheckout, match="root named is empty"):
+        action_server.build_action_server(limits_root=root)
+    server.assert_not_called()
+
+
 @pytest.fixture()
 def action(monkeypatch):
     doer = Mock(return_value=(0, "index preview", ""))
@@ -205,3 +239,39 @@ def test_an_index_reached_through_a_link_is_refused_before_any_doer_call(
     doer.assert_not_called()
     assert result["isError"] is True
     assert "reached through a symlink" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("execute", [False, True], ids=["preview", "write"])
+def test_a_relayed_doer_error_holds_no_host_path(tmp_path, monkeypatch, execute):
+    """The checkout roots and the home folder are replaced in what a client is
+    told; every other character of the doer's message stays."""
+    home = tmp_path / "home"
+    tree = home / "work" / "proj"
+    tree.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    relayed = (
+        "rebuild_index: cannot read: [Errno 13] '{tree}/docs/a.md' in {tree}; "
+        "see {root}/scripts/x.py, {home}/.cache and {tree}-old/b or /x{home}."
+    ).format(tree=tree, root=_ROOT, home=home)
+    failed = (1, "", relayed)
+    replies = [(0, "preview", ""), failed] if execute else [failed]
+    monkeypatch.setattr(action_server, "_run_doer", Mock(side_effect=replies))
+    server = action_server.build_action_server(root=str(tree), limits_root=str(_ROOT))
+
+    response = handle_message(
+        server,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "rebuild_index", "arguments": {"execute": execute}},
+        },
+    )
+
+    text = response["result"]["content"][0]["text"]
+    assert (
+        "rebuild_index: cannot read: [Errno 13] 'proj/docs/a.md' in proj; see "
+        "{name}/scripts/x.py, ~/.cache and ~/work/proj-old/b or /x{home}.".format(
+            name=_ROOT.name, home=home
+        )
+    ) in text

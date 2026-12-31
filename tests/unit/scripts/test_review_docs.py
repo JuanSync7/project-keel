@@ -29,6 +29,7 @@ import git_tree  # noqa: E402
 import keep_edited_retired  # noqa: E402
 import resolve_stamp_conflicts  # noqa: E402
 import review_docs  # noqa: E402
+from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
@@ -36,6 +37,14 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 TODAY = "2026-09-02"
+
+
+@pytest.mark.parametrize(
+    "today, environ", [(None, {}), (TODAY, {}), (None, {"SOURCE_DATE_EPOCH": "0"})]
+)
+def test_empty_root_cannot_select_the_default_date_policy(today, environ):
+    with pytest.raises(review_docs.DateSourceError, match="root"):
+        review_docs.resolve_today(today, environ=environ, root="")
 
 
 @pytest.mark.parametrize("name", ["repo-\udcff", "répertoire", "repo\rname"])
@@ -97,9 +106,15 @@ def test_git_argv_reports_a_git_that_cannot_be_started_as_an_oserror(
             lambda root: finish_update._read_git(root, "status"),
             finish_update.FinishError,
         ),
-        (lambda root: keep_edited_retired._git(root, "status"), OSError),
-        (lambda root: declare_no_app._git(root, "status"), OSError),
-        (lambda root: resolve_stamp_conflicts._git(root, ["status"]), OSError),
+        (
+            lambda root: keep_edited_retired._git(root, "status"),
+            keep_edited_retired.GuardError,
+        ),
+        (lambda root: declare_no_app._git(root, "status"), declare_no_app.GitError),
+        (
+            lambda root: resolve_stamp_conflicts._git(root, ["status"]),
+            resolve_stamp_conflicts.JobError,
+        ),
     ],
     ids=[
         "finish_update",
@@ -113,6 +128,25 @@ def test_git_argv_callers_keep_their_missing_git_contract(
 ):
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(error):
+        reader(str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("reader", "error"),
+    [
+        (lambda root: declare_no_app._git(root, "status"), declare_no_app.GitError),
+        (
+            lambda root: resolve_stamp_conflicts._git(root, ["status"]),
+            resolve_stamp_conflicts.JobError,
+        ),
+    ],
+    ids=["declare_no_app", "resolve_stamp_conflicts"],
+)
+def test_git_argv_callers_report_an_unusable_filter_driver_name(
+    tmp_path, monkeypatch, reader, error
+):
+    monkeypatch.setattr(git_tree, "configured_filter_drivers", lambda root: ["a=b"])
+    with pytest.raises(error, match="cannot be represented"):
         reader(str(tmp_path))
 
 
@@ -311,7 +345,10 @@ def test_blank_line_html_cannot_hide_following_prose(start):
         ),
         ("`x` reads it. Changed: `y`.", "`x` reads it. `y` changed."),
         ("- **Added** a second pass.", "- A second pass, `added` by the gate."),
-        ("| Row | Changed to read the manifest. |", "| Row | Reads the manifest. |"),
+        (
+            "| K | V |\n|---|---|\n| Row | Changed to read the manifest. |",
+            "| K | V |\n|---|---|\n| Row | Reads the manifest. |",
+        ),
         (
             "It reads one file. No longer slow.",
             "It reads one file, no longer slow.",
@@ -345,16 +382,39 @@ def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
 @pytest.mark.parametrize(
     "text, expected",
     [
-        ("| Rule | It reads. Now it reads twice. |", [("a.md", 1, "now")]),
+        (
+            "| Rule | Text |\n|---|---|\n| R | It reads. Now it reads twice. |",
+            [("a.md", 3, "now")],
+        ),
         (
             "| Rule | It reads. |\n|---|---|\n| 2 | One. Removed two. |",
             [("a.md", 3, "removed")],
         ),
-        ('| Rule | It is a step ("2. Now run X"). |', []),
-        ("| Rule | Reads a \\| Now b. |", []),
-        ("| Rule | Reads a \\\\| Now b. |", [("a.md", 1, "now")]),
-        ("| Rule | It reads it, e.g. now twice. |", []),
-        ("| Rule | It reads **once.** Now twice. |", [("a.md", 1, "now")]),
+        ('| Rule | Text |\n|---|---|\n| R | It is a step ("2. Now run X"). |', []),
+        ("| Rule | Text |\n|---|---|\n| R | Reads a \\| Now b. |", []),
+        (
+            "| Rule | Text | B |\n|---|---|---|\n| R | Reads a \\\\| Now b. |",
+            [("a.md", 3, "now")],
+        ),
+        ("| Rule | Text |\n|---|---|\n| R | It reads it, e.g. now twice. |", []),
+        (
+            "| Rule | Text |\n|---|---|\n| R | It reads **once.** Now twice. |",
+            [("a.md", 3, "now")],
+        ),
+        ("a|b\n-|-\nx|Removed y", [("a.md", 3, "removed")]),
+        ("> |a|b|\n> |-|-|\n> |x|Removed y|", [("a.md", 3, "removed")]),
+        ("|a|b|\n|-|-|\n|`x|Removed`|", [("a.md", 3, "removed")]),
+        ("|a|b|\n|-|-|\n{% if x %}|y|Removed z|", [("a.md", 3, "removed")]),
+        ("See\n| x | Removed y", [("a.md", 2, "removed")]),
+        ("|a|\n|-|\n| `x. Removed y` |", []),
+        (
+            "1. Item\n\n    | M | Text |\n    |---|---|\n    | x | Removed y |\n",
+            [("a.md", 5, "removed")],
+        ),
+        ("Text\n|---|\n| Removed y |\n", [("a.md", 3, "removed")]),
+        ("See\n| x | `a | Removed y`", []),
+        ("M | Text\n---|---\nx|reads|Removed ghosts\n", []),
+        ("|M|\n|-|\n|reads|Removed ghosts|\n", []),
     ],
     ids=[
         "cell-sentence",
@@ -364,6 +424,17 @@ def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
         "escaped-backslash-pipe",
         "cell-abbreviation",
         "cell-closing-emphasis",
+        "borderless-row",
+        "quoted-table",
+        "pipe-in-a-code-span",
+        "template-tag-row",
+        "no-delimiter-row",
+        "sentence-in-a-code-span",
+        "table-under-a-list-item",
+        "borderless-one-column-header",
+        "code-span-outside-a-table",
+        "cell-past-the-header",
+        "cell-past-a-one-column-header",
     ],
 )
 def test_a_sentence_inside_a_table_cell_opens_a_thought(tmp_path, text, expected):
@@ -629,6 +700,48 @@ def test_every_roster_row_is_reported_with_its_not_for_cell(tmp_path):
         },
         {"path": "scripts/README.md", "member": "b.py", "line": 8, "not_for": "n/a"},
     ]
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ("M | Not for\n-|-\na | b", [("a", 5, "b")]),
+        (" |M|Not for|\n |-|-|\n |a|b|", [("a", 5, "b")]),
+        ("|M|Not for|\n|-|-|\n|-|-|", [("-", 5, "-")]),
+        ("|M|Not for|\n|-|-|\n|", [("", 5, "")]),
+        ("|M|Not for|\n|a|b|", []),
+        ("```\n|M|Not for|\n|-|-|\n|a|b|\n```", []),
+        ("## Later\n\n|M|Not for|\n|-|-|\n|a|b|", []),
+    ],
+    ids=[
+        "borderless",
+        "indented",
+        "row-of-dashes",
+        "lone-pipe-row",
+        "no-delimiter-row",
+        "fenced-table",
+        "next-section",
+    ],
+)
+def test_a_roster_is_read_as_a_rendered_table(tmp_path, body, expected):
+    (tmp_path / "README.md").write_text(
+        "## What ships here\n\n" + body + "\n", encoding="utf-8"
+    )
+    rows = review_docs.roster_rows(str(tmp_path))
+    assert [(r["member"], r["line"], r["not_for"]) for r in rows] == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "```\n## What ships here\n```\n\n|M|Not for|\n|-|-|\n|a|b|\n",
+        "|M|Not for|\n|-|-|\n|a|b|\n\n## What ships here\n",
+    ],
+    ids=["fenced-heading", "table-above-the-heading"],
+)
+def test_a_table_under_no_roster_heading_is_not_read(tmp_path, text):
+    (tmp_path / "README.md").write_text(text, encoding="utf-8")
+    assert review_docs.roster_rows(str(tmp_path)) == []
 
 
 # --- one clock: the judge and the writer read "today" from the same source -----
@@ -1383,3 +1496,55 @@ def test_every_malformed_stamp_is_a_finding_and_none_hides_another(repo):
     faults = {f["path"]: f["reason"] for f in findings if f["updated"] is None}
     assert set(faults) == {"a.md", "b.md"}
     assert all("duplicate" in reason for reason in faults.values())
+
+
+@pytest.mark.parametrize(
+    "locale",
+    [{"LC_ALL": "C", "PYTHONUTF8": "0"}, {"PYTHONIOENCODING": "ascii"}],
+    ids=["c-locale", "ascii-stream"],
+)
+@pytest.mark.parametrize(
+    "script, flags",
+    [("restamp_docs", ["--check"]), ("stamp_docs", ["--check"]), ("review_docs", [])],
+)
+def test_a_name_stdout_cannot_encode_is_listed_escaped(
+    tmp_path, monkeypatch, locale, script, flags
+):
+    """A document name outside the stream's encoding is printed with escapes,
+    never a UnicodeEncodeError."""
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    for key, value in hermetic_git.git_env_vars(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    stamped = "---\nschema: keel-doc/1\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n"
+    # One stale stamped page and one with no stamp: each script lists one.
+    pages = {
+        "docs/" + chr(233) + ".md": stamped,
+        "docs/n" + chr(233) + "w.md": stamped.replace("schema: keel-doc/1\n", ""),
+    }
+    for rel, text in pages.items():
+        (repo / rel).write_text(text, encoding="utf-8")
+    for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(
+            ["git", *argv], cwd=repo, check=True, env=build_child_env(), timeout=60
+        )
+    for rel in pages:
+        with open(repo / rel, "a", encoding="utf-8") as handle:
+            handle.write("more\n")
+
+    ran = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(_ROOT / "scripts" / "jobs" / (script + ".py")),
+            "--root",
+            str(repo),
+            *flags,
+        ],
+        capture_output=True,
+        env=build_child_env(extra=locale),
+        timeout=120,
+    )
+
+    assert b"Traceback" not in ran.stderr, ran.stderr
+    assert b"\\xe9" in ran.stdout or chr(233).encode("utf-8") in ran.stdout

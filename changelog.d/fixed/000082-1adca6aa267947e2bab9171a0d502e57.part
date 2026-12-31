@@ -1,0 +1,1 @@
+- The README of a generated project names the CI file that ships: a GitLab-only project lists `.gitlab-ci.yml` and no `.github/` folder.

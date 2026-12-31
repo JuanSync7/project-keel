@@ -172,6 +172,53 @@ def test_full_gate_refuses_load_scheduler(source, capsys):
     assert source in message and "--dist value 'load'" in message
 
 
+_ROW = {"kind": "value", "values": ["a"], "_comment": "why"}
+_EMPTY = "must name at least one harmless option"
+_BAD_ALLOWLISTS = [
+    ("empty", {}, _EMPTY),
+    ("short name", {"-qq": _ROW}, "entry -qq"),
+    ("long name", {"--Bad": _ROW}, "entry --Bad"),
+    ("bare name", {"q": _ROW}, "entry q"),
+    ("row not a mapping", {"-q": "flag"}, "entry -q"),
+    ("kind", {"-q": {"kind": "other", "_comment": "why"}}, "entry -q"),
+    ("no comment", {"-q": {"kind": "flag"}}, "entry -q"),
+    ("comment not text", {"-q": {"kind": "flag", "_comment": 1}}, "entry -q"),
+    ("blank comment", {"-q": {"kind": "flag", "_comment": " "}}, "entry -q"),
+    ("values on a flag", {"-q": dict(_ROW, kind="flag")}, "entry -q"),
+    ("values not a list", {"-q": dict(_ROW, values="a")}, "entry -q"),
+    ("values empty", {"-q": dict(_ROW, values=[])}, "entry -q"),
+    ("value not text", {"-q": dict(_ROW, values=["a", 1])}, "entry -q"),
+    ("not a mapping", ["-q"], "is array"),
+]
+
+
+def _allowlist_root(tmp_path, monkeypatch, options):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"tests": {"full_gate_options": options}})
+    )
+    monkeypatch.setattr(sg, "_ROOT", str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "options, said",
+    [case[1:] for case in _BAD_ALLOWLISTS],
+    ids=[case[0] for case in _BAD_ALLOWLISTS],
+)
+def test_full_gate_refuses_an_invalid_allowlist(
+    tmp_path, monkeypatch, capsys, options, said
+):
+    _allowlist_root(tmp_path, monkeypatch, options)
+    assert sg.check_full_gate([], "") == sg.ExitCode.CONFIG
+    message = capsys.readouterr().err
+    assert "cannot read its option allowlist" in message and said in message, message
+
+
+def test_full_gate_reads_a_valid_allowlist(tmp_path, monkeypatch):
+    _allowlist_root(tmp_path, monkeypatch, {"--tb": _ROW})
+    assert sg.check_full_gate(["--tb", "a"], "") == 0
+
+
 def test_full_gate_refuses_unparseable_addopts(monkeypatch, capsys):
     monkeypatch.setenv("PYTEST_ADDOPTS", "-k 'unterminated")
     monkeypatch.setattr(sys, "argv", [sg.__file__])

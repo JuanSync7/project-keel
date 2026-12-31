@@ -69,6 +69,17 @@ def shape_of_tree_path(root, path, label):
     return confined
 
 
+_UNSEARCHABLE = (
+    "cannot be searched (permission denied), so git cannot read an ignore file "
+    "inside it"
+)
+
+
+def _unsearchable(directory):
+    """Whether *directory* is there and its modes let nothing inside it open."""
+    return os.path.isdir(directory) and not os.access(directory, os.X_OK)
+
+
 def _cache_parts(root, manifest):
     if manifest is None:
         manifest = config_loader.read(root)
@@ -180,7 +191,12 @@ def _judged_by_git(root, shaped, *, on_unverified=None):
         if names[entry] & tracked:
             refused.append((entry, "git tracks a file at or under it"))
         elif not all(name + "/" in ignored for name in names[entry]):
-            refused.append((entry, "git does not ignore it"))
+            why = (
+                "it " + _UNSEARCHABLE
+                if _unsearchable(shaped[entry])
+                else "git does not ignore it"
+            )
+            refused.append((entry, why))
         else:
             accepted[entry] = shaped[entry]
     return accepted, refused, False
@@ -261,6 +277,8 @@ def cache_path(root, manifest=None):
             "tests.cache_dir is tracked by git; choose an ignored directory"
         )
     if not all(git_tree.is_ignored(root, name + "/") for name in names):
+        if _unsearchable(resolved):
+            raise ValueError("tests.cache_dir " + _UNSEARCHABLE)
         raise ValueError(
             "tests.cache_dir must be git-ignored; add it to .gitignore and its copier twin"
         )

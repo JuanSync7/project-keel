@@ -22,6 +22,7 @@ from .contracts import (
     RunResult,
     Runtime,
     Step,
+    StepCapReached,
     TraceEntry,
     interrupt,
 )
@@ -47,6 +48,7 @@ __all__ = [
     "Pause",
     "ResumeRefused",
     "RunBusy",
+    "StepCapReached",
     "interrupt",
     "get_runtime",
     "list_runtimes",

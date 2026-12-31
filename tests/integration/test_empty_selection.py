@@ -4,10 +4,8 @@ kind: tests
 layer: n/a
 summary: Proves that every make target that runs tests fails when no test ran, or when all of them were skipped.
 
-`make_targets.empty_test_selections` lists a marker that may be empty, with a reason. It
-goes stale, and the run fails, once a test of that marker runs. A run narrowed by a path
-or `-k` is never excused. An xfail counts as ran, and `--collect-only`, which runs
-nothing by design, keeps pytest's own exit code.
+The targets are read from the Makefile and every makefile it includes. An include that
+cannot be read is a failure.
 
 The cases that plant each fault are in test_empty_selection_proof.py, which
 stays in the template.
@@ -50,16 +48,27 @@ _SHIPPED = (
 _PASS = "def test_passes():\n    assert True\n"
 
 
+def _makefiles():
+    """The Makefile and every makefile it includes, as the gate walks them. An
+    include that walk cannot read refuses: its targets would go untested."""
+    problems = []
+    walked = cs.walk_makefiles(str(_ROOT), problems.append)
+    if not walked:
+        problems.append("Makefile: no readable root Makefile")
+    if problems:
+        raise AssertionError("cannot discover the test tiers: " + "; ".join(problems))
+    return walked
+
+
 def _tiers():
     """target -> all its `-m` markers (None: the whole suite), for every recipe that
-    runs pytest in this project's Makefile."""
-    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
-    return cs.pytest_selections([("Makefile", text)])
+    runs pytest in this project's Makefile and the makefiles it includes."""
+    return cs.pytest_selections(_makefiles())
 
 
 def _recipe_scripts():
     """Every script a test-tier target's recipe reaches, sorted."""
-    rules = cs._make_rules((_ROOT / "Makefile").read_text(encoding="utf-8"))
+    rules = cs._make_rules("\n".join(text for _, text in _makefiles()))
     scripts = set()
     for target in _tiers():
         scripts.update(cs._scripts_reachable_from(rules, target))

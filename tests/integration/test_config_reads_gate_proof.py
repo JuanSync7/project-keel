@@ -1,11 +1,8 @@
 """
-title: Integration — the config-reads gate catches each planted fault
+title: Integration — a configured-value read outside the loader is caught
 kind: tests
 layer: n/a
-summary: Proves that the config-reads gate finds each direct read of a config file or a declared variable, in Python and in shell code, and accepts the code that makes none.
-
-The gate itself, test_config_reads_gate.py, ships to projects; its proof stays in the
-template (ADR K-0033).
+summary: Proves that the gate test_config_reads_gate.py can fail: a direct read planted on a literal or in a scratch project, in Python or a shell script, is reported. The gate itself, test_config_reads_gate.py, ships to projects; its proof stays in the template (ADR K-0033).
 """
 
 import json
@@ -19,30 +16,41 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
 import test_config_reads_gate as gate  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from test_config_reads_gate import (  # noqa: E402
     _BLOCK,
     _ENV_CHECK,
     _PATHS,
     _UNJUDGED_RULE,
+    _excused,
     _run_date_variable,
     _tree,
     _unexcused,
     allowlist_findings,
+    declared_variables,
     direct_reads,
     reads_policy,
     shell_reads,
 )
 
+import script_copy  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
+
+# --- fixtures: each rule can fail ---------------------------------------------------
+
 _MCP_MODEL = "KEEL_MCP_MODEL"
+
+
 # A fixture project resolves `from src import x` from its root, as keel's own
 # import_layers.search_roots does with its '' entry.
 _SEARCH = [""]
+
 
 # A sibling module a planted read may import a path constant from; it holds
 # the constants and reads nothing, so it is never a finding itself.
@@ -402,6 +410,8 @@ def _gate_root(tmp_path, monkeypatch, text, allowed=None, generic=None):
 
 
 _UNJUDGED_SOURCE = "import os\ndef f(name):\n    return os.environ.get(name)\n"
+
+
 _REASON = "builds a child's environment from names it is handed"
 
 
@@ -718,3 +728,72 @@ def test_generic_site_count_drift_is_red(tmp_path, monkeypatch, sites):
         key="generic",
     )
     assert any("2 unjudged sites" in line for line in found), found
+
+
+def _copied_project(tmp_path):
+    """The three helpers, the live manifest declaring a packaged copy, and the
+    copy the writer made of them."""
+    root = tmp_path / "copied"
+    (root / "scripts").mkdir(parents=True)
+    (root / "config").mkdir()
+    script_copy.copy_with_imports(
+        root,
+        _ROOT,
+        [
+            "scripts/child_env.py",
+            "scripts/config_loader.py",
+            "scripts/module_identity.py",
+        ],
+    )
+    manifest = json.loads((_ROOT / "config/project.json").read_text("utf-8"))
+    manifest["packaged_child_env"]["path"] = "src/prod/kce"
+    (root / "config/project.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert child_env_copy.main([], root=str(root)) == ExitCode.OK
+    return root, manifest
+
+
+def _spoil(root, how):
+    """Break the copy's standing: edit it, leave it behind its source, or place
+    another file in its folder."""
+    if how == "extra":
+        (root / "src/prod/kce/scripts/placed.py").write_text(_PLACED, encoding="utf-8")
+    else:
+        base = "src/prod/kce/" if how == "edited" else ""
+        with open(root / (base + "scripts/child_env.py"), "ab") as fh:
+            fh.write(b"# one more line\n")
+
+
+_PLACED = "import os\nos.environ[first]\n"
+
+
+@pytest.mark.parametrize("how", [None, "edited", "stale", "extra"])
+def test_a_packaged_copy_takes_its_sources_allowance_only_while_current(tmp_path, how):
+    root, manifest = _copied_project(tmp_path)
+    if how:
+        _spoil(root, how)
+    policy = reads_policy(manifest)
+    copies = child_env_copy.current_sources(str(root), manifest)
+    result = direct_reads(
+        root,
+        ["src"],
+        config_loader.PROJECT_READS,
+        declared_variables(manifest),
+        manifest["import_layers"]["search_roots"],
+        copies=copies,
+    )
+    red = {
+        relpath
+        for relpath, lines in result["findings"].items()
+        for line in lines
+        if not _excused(policy, copies, relpath, line, lines)
+    }
+    want = set()
+    if how:
+        want = {
+            "src/prod/kce/scripts/child_env.py",
+            "src/prod/kce/scripts/config_loader.py",
+        }
+    if how == "extra":
+        want.add("src/prod/kce/scripts/placed.py")
+    assert red == want, result["findings"]
+    assert "src/prod/kce/scripts/child_env.py" in result["findings"]

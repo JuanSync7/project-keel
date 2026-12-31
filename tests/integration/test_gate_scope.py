@@ -30,6 +30,8 @@ template.
 """
 
 import ast
+import io
+import itertools
 import json
 import os
 import re
@@ -37,6 +39,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tokenize
 from importlib import metadata
 from pathlib import Path
 
@@ -51,6 +54,7 @@ import source_tree
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import check_python_version  # noqa: E402
 import check_structure as cs  # noqa: E402
 import check_venv  # noqa: E402
 import child_env  # noqa: E402
@@ -75,6 +79,14 @@ _STDLIB = sys.stdlib_module_names | {"tomllib"}
 
 # PEP 585 generics: illegal in an EVALUATED annotation below 3.9.
 _PEP585_BUILTINS = frozenset(["list", "dict", "tuple", "set", "frozenset", "type"])
+# Methods an old str, bytes or date lacks, by the release that added each. They
+# parse anywhere and fail only when the line runs.
+_NEWER_METHODS = {
+    "isascii": "3.7+",
+    "fromisoformat": "3.7+",
+    "removeprefix": "3.9+",
+    "removesuffix": "3.9+",
+}
 
 
 def _make_n(target, *overrides):
@@ -537,8 +549,47 @@ def _quoted(text):
 
 def _option(source, key):
     """The value text of `key: <value>` in a config's source, or None."""
+    source = _typescript_without_comments(source)
     m = re.search(r"\b%s\s*:\s*(\[[^\]]*\]|'[^']*'|\"[^\"]*\"|\w+)" % key, source)
     return m.group(1) if m else None
+
+
+def _typescript_without_comments(source):
+    """Blank line/block comments while preserving quoted text and line breaks.
+
+    A ' or " string that reaches a newline or the end unterminated, or an
+    unterminated template literal, raises ValueError: a regex literal holding a
+    quote reads that way. Regex literals are not parsed, so one whose quotes pair
+    up on a line, or that holds a backtick or comment marker, is not detected.
+    """
+    out = list(source)
+    at = 0
+    while at < len(source):
+        if source[at] in "'\"`":
+            quote = source[at]
+            line = source.count("\n", 0, at) + 1
+            at += 1
+            while at < len(source) and source[at] != quote:
+                if source[at] == "\n" and quote != "`":
+                    break
+                at += 2 if source[at] == "\\" else 1
+            if not source.startswith(quote, at):
+                raise ValueError("line %d: unterminated %s quote" % (line, quote))
+            at += 1
+        elif source.startswith(("//", "/*"), at):
+            start = at
+            if source.startswith("//", at):
+                end = source.find("\n", at + 2)
+                at = len(source) if end < 0 else end
+            else:
+                end = source.find("*/", at + 2)
+                at = len(source) if end < 0 else end + 2
+            for index in range(start, at):
+                if out[index] != "\n":
+                    out[index] = " "
+        else:
+            at += 1
+    return "".join(out)
 
 
 def _expand(pattern):
@@ -637,8 +688,8 @@ def test_every_frontend_app_wires_both_suites():
         )
         if not (unit_cfg.is_file() and journey_cfg.is_file()):
             continue
-        journey_src = journey_cfg.read_text("utf-8")
-        unit_src = unit_cfg.read_text("utf-8")
+        journey_src = _typescript_without_comments(journey_cfg.read_text("utf-8"))
+        unit_src = _typescript_without_comments(unit_cfg.read_text("utf-8"))
 
         test_dir = _option(journey_src, "testDir")
         test_match = _option(journey_src, "testMatch")
@@ -810,13 +861,68 @@ _PROJECT_PYTHON = "scripts/project_python.py"
 _REFRESH = "scripts/refresh.py"
 
 
+def _indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def _value_lines(lines, at):
+    """lines[at] and the lines that carry on its key's value: the deeper ones,
+    and list items level with the key."""
+    depth = len(lines[at]) - len(lines[at].lstrip(" -"))
+    carries_on = itertools.takewhile(
+        lambda line: (
+            _indent(line) > depth
+            or (_indent(line) == depth and line.lstrip().startswith("-"))
+        ),
+        lines[at + 1 :],
+    )
+    return [lines[at], *carries_on]
+
+
+def _uncommented(line):
+    """*line* without its comment, by YAML's rule: a `#` after a space or tab,
+    outside quotes."""
+    quote, escaped = "", False
+    for at, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif quote:
+            escaped = quote == '"' and char == "\\"
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == "#" and line[:at].endswith((" ", "\t")):
+            return line[:at]
+    return line
+
+
 def _python3_hook_commands(text):
     """The words of each `entry: python3 <script> [args]` line of *text*, from
-    `python3` on."""
-    key = "entry:"
-    lines = [line.strip() for line in text.splitlines()]
-    commands = [line[len(key) :].split() for line in lines if line.startswith(key)]
-    return [words for words in commands if words[:1] == ["python3"] and words[1:]]
+    `python3` on. It reads that one form and fails every other `entry` naming
+    python3: a script behind a quote, a list, a block or a second line would
+    otherwise go unjudged."""
+    lines = [
+        _uncommented(line)
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    commands = []
+    for at, line in enumerate(lines):
+        if "entry:" not in line.replace('"', "").replace("'", ""):
+            continue
+        value = _value_lines(lines, at)
+        words = [word.strip("\"'[]{},") for part in value for word in part.split()]
+        if "python3" not in words:
+            continue
+        code = line.split()
+        assert (
+            code[:2] == ["entry:", "python3"] and len(code) > 2 and len(value) == 1
+        ), (
+            "write a python3 hook on one line as `entry: python3 <script> [args]`: %r"
+            % line.strip()
+        )
+        commands.append(code[1:])
+    return commands
 
 
 def _precommit_python3_entries():
@@ -853,12 +959,55 @@ def test_a_commit_says_what_its_hooks_do_not_check():
     )
 
 
+def _bare_starred(tokens):
+    """Whether the expression list *tokens* opens has an unparenthesized `*item`."""
+    depth, element, in_lambda = 0, True, False
+    for token in tokens:
+        text = token.string
+        if depth == 0:
+            if token.type == tokenize.NEWLINE or text == ";":
+                break
+            # Inside a lambda, "=" is a default and ":" opens its body.
+            if text in {":", "="} and not in_lambda:
+                break
+            if element and text == "*":
+                return True
+            in_lambda = text == "lambda" or (in_lambda and text != ":")
+        if text in {"(", "[", "{"}:
+            depth += 1
+        elif text in {")", "]", "}"}:
+            depth -= 1
+            if depth < 0:
+                break
+        element = depth == 0 and text == "," and not in_lambda
+    return False
+
+
+def _finally_continues(body):
+    """Each `continue` in a `finally` body that leaves it, outside a nested loop."""
+    stack = list(body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Continue):
+            yield node
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+            stack.extend(node.orelse)
+        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
 def _too_new_syntax(path: Path) -> list[str]:
     """Constructs in `path` that a `python3` at PRECOMMIT_PYTHON_FLOOR cannot run.
 
-    Note `ast.parse(..., feature_version=(3, 6))` accepts BOTH hazards below, so it
-    is a false green; these are explicit walks. Annotations are checked because
-    forbidding `from __future__ import annotations` means every annotation is
+    The versioned parser checks only part of the grammar. Explicit walks check
+    debug f-strings, parenthesized with-items, unparenthesized starred
+    return/yield/for lists, decorators other than a dotted name or one call of it,
+    `continue` in `finally`, walrus, future imports, evaluated annotations,
+    literal dict unions and the methods `_NEWER_METHODS` names. Runtime API checks cover
+    only these explicit AST forms. Any other later form the
+    parser accepts at the older floor, such as redundant parentheses around a
+    decorator, is not detected. Annotations are checked because forbidding
+    `from __future__ import annotations` means every annotation is
     EVALUATED at def time — deleting the future import alone leaves
     `list[str] | None` raising TypeError instead of SyntaxError.
     """
@@ -873,8 +1022,80 @@ def _too_new_syntax(path: Path) -> list[str]:
 @bounded_cache.bounded(str(_ROOT))
 def _too_new_lines(text: str, filename: str) -> tuple[str, ...]:
     """_too_new_syntax's findings in *text*, each without its file name."""
-    tree = ast.parse(text, filename)
+    try:
+        tree = ast.parse(text, filename, feature_version=PRECOMMIT_PYTHON_FLOOR)
+    except SyntaxError as exc:
+        return ("%d: %s" % (exc.lineno or 1, exc.msg),)
     bad = []
+    # feature_version accepts parenthesized with-items even at the 3.6 floor.
+    # Tokens distinguish that grammar from a parenthesized context expression.
+    if PRECOMMIT_PYTHON_FLOOR < (3, 9):
+        tokens = [
+            token
+            for token in tokenize.generate_tokens(io.StringIO(text).readline)
+            if token.type not in {tokenize.COMMENT, tokenize.NL}
+        ]
+        # Python 3.14's versioned parser accepts debug f-strings at older floors.
+        # An equals operator directly inside a replacement field is the debug
+        # marker; keyword arguments sit inside parentheses instead.
+        fstrings = 0
+        delimiters = []
+        for token in tokens:
+            kind = tokenize.tok_name[token.type]
+            if kind == "FSTRING_START":
+                fstrings += 1
+            elif kind == "FSTRING_END":
+                fstrings -= 1
+            elif token.type == tokenize.OP:
+                if token.string in {"(", "[", "{"}:
+                    delimiters.append(token.string)
+                elif token.string in {")", "]", "}"}:
+                    delimiters.pop()
+                elif (
+                    PRECOMMIT_PYTHON_FLOOR < (3, 8)
+                    and fstrings
+                    and token.string == "="
+                    and delimiters[-1:] == ["{"]
+                ):
+                    bad.append("%d: debug f-string (3.8+)" % token.start[0])
+        nesting, header = 0, False
+        for index, token in enumerate(tokens):
+            word = token.string
+            if word in {"(", "[", "{"}:
+                nesting += 1
+            elif word in {")", "]", "}"}:
+                nesting -= 1
+            elif nesting == 0 and word == "for":
+                header = True
+            elif nesting == 0 and word == "in" and header:
+                header = False
+                if _bare_starred(tokens[index + 1 :]):
+                    bad.append(
+                        "%d: unparenthesized starred for list (3.9+)" % token.start[0]
+                    )
+            elif (
+                PRECOMMIT_PYTHON_FLOOR < (3, 8)
+                and token.type == tokenize.NAME
+                and word in {"return", "yield"}
+                and _bare_starred(tokens[index + 1 :])
+            ):
+                bad.append(
+                    "%d: unparenthesized starred %s (3.8+)" % (token.start[0], word)
+                )
+        for index, token in enumerate(tokens[:-1]):
+            if token.string != "with" or tokens[index + 1].string != "(":
+                continue
+            depth = 1
+            for following in tokens[index + 2 :]:
+                if following.string in {"(", "[", "{"}:
+                    depth += 1
+                elif following.string in {")", "]", "}"}:
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif depth == 1 and following.string in {"as", ","}:
+                    bad.append("%d: parenthesized with-items (3.9+)" % token.start[0])
+                    break
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.ImportFrom)
@@ -882,8 +1103,40 @@ def _too_new_lines(text: str, filename: str) -> tuple[str, ...]:
             and any(a.name == "annotations" for a in node.names)
         ):
             bad.append("%d: `from __future__ import annotations` (3.7+)" % node.lineno)
+        if PRECOMMIT_PYTHON_FLOOR < (3, 8) and isinstance(node, ast.Try):
+            bad.extend(
+                "%d: `continue` in `finally` (3.8+)" % found.lineno
+                for found in _finally_continues(node.finalbody)
+            )
+        if PRECOMMIT_PYTHON_FLOOR < (3, 9):
+            for decorator in getattr(node, "decorator_list", []):
+                name = getattr(decorator, "func", decorator)
+                while isinstance(name, ast.Attribute):
+                    name = name.value
+                if not isinstance(name, ast.Name):
+                    bad.append("%d: decorator expression (3.9+)" % decorator.lineno)
         if isinstance(node, ast.NamedExpr):
             bad.append("%d: walrus operator (3.8+)" % node.lineno)
+        if (
+            PRECOMMIT_PYTHON_FLOOR < (3, 9)
+            and isinstance(node, ast.BinOp)
+            and isinstance(node.op, ast.BitOr)
+            and any(
+                isinstance(operand, (ast.Dict, ast.DictComp))
+                or (
+                    isinstance(operand, ast.Call)
+                    and isinstance(operand.func, ast.Name)
+                    and operand.func.id == "dict"
+                )
+                for operand in (node.left, node.right)
+            )
+        ):
+            bad.append("%d: dict union (3.9+)" % node.lineno)
+        if isinstance(node, ast.Attribute) and node.attr in _NEWER_METHODS:
+            bad.append(
+                "%d: method .%s (%s)"
+                % (node.lineno, node.attr, _NEWER_METHODS[node.attr])
+            )
 
     annotations = []
     for node in ast.walk(tree):
@@ -920,10 +1173,15 @@ def _import_statements(
     found = []
     for node in ast.walk(ast.parse(text, filename)):
         if isinstance(node, ast.Import):
-            found.append((0, tuple(a.name for a in node.names)))
-        elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
-            below = tuple("%s/%s" % (node.module, a.name) for a in node.names)
-            found.append((node.level, (node.module, *below)))
+            level, modules = 0, [a.name.split(".") for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module.split(".") if node.module else []
+            level, modules = node.level, [base + [a.name] for a in node.names]
+        else:
+            continue
+        # A dotted name loads every package on the way to it.
+        names = {"/".join(m[:end]) for m in modules for end in range(1, len(m) + 1)}
+        found.append((level, tuple(sorted(names))))
     return tuple(found)
 
 
@@ -936,15 +1194,17 @@ def _in_scripts(name: str) -> str:
 def _names_scripts_modules_only(path: Path) -> bool:
     """True when every import *path* makes through the name `scripts` is a file of
     scripts/, so the import is followed like a bare one."""
-    named = []
-    for level, (module, *below) in _import_statements(path.read_text(), str(path)):
-        if level == 0 and module.split(".")[0] == "scripts":
-            named += below if module == "scripts" else [module]
-    return all((_ROOT / "scripts" / (_in_scripts(n) + ".py")).is_file() for n in named)
+    named = {
+        name.split("/")[1]
+        for level, names in _import_statements(path.read_text(), str(path))
+        for name in names
+        if level == 0 and name.startswith("scripts/")
+    }
+    return all((_ROOT / "scripts" / (n + ".py")).is_file() for n in named)
 
 
 def _local_imports(path: Path) -> list[Path]:
-    """Keel modules `path` imports by sibling name from scripts/ — the `import
+    """Keel modules `path` imports from scripts/ — the `import
     child_env` a script reaches through scripts/ on sys.path. An entry in scripts/
     resolves against its own directory and scripts/, and `from jobs import x`
     against the folder scripts/jobs/; one elsewhere (api/) reaches
@@ -958,14 +1218,20 @@ def _local_imports(path: Path) -> list[Path]:
         return []
     found = []
     for level, names in _import_statements(path.read_text(), str(path)):
-        search_dirs = [path.parent] if level == 1 else dirs
+        search_dirs = dirs + [_ROOT]
+        if level:
+            # An import from above the repository reaches no module of ours.
+            search_dirs = [
+                above
+                for above in list(path.parents)[level - 1 : level]
+                if above == _ROOT or _ROOT in above.parents
+            ]
         for name in map(_in_scripts, names):
-            if "." in name:
-                continue
             for d in search_dirs:
-                sibling = d / (name + ".py")
-                if sibling.is_file() and sibling != path:
-                    found.append(sibling)
+                files = (d / (name + ".py"), d / name / "__init__.py")
+                loaded = [f for f in files if f.is_file() and f != path]
+                if loaded:
+                    found += loaded
                     break
     return sorted(set(found))
 
@@ -981,16 +1247,32 @@ def _bottom_import_layer():
     return [_ROOT / rel for rel in bottom if rel.endswith(".py")]
 
 
+def _claims_the_old_interpreter():
+    """Every script whose own text says it is 3.6-safe. Copier's jobs and the
+    setup programs are no hook, so only what they say puts them here. A comment
+    that says it of another file enrols its own file too: word that differently."""
+    found = [
+        path
+        for dirpath, _dirs, files in cs.walk(str(_ROOT / "scripts"))
+        for path in [Path(dirpath, name) for name in files if name.endswith(".py")]
+        if "3.6-safe" in path.read_text(encoding="utf-8")
+    ]
+    assert found, "no script says it is 3.6-safe -- zero items"
+    return found
+
+
 def _precommit_python3_surface():
-    """Every pre-commit `python3` entry plus each sibling module it imports, and
-    every file of the bottom import layer."""
-    out = []
-    for entry in _precommit_python3_entries():
-        path = _ROOT / entry
-        out.append(path)
-        out += _local_imports(path)
-    out += _bottom_import_layer()
-    return sorted(set(out))
+    """Every script that says it is 3.6-safe, every pre-commit `python3` entry, every file of the bottom import layer,
+    and each sibling module either reaches by import, at any depth."""
+    out = set()
+    waiting = [_ROOT / entry for entry in _precommit_python3_entries()]
+    waiting += _bottom_import_layer() + _claims_the_old_interpreter()
+    while waiting:
+        path = waiting.pop()
+        if path not in out:
+            out.add(path)
+            waiting += _local_imports(path)
+    return sorted(out)
 
 
 def test_precommit_python3_entries_are_discoverable():
@@ -1013,6 +1295,21 @@ def test_the_old_interpreter_surface_reaches_sibling_imports():
     assert "scripts/config_loader.py" in surface, surface
     for path in _bottom_import_layer():
         assert path.is_file(), "%s is in import_layers.order[0] and absent" % path
+    # Copier's first migration is no hook and no layer; its own claim puts it here.
+    assert "scripts/jobs/keep_edited_retired.py" in surface, surface
+
+
+def test_the_old_interpreter_surface_is_closed_under_sibling_imports():
+    """A hook runs what its imports import, so no module on the surface may
+    reach a sibling that is off it."""
+    surface = _precommit_python3_surface()
+    missing = {
+        p.relative_to(_ROOT).as_posix()
+        for path in surface
+        for p in _local_imports(path)
+        if p not in surface
+    }
+    assert not missing, sorted(missing)
 
 
 def test_precommit_python3_entries_run_on_the_documented_old_interpreter():
@@ -1027,7 +1324,8 @@ def test_precommit_python3_entries_run_on_the_documented_old_interpreter():
     for path in _precommit_python3_surface():
         offenders += _too_new_syntax(path)
     assert not offenders, (
-        "pre-commit `python3` entry points must be legal at Python %d.%d "
+        "pre-commit `python3` entry points, and each script that says it is "
+        "3.6-safe, must be legal at Python %d.%d "
         "(docs/guides/deterministic-checks.md): \n  %s"
         % (PRECOMMIT_PYTHON_FLOOR + (("\n  ").join(offenders),))
     )
@@ -1038,21 +1336,7 @@ def test_precommit_python3_entries_actually_execute_on_an_old_interpreter():
     discoverable on this box, compile every entry with it for real. Opportunistic —
     it no-ops on a modern-only host, which is exactly why it may never be the only
     assertion."""
-    old = None
-    for cand in ("/usr/bin/python3", "/usr/bin/python3.6"):
-        if not os.path.exists(cand):
-            continue
-        r = subprocess.run(
-            [cand, "-c", "import sys; print('%d %d' % sys.version_info[:2])"],
-            capture_output=True,
-            text=True,
-        )
-        if r.returncode != 0:
-            continue
-        ver = tuple(int(x) for x in r.stdout.split())
-        if PRECOMMIT_PYTHON_FLOOR <= ver < (3, 10):
-            old = cand
-            break
+    old = _old_python3(at_least=PRECOMMIT_PYTHON_FLOOR)
     if old is None:
         pytest.skip("no interpreter between the pre-commit floor and requires-python")
 
@@ -1540,17 +1824,22 @@ def test_every_target_that_needs_the_project_interpreter_checks_it_first():
     assert {"check", "help", "check-docs", _FLOOR_TARGET} <= set(safe), sorted(safe)
 
 
-def _old_python3():
-    """A host python3 below requires-python, or None."""
-    for cand in ("/usr/bin/python3", "/usr/bin/python3.6"):
+def _old_python3(at_least=()):
+    """A host python3 below the declared project minimum and at least the bound."""
+    minimum = check_python_version.required_min(str(_ROOT))
+    for cand in ("/usr/bin/python3", "/usr/bin/python%d.%d" % PRECOMMIT_PYTHON_FLOOR):
         if not os.path.exists(cand):
             continue
         r = subprocess.run(
             [cand, "-c", "import sys; print('%d %d' % sys.version_info[:2])"],
             capture_output=True,
             text=True,
+            env=child_env.build_child_env(),
         )
-        if r.returncode == 0 and tuple(int(x) for x in r.stdout.split()) < (3, 10):
+        if (
+            r.returncode == 0
+            and at_least <= tuple(int(x) for x in r.stdout.split()) < minimum
+        ):
             return cand
     return None
 
@@ -1654,6 +1943,20 @@ def _skip_callees(expr, bindings, seen=frozenset()):
     """The qualified names an imported or assigned expression can refer to."""
     if isinstance(expr, str):
         return {expr}
+    if isinstance(expr, ast.NamedExpr):
+        return _skip_callees(expr.value, bindings, seen)
+    if (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "getattr"
+        and len(expr.args) >= 2
+        and isinstance(expr.args[1], ast.Constant)
+        and isinstance(expr.args[1].value, str)
+    ):
+        return {
+            "%s.%s" % (base, expr.args[1].value)
+            for base in _skip_callees(expr.args[0], bindings, seen)
+        }
     if isinstance(expr, ast.Attribute):
         return {
             "%s.%s" % (base, expr.attr)
@@ -1672,6 +1975,16 @@ def _importorskip_calls(text, filename):
     """Each pytest or routed importorskip Call in a module's AST, in source order."""
     tree = ast.parse(text, filename=filename)
     bindings = {}
+
+    def bind(target, value):
+        if isinstance(target, ast.Name):
+            bindings.setdefault(target.id, []).append(value)
+        elif isinstance(target, (ast.Tuple, ast.List)) and isinstance(
+            value, (ast.Tuple, ast.List)
+        ):
+            for left, right in zip(target.elts, value.elts, strict=False):
+                bind(left, right)
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -1681,14 +1994,24 @@ def _importorskip_calls(text, filename):
                 )
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             for alias in node.names:
+                if node.module in {"pytest", "optional_deps"} and alias.name == "*":
+                    bindings.setdefault("importorskip", []).append(
+                        "%s.importorskip" % node.module
+                    )
                 bindings.setdefault(alias.asname or alias.name, []).append(
                     "%s.%s" % (node.module, alias.name)
                 )
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value:
+        elif (
+            isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value
+        ):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:
-                if isinstance(target, ast.Name):
-                    bindings.setdefault(target.id, []).append(node.value)
+                bind(target, node.value)
+        elif isinstance(
+            node, (ast.For, ast.AsyncFor, ast.comprehension)
+        ) and isinstance(node.iter, (ast.Tuple, ast.List, ast.Set)):
+            for value in node.iter.elts:
+                bind(node.target, value)
     # A name with more than one binding may take either path at runtime. Keeping
     # every imported/assigned possibility prevents a conditional rebind hiding a skip.
     calls = []
@@ -1965,24 +2288,36 @@ def test_this_checkouts_enabled_transports_make_their_surfaces_required(
 # pre-commit is held the same way: it builds the secret scanner, so the release
 # it resolves decides which build the history scan runs.
 _GATE_TOOLS = ("ruff", "mypy", "pre-commit")
-_DEV_EXTRA = re.compile(r"^dev\s*=\s*\[(?P<items>[^\]]*)\]", re.MULTILINE)
-_EXACT_PIN = re.compile(r'"(?P<name>[A-Za-z0-9_.-]+)==(?P<version>[0-9][^"]*)"')
-# Bounded and non-greedy: `rev:` is the FIRST one after the repo line, but comment
-# lines may sit between them, so this cannot demand the very next line.
-_PRECOMMIT_RUFF = re.compile(
-    r"ruff-pre-commit[\s\S]{0,400}?\n\s*rev:\s*v?(?P<rev>[0-9][^\s]*)"
-)
 
 
 def _dev_pins():
     """{name: version} for every EXACTLY pinned entry of the `dev` extra."""
-    text = (_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    m = _DEV_EXTRA.search(text)
-    assert m, "pyproject.toml has no `dev = [...]` extra — re-derive this check"
-    return {
-        p.group("name"): p.group("version")
-        for p in _EXACT_PIN.finditer(m.group("items"))
-    }
+    extras = check_venv.read_project(str(_ROOT))["optional-dependencies"]
+    assert "dev" in extras, "pyproject.toml has no `dev` extra — re-derive this check"
+    pins = {}
+    for text in extras["dev"]:
+        requirement = Requirement(text)
+        specifiers = list(requirement.specifier)
+        if (
+            requirement.marker is None  # a marker can leave the tool unpinned
+            and len(specifiers) == 1
+            and specifiers[0].operator == "=="
+            and not specifiers[0].version.endswith("*")
+        ):
+            pins[requirement.name] = specifiers[0].version
+    return pins
+
+
+def _ruff_hook_revs():
+    """The `rev`, without its `v`, of each pre-commit repository that is ruff's."""
+    import yaml  # pre-commit, in the `dev` extra, brings it: absent fails, not skips
+
+    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    return [
+        str(repo.get("rev", "")).removeprefix("v")
+        for repo in yaml.safe_load(text)["repos"]
+        if repo["repo"].rstrip("/").removesuffix(".git").endswith("/ruff-pre-commit")
+    ]
 
 
 def test_the_tools_that_decide_the_gate_are_pinned_exactly():
@@ -2005,12 +2340,11 @@ def test_pre_commit_runs_the_same_ruff_as_the_gate():
     reporting the other's output as a defect."""
     pins = _dev_pins()
     assert "ruff" in pins, "pin ruff in the `dev` extra first"
-    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
-    m = _PRECOMMIT_RUFF.search(text)
-    assert m, ".pre-commit-config.yaml no longer pins ruff-pre-commit by rev"
-    assert m.group("rev") == pins["ruff"], (
+    revs = _ruff_hook_revs()
+    assert revs, ".pre-commit-config.yaml no longer pins ruff-pre-commit by rev"
+    assert revs == [pins["ruff"]], (
         "pre-commit runs ruff %s while the gate runs %s — the same file can be "
-        "clean for one and dirty for the other" % (m.group("rev"), pins["ruff"])
+        "clean for one and dirty for the other" % (revs, pins["ruff"])
     )
 
 
@@ -2240,16 +2574,24 @@ def test_ci_installs_the_scanner_then_scans():
 # range claim is a range claim whichever noun follows it. (Stated in words, not in
 # the matched form: writing it out would make this file its own first finding.)
 _CLAIMED_RANGE = re.compile(
-    r"checks\s+A[\u2013-]([A-Z])\b|\bA[\u2013-]([A-Z])\s+(?:list|set|range)\b"
+    r"checks\s+A[\u2013-]([A-Z]+)\b|\bA[\u2013-]([A-Z]+)\s+(?:list|set|range)\b"
 )
 _HISTORICAL = ("docs/internals/CHANGELOG.md",)
 
 
 def _highest_check_letter():
     text = (_ROOT / "scripts" / "check_structure.py").read_text(encoding="utf-8")
-    letters = re.findall(r"^def check_([A-Z])\b", text, re.MULTILINE)
+    letters = [
+        node.name.removeprefix("check_")
+        for node in ast.parse(text).body
+        if isinstance(node, ast.FunctionDef)
+        and node.name.startswith("check_")
+        and node.name.removeprefix("check_").isascii()
+        and node.name.removeprefix("check_").isalpha()
+        and node.name.removeprefix("check_").isupper()
+    ]
     assert letters, "no check_<LETTER> functions found — re-derive this check"
-    return max(letters)
+    return max(letters, key=lambda letter: (len(letter), letter))
 
 
 def test_every_shipped_description_of_the_gate_names_the_real_check_range():
@@ -2270,17 +2612,22 @@ def test_every_shipped_description_of_the_gate_names_the_real_check_range():
             if name.endswith((".md", ".py"))
             for path in [Path(dirpath) / name]
         ]
+    assert texts, "no shipped sources found — the range scan judged nothing"
+    claims = 0
     for rel, text in texts:
         if not rel.removesuffix(".jinja").endswith((".md", ".py")):
             continue
         if rel.startswith(_HISTORICAL):
             continue
+        matches = _CLAIMED_RANGE.findall(text)
+        claims += len(matches)
         wrong.extend(
             "%s claims checks A-%s" % (rel, claimed)
-            for match in _CLAIMED_RANGE.findall(text)
+            for match in matches
             for claimed in [next(g for g in match if g)]
             if claimed != highest
         )
+    assert claims, "no check-range claims found — the range scan judged nothing"
     assert not wrong, (
         "check_structure.py defines checks through %s, but these shipped files "
         "describe a different gate: %s" % (highest, wrong)

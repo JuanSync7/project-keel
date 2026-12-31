@@ -29,8 +29,10 @@ from .contracts import (
     PAUSED,
     WRITES,
     Pause,
+    ResumeRefused,
     RunResult,
     Runtime,
+    StepCapReached,
     TraceEntry,
 )
 
@@ -136,7 +138,11 @@ class EngineRun:
             raise RuntimeError("resume requires a checkpointer")
         snap = self._store.load(self._key)
         if snap is None:
-            raise RuntimeError("no checkpoint to resume for run_key %r" % self._key)
+            raise ResumeRefused(
+                "no checkpoint to resume",
+                "run_key %r" % self._key,
+                "start the run without resume",
+            )
         where = self._store.where(self._key)
         check_resume(snap, identity, where)
         check_result_saved(snap, where, self.plan.name)
@@ -165,11 +171,7 @@ class EngineRun:
     def visit(self, max_steps):
         """Count a visit to a step before its effects, up to *max_steps*."""
         if self.visits >= max_steps:
-            raise RuntimeError(
-                "plan %r exceeded %d steps (cyclic plan with no exit?); "
-                "raise config/project.json `runtimes.max_steps` if the plan "
-                "is meant to run longer" % (self.plan.name, max_steps)
-            )
+            raise StepCapReached(self.plan.name, max_steps)
         self.visits += 1
 
     def leave(self, step, state, *, ran):
@@ -235,7 +237,7 @@ def _run_step(step, state, interrupt_hook):
     """Run a Step. A fan-out step runs its body per item (in order) and collects
     the per-item results, in item order, under ``state[step.name]``."""
     if step.fan_out is None:
-        return step.run(state)
+        return step.run_update(state)
     items = list(step.fan_out(state))
     # Selection's reserved-key writes must not enter body state or copying.
     for key in INTERNAL:
@@ -310,6 +312,6 @@ class InProcessRuntime(Runtime):
                 update = _run_step(step, local, run.interrupt)
             except Pause as p:
                 return run.pause(step, public(local), p.payload)
-            local.update(update or {})
+            local.update(update)
             run.leave(step, public(local), ran=True)
         return run.complete()

@@ -638,6 +638,11 @@ version rather than a bare commit:
 - A project whose `src/` code starts child processes declares `packaged_child_env.path` in `config/project.json` and runs `make child-env-copy`: keel writes and verifies a copy of the child-environment helper inside the product package, and check_X accepts the import name derived from that path; `make check-child-env-copy` is in `check-all`.
 - `config/project.json` `e2e.apps` declares an HTTP app beyond a transport's own (a second FastAPI app, an MCP server's HTTP mode) as a name, the directory its module is imported from (a link that leads outside the project is refused), its `module:attribute` (its module must be found under that directory: a name that clashes with an already imported module such as `json` is refused), a `factory` flag and a `kind`, the deriver that reads its routes (`fastapi-openapi` is the only one; any other word is refused). `tests/integration/test_e2e_coverage.py` derives its operations from the app's OpenAPI document under that name, as `<name> <METHOD> <path>`, and fails one that no `@pytest.mark.endpoint` scenario names or `e2e.exempt` excuses. A declared app is never skipped: a missing framework, a missing directory or a module that fails to import fails the gate naming the app, the cause and the fix. The key is optional and defaults to no apps, so a project that does not declare one changes nothing.
 - BREAKING for a package whose `__all__` lists a name that the module does not bind. `scripts/standard_checks.py` judges the `__all__` rule from the syntax tree on any repository root, with `--root DIR` and `--roots DIR...` and no `config/project.json` needed. It exits 13 when it finds nothing to judge and when a folder or `__init__.py` it cannot read is left unjudged, and 1 when a file fails. `check_C` calls the same function, so it no longer finds `__all__` by substring: a comment or a string that holds the word fails it, as do an `__all__` that is computed or not a list or tuple of string literals, and one that lists a name twice. A name passes when an import, def, class or assignment with a value binds it in the module body or in an `if`, `try` or `with` block there, including `if TYPE_CHECKING:` and `except ImportError: x = None`, or a module-level `__getattr__` serves it, and nothing can unbind it; a submodule file or folder beside the `__init__.py` passes too. A name that nothing in the module binds fails as "does not bind". These newly fail as "cannot be judged", each with its line, because the tree cannot show the name bound on every path (fix: bind the name by a plain top-level statement, or remove it from `__all__`): a name bound only by a loop, a `match`, a `with` target or a walrus, or by a function that says `global`; and a name that is the target of a `del` or of `except ... as`. A name only a star import may supply is a warning, not an error. An arbitrary namespace edit can remove a name, so when the module holds one every listed name, plainly bound or not, cannot be judged, with the line of the edit and the fix of removing the dynamic namespace edit or keeping the `__init__.py` free of it: any reference to `exec`, `eval`, `globals`, `vars` or `locals` at any depth, in a def or class body too, and a store, delete or method call, a `setattr` or a `delattr` on `sys.modules` or a module taken from it. `__all__` itself is judged only when the name occurs exactly once in the module, at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function or lambda, a comprehension, a parameter or a local of that name, a `global` or `nonlocal` line, an import or def of it) cannot be judged, with its line and the fix of writing it once as one literal, so a local named `__all__` is not told from the module's.
+- **A second Python release tests keel's suite.** The keel-only GitHub
+  `python-next` workflow tests Python 3.14 on pull requests and pushes to main.
+  `toolchain.python_next` is optional and defaults to null in generated projects;
+  the toolchain gate requires a newer compatible release and a matching installer.
+
 - **Recorded optional surfaces** — `optional_surfaces` keeps container labels by default and lets a project decline them through Copier; matching exclusions, document conditions and keep-edited retirement preserve that answer across updates. Retirement judges top-level directories before removing files, removes labels last only after other removals succeed, and restores missing HEAD labels with their saved bytes and mode whenever any project file, edited label, link or unreadable file stays. Existing files and links are never overwritten, labels HEAD lacks are not invented, and failed restorations are reported. Nested paths retain per-file pruning and reruns preserve the tree. Copier validates the available choices. The showcase directs projects to record their selection through Copier. Wiki and evals remain required pending changes to their corpus and configuration contracts. See [Generate and upgrade](../guides/generate-and-upgrade.md#optional-surfaces).
 - **`make check` refuses a leftover merge-conflict marker.** `copier update`
   exits 0 after it leaves conflicts, and the gate passed a tree that still held
@@ -678,10 +683,10 @@ version rather than a bare commit:
   `config/own-hosts.example.json` are now one sentence each, and what they said
   about a setting is in `docs/reference/settings.md` (#87).
 
-- Keel's own unit tests run every week, and on demand, on the oldest and the newest
-  Python it claims (issue #52): `requires-python`'s floor and `canary.python_newest`,
-  through `scripts/check_toolchain.py versions --python floor|newest`. The job is in
-  the keel-only `.github/workflows/canary.yml`, so no project receives it.
+- Keel's own unit tests run every week, and on demand, on the oldest Python it claims,
+  `requires-python`'s floor (issue #52), through `scripts/check_toolchain.py versions
+  --python floor`. The job is in the keel-only `.github/workflows/canary.yml`, so no
+  project receives it.
 - **A service that needs a secret to start passes the shipped tests.**
   config/project.json `e2e.server.env` gives each REST server a test starts its
   plain variables, and `e2e.server.secret_env` names the ones whose value the
@@ -785,8 +790,9 @@ version rather than a bare commit:
   config file stays `none`, and a refused default exits 14 from build_corpus
   and check_corpus. `scripts/accountability_report.py` counts the default
   nodes on their own line, listed by their `TBD`, apart from the owned and the
-  unowned, and its `--json` still lists the unowned only. The wiki marks a
-  default owner as a placeholder, `owner: platform-team (default)`, from the
+  unowned, and its `--json` lists the unowned and unknown-owner nodes, not
+  the default ones; with no corpus it prints `[]` and exits 13. The wiki marks
+  a default owner as a placeholder, `owner: platform-team (default)`, from the
   node's `owner_source`.
 - **The generation suite renders each answer set once per test module.**
   `tests/integration/test_copier_generation.py` renders through
@@ -1189,6 +1195,7 @@ version rather than a bare commit:
   had a copy of. Both agents behave as they did, and a run saved before this
   change resumes. A reply nested past the depth limit still skips the chunk in
   the first and ends the run in the second.
+- The child-environment credential check refuses an authorization header that names a scheme when its name or value is quoted, as JSON, shell and Python text write it.
 - **A document's `summary:` is one sentence, with no length limit.**
   `CONVENTIONS.md` asked for at most 120 characters; no check held it and about 60
   shipped documents were longer.
@@ -1406,9 +1413,6 @@ version rather than a bare commit:
   endpoint an `e2e.exempt` reason. The helper `_require` is gone: delete its call from your cases.
 - The generated GitLab job is `interruptible`, so a newer pipeline on the same ref cancels the
   running one, as the GitHub workflow already does.
-- `transports.grpc.max_concurrent_calls` (`64`) bounds the gRPC calls held at once, those
-  waiting for a worker included; one past it is answered `RESOURCE_EXHAUSTED`. They queued
-  without bound before.
 - **`make help` in a generated project lists what a project can run.** `new`,
   `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
   end with a refusal in a project. One closing line names them; in the template they
@@ -1428,10 +1432,12 @@ version rather than a bare commit:
   `transports.serve.shutdown_grace_seconds` when you never edited that line, and asks you
   to resolve a conflict when you did. To keep 10, write it back, and stop the server with
   more time than that: `docker stop -t 15`.
+- BREAKING: the gRPC server refuses calls past `transports.grpc.maximum_concurrent_rpcs` instead of queuing them without end. Left out, the limit is 32 or the worker count if that is higher; a set value below the worker count is refused. **Action:** if your project sets `transports.grpc.workers` above 32, set `maximum_concurrent_rpcs` to at least that value when you update, or leave the key out.
+- A generated project no longer receives the tests that only prove keel's own tools: the planted-fault cases of its gates, the end-to-end runs of the doc reviewer, the practice refactorer and the agent resume and stop paths, and, without the `edge_nginx` transport, the nginx edge test; the gates that judge your files still ship.
 - A finding no baseline records says to fix it first, and only then that code which existed before the rule may be recorded with `make gate-baseline` until the expiry date.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 - A commit prints no warning about keel's own `changed_tests.py` and `shell_gate.py`: each says that the write is in the child process it starts, a sentence that ends check_V's *unverified* warning for a module of yours too, if it visibly starts one. The README gives the Node version as a number.
-- `make verify` runs 97 fewer tests in a project: the cases that prove keel's own empty-selection guard, eval run, install-source gate, external-waiver gate and model-call deadline on made-up input stay in the template (ADR K-0033). Each test that judges your files still arrives. An update removes `tests/integration/test_model_call_deadline.py` if you never changed it, and keeps and names it if you did; the cases leave the other files unless you changed one, which is a conflict to resolve. Your suite no longer proves that these tools work on your machine or Python, or after you edit one; "Tests of keel's own tools" in `docs/guides/generate-and-upgrade.md` shows how to copy a test.
+- `make verify` runs 58 fewer tests in a project, counted against commit 3248f6cb: 35 cases of the eval run, 21 of the model-call deadline and 2 of the empty-selection guard, which prove keel's own tools on made-up input, stay in the template (ADR K-0033). Each test that judges your files still arrives. An update removes `tests/integration/test_model_call_deadline.py` if you never changed it, and keeps and names it if you did; the cases leave the other files unless you changed one, which is a conflict to resolve. Your suite no longer proves that these tools work on your machine or Python, or after you edit one; "Tests of keel's own tools" in `docs/guides/generate-and-upgrade.md` shows how to copy a test.
 - **Three of keel's own rules no longer stop a project's own code.** In a generated
   project a file under `src/` may use `re`; its entry block ends with
   `sys.exit(main())`, which works from a checkout and installed; and a new
@@ -1569,6 +1575,13 @@ version rather than a bare commit:
   quote the Makefile's line, and `tests/integration/test_gate_evidence_record.py`
   fails a row that does not carry that line word for word and any other
   quote of the recipe line that differs from it.
+- **Each script that says it is 3.6-safe is held to it.** The old-interpreter
+  test read only the pre-commit hooks, the bottom import layer and what they
+  import, so `scripts/jobs/keep_edited_retired.py` called `str.removesuffix`,
+  which needs Python 3.9, under a header that says 3.6. `copier update` runs
+  that job on Python 3.10 or newer and never met it; a run by hand on an older
+  `python3` did. `tests/integration/test_gate_scope.py` now also reads every
+  script whose own text makes the claim.
 - **The exit-code docs say what make leaves of a code.** GNU make exits 2 for
   every failing recipe, so codes 10 to 14 reach a caller by number only when it
   runs the script itself. `scripts/exit_codes.py`,
@@ -1578,6 +1591,13 @@ version rather than a bare commit:
   under `make verify` that is the goal's own make line, before the outer
   make's `Error 2`. `tests/integration/test_exit_codes_through_make.py` runs
   every member through real make and through keel's real verify driver.
+- **The record of shipped make targets no longer looks like a leaked key.**
+  `scripts/jobs/record_shipped_targets.py` wrote sixteen unbroken hex digits
+  beside each target's name, and beside `secret-scan` the secret scanner can
+  report them as an API key, which turns a generated project's CI red. A digest
+  is now four groups of four. The next `copier update` rewrites the record. A
+  project that has already committed a reported one excuses it once in
+  `secrets.scanner.exclusions`, because `make secret-scan` reads history.
 - **A bounded child ends with whatever stops its caller.**
   `scripts/run_make_target.py` now runs make on `scripts/resource_limits.py`'s
   child supervisor, the one `run_bounded` uses, so its zombie, ignored-SIGCHLD
@@ -1592,6 +1612,11 @@ version rather than a bare commit:
   resolves a host name within the time left, refusing a lookup that does not
   finish as ModelUnavailable naming the host, and gives each address of a
   name only the time left.
+- **The test isolation guard lets a test open a `file:` URI database in its own
+  folder.** `tests/isolation_guard.py` also judged the URI as a literal file name
+  in the working directory and refused it, which is how coverage 7.18 names its
+  data file. It now judges the literal name only where the folder it names exists,
+  because sqlite creates no folder and could not open it otherwise.
 - **The spend-cap scan sees a module loaded through importlib.**
   `tests/unit/scripts/test_agent_spend_cap.py` names a module
   `importlib.import_module`, `__import__`, `runpy` or a file-path loader
@@ -1697,10 +1722,10 @@ version rather than a bare commit:
   group or in one a member moved to (GNU `timeout` does), then SIGKILL after
   the grace; nothing outside the session is signalled, so a process that
   starts a session of its own (`setsid`) escapes the signals, but one that
-  still holds make's output is listed by pid and command in `escaped` and
+  still holds make's output is listed by pid and program in `escaped` and
   fails the run (exit 1) with the `kill` command that ends it. A timeout sets `timed_out`
   in the JSON result. A process left in the session after make exits is ended, listed
-  by pid and command in `leaked`, and fails the gate closed: a make that exited
+  by pid and program in `leaked`, and fails the gate closed: a make that exited
   0 is red (exit 1), and a make that failed keeps its own status. A zombie in
   the session is not a leftover. The runner waits on make's exit rather than on
   its output, so a background job holding the output open no longer holds the
@@ -2271,6 +2296,9 @@ version rather than a bare commit:
   in. A root with no `config/project.json` still takes this one's.
 - Check M reads a file-level `noqa` that follows a byte-order mark, as Ruff does, and `make exit-codes`
   reads a script that opens with one.
+- **`make gate-baseline` leaves no test process running.** A process a gate test
+  started outlived the recording, and a run past its time limit ended pytest
+  alone; the run now ends every process of its tests' session.
 - **The help check says when it reads a `grep` only in part.** `check_P` passed a
   `help` recipe whose `grep` had a flag after its pattern (`grep -E 'p' -v`), or
   piped into a later `grep` with a long flag or an unquoted pattern, though such a
@@ -2304,10 +2332,13 @@ version rather than a bare commit:
 - **The shell gate steps over `env --argv0`.** A script that opens with
   `#!/usr/bin/env -S -a name bash` was read as a script of `name` and skipped;
   it is now judged as the shell script it is.
+- Bind model timeout and reply limits to an explicitly requested checkout in the shared registry, four planning agents and the session-counted MCP Q&A, refuse `root` in eval model options, export the root scope through the models package, preserve script identity across import names, and reject blank triage replies as `IncompleteReply` without changing model prompts.
 - **The corpus keeps a link that wraps over a line end.** `build_corpus.py`
   read links a line at a time, so a link whose text, address or title wrapped
   was checked by check_Q and left no edge. It now reads paragraphs, as check_Q
   does; the next `make site-data` adds the missing edges.
+- A test fails an nginx edge that forwards to a port other than the one
+  `config/project.json` configures.
 - **The Quickstart generates a project that has the commands it lists.** The
   `copier copy` commands in the README and the generate guide rendered the
   newest release, v0.3.0, which has no `make setup`. They now carry
@@ -2323,37 +2354,103 @@ version rather than a bare commit:
   that starts at `END` stopped it before the first step. It now runs the first
   step of a name, ignores an edge no run follows, and raises `KeyError` only in
   the run that takes an edge to no step.
+- Bound bootstrap exec-error diagnostics by size and time after diagnostic bytes arrive, deliver bootstrap payloads non-blockingly under the caller's startup deadline, preserve timeout classification with child and descriptor cleanup, and reject MCP tool declarations whose required parameters are undeclared.
+- The downstream audit names ignored inputs and `.jinja` sources in its not-checked report without changing its checks or exit codes.
 - **A document link in the wiki keeps the site's base path in live mode** — With
   `PUBLIC_BASE_PATH` set and the live API, a link the API resolved to a wiki
   entry led to the root (`/wiki?id=…`) and answered 404. The renderer adds the
   base; a static export's links, which already carry it, are unchanged.
 - A Python file nested too deeply for the parser is one error that names the file. It stopped each check
   that reads Python, which hid their findings on every other file.
+- OpenAPI export reports an unusable project identity as CONFIG (14) naming `config/project.json`, not as a broken app, and leaves the published contract unchanged.
+- Give make recipes one persistent, ignored npm cache and preserve the lower-case `npm_config_cache` override through Python children, including npm audit; the exported default outranks `cache=` in `~/.npmrc`.
 - **The release canary can pass.** Every scheduled run failed at `verify` for
   two faults of the canary itself. The scratch root is an ignored folder of the
   checkout, so the stamping task of a fresh render asked the checkout's git
   which documents to stamp and got none; `scripts/canary.py` now stops git at the
   run directory. And its commits, `canary: fresh render`, broke the project's own
   commit-subject rule; they are `chore:` commits now.
+- A generated project that writes the packaged child-environment copy (`packaged_child_env.path`) passes
+  the config-reads, pattern-allowlist and settings environment-variable gates on it. A copy that verifies as current takes its source's
+  allowance; an edited or stale one is judged as the project's own code.
 - `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
+- The project audit matches findings across moved locations inside checker messages while retaining occurrence counts and nonlocation numbers, and replaces invalid bytes in child text output without changing the child's verdict.
 - A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.
-- A goal of `make verify` that uses the terminal no longer hangs the gate. Goals
-  ran in a background process group of the terminal's session, so the kernel
-  stopped one that read the terminal or changed its settings, `git log` with its
-  pager included. With a terminal, a goal now gets a session of its own and no
-  terminal to open, and `PAGER` and `GIT_PAGER` are `cat`.
+- A `config/project.json` that `check_structure.py` refuses no longer adds one error per spawn whose
+  `build_child_env` could come from a packaged copy the file declares: one line counts those spawns as not
+  judged. The refusal still fails the run, and a spawn with no `env=` is still reported.
+- `scripts/new_test.py` passes ruff's import order in a project whose Python floor is 3.11 or later, and
+  starts on 3.10: it imports `tomllib` or `tomli` where it reads `pyproject.toml`.
+- A goal of `make verify` that uses the terminal no longer hangs the gate. The
+  kernel stops a background process group that reads its terminal or changes
+  the settings, and nothing continued it. Each goal runs in a session of its own
+  and cannot open `/dev/tty`, and `PAGER` and `GIT_PAGER` are `cat` for its
+  goals.
 - check_M also refuses a `# ruff: disable[CODE]` comment that nothing closes, and a `# ruff: file-ignore[CODE]` comment, when a code is not declared for that path in `config/practices.json` `rulesets.ruff.per_file_ignores`. Such a comment hides a rule for the rest of the file, as `# ruff: noqa` does. A project that has one sees a new error naming the file and line: declare the code, or close the range with `# ruff: enable[CODE]`.
 - The README of a project whose CI is GitLab alone no longer lists `.github/`, a folder that project does not get.
-- The first `make verify` of a generated project no longer fails its secret scan on `config/shipped-targets.json`. The scanner took the digest of the `secret-scan` target for a key; digests are now written `sha256:<hex>`. A project that already committed the old record keeps the finding in its history: excuse it under `secrets.scanner.exclusions`.
+- Evidence and eval runners refuse unavailable git inside a repository before writing reports or removing stale artifacts; outside a repository their no-git behavior is preserved.
+- The first `make verify` of a generated project no longer fails its secret scan on `config/shipped-targets.json`. The scanner took the digest of the `secret-scan` target for a key; digests are now written in groups of four digits. A project that already committed the old record keeps the finding in its history: excuse it under `secrets.scanner.exclusions`.
+- Refuse launcher state checks, duration reads and scanner-record checks (the scanner installer's too, before any download) when git is missing inside a repository; preserve their behavior outside repositories.
+- Harden gate scope against comment-shadowed frontend settings, hidden dependency skips, newer interpreter syntax and empty check-range scans; derive old-interpreter probes from the declared project minimum and select format-owner checks in the integration tier.
 - `scripts/template_snapshot.py` hides only the lines of a failed git command's output that hold an `@`, where one such line hid all of them.
-- SIGQUIT (Ctrl-\) ends every goal of `make verify`, as Ctrl-C, SIGTERM and
-  SIGHUP do. It ended the evidence writer alone and left the goals running.
+- Update jobs report unreadable inputs and unfinished index changes, restore retired files after judgement failures, count carries separately and supervise migration steps with existing tool limits; read-only Git rejects unrepresentable filter overrides and unreadable snapshots.
+- Refactor application refuses non-string or conflicting edits, duplicate spec keys, net no-ops, unreadable spec values and unreadable spec files; anchor errors identify the edit and file, gate runner and filesystem failures report their verdict and transaction state, and the editing agents stop on a gate error.
+- Audit report refusals omit untrusted values; ownership JSON includes unknown gaps and refuses an absent corpus; the update prediction reads a config key absent at the base as an update rather than a merge, records an unreadable retired file, and claims no deletion for an entry it did not copy.
+- Gate helpers refuse truncated Makefile expansions, swallowed pytest statuses, unguarded full runs, inherited Git overrides, malformed GitLab dependencies, empty workflow inventories and traceback-only isolation events. The Makefile judge refuses any other command on the recipe line that runs the full pytest, and any runner around it but a plain 'sh -c'; put the other command on its own line.
+- The realness gate follows called local helpers, module usefixtures marks, literal dynamic fixture requests and imported fixtures, `*` imports and `name=` fixtures included, and tiers direct pytest MonkeyPatch use as mock; fixture cycles continue lookup in outer scopes, and a `*` import it cannot read fails the gate.
+- Refuse partial Markdown walks and empty checkout selectors, report malformed installed requirements and unreadable canary inputs as refusals, keep failure reports on one line, and read interpreter-floor metadata as UTF-8 regardless of locale.
+- SIGQUIT (Ctrl-\) leaves no goal of `make verify` running. It ended the
+  evidence writer alone; the watcher of each goal now kills it.
+- Refuse empty launcher roots and invalid model names, preserve unreadable duration files, report discarded malformed entries, share production farm outcome decisions with the tested helper, and record no duration for a farm submission that ran, whose time includes allocation wait, keeping an earlier measured record.
+- Refuse ambiguous gate inputs: normalize baseline paths before consulting git, reject empty eval roots and invalid preflight app directories, diagnose missing git, preserve inherited memory caps, reject malformed criteria, classify parser resource failures, and return failures when refactor execution judges no work. Align HTML block tags with CommonMark 0.31.2.
 - The two jobs that write document stamps, `stamp_docs.py` and `restamp_docs.py`, now stop with exit 2 and name the folder when one cannot be listed, instead of skipping its documents. Outside a git work tree only for `restamp_docs.py`, which otherwise asks git.
 - `make setup` finishes in a project whose path contains a space. It passed make the absolute path of `.venv/bin/python`, which the recipes split, so the secret scanner and the npm packages were never installed.
+- Strengthen install-source, whole-value regex, committed-secret and evidence-record gates with synthetic regressions; cover banned-API policy refusals and keep inherited run dates valid across midnight.
+- Strengthen comment boundaries and run detection, documentation and exit-message guard coverage, exit-helper inventories, and refusal of empty pytest parameter tables.
+- The generic-solution and coding-practice advisors report scan coverage and refuse empty scans. Golden-value collection includes nested and named expectations, parametrized expected values and mock calls; uppercase lookup tables remain candidates. Practice statuses use exact validated switches, deferring every advisory practice still exits 0, an unusable practice list is refused with exit 14, and resource calls are found across binding shapes and import aliases unless a context manager closes them.
+- Refuse blank checkout roots in the index enforcer and MCP root helpers; refuse undefined practice ids before executing a refactor, and warn on dry runs.
+- Refuse empty corpora, negative link limits and broken linker inputs, never read a corpus behind an unsearchable folder as absent; align index traversal and root-relative titles, refuse unreadable index sources and missing export corpora before publication, and keep the jobs roster and its template twin aligned.
+- check_M no longer lets a `# practice-ok` on one ruleset entry hide a setting `pyproject.toml` does not declare at all: a missing setting is waived only by a pragma on a table header or on a line of its own that is not directly above a setting.
+- **A generated project with a Python floor of 3.14 or higher passes its lint
+  and format checks.** Its `pyproject.toml` sets ruff's per-file target `py313` for
+  `scripts/`, because ruff's py314 style drops the parentheses in `except (A, B):`
+  that those files keep; other shipped files are written so that both targets
+  format them alike. A script the project adds under
+  `scripts/` is held to `py313` too; its code elsewhere is judged at its real
+  floor. The shipped tests no longer shadow the `sentinel` builtin of 3.15.
+- A commit hook run by Python 3.6 reads a config that lists `transports.rest.cors_origins` instead of ending in a traceback, and a gate fails a hook script that calls a method 3.6 lacks.
+- Refuse a blank path or app-folder argument with exit 2 in the commands `tests/unit/scripts/test_blank_path_arguments.py` lists, instead of reading the current directory or ending on a traceback, and name a blank checkout folder without its host path; give the canary step and scanner download time limits an upper bound; refuse an unreadable `pyproject.toml` in the Python version guard; and print the shell helper's failure message as one line.
+- Keep the live-server termination guard installed while the server group is being stopped, signal no server or MCP server that was already reaped, refuse a route walk that finds no route, and test every branch of the frontend lockfile check.
+- The realness gate counts a fixture whose `autouse` is computed or unpacked as autouse, and the Makefile judge refuses a `define` of a pytest input or shell startup variable, and an `endef` that is indented or carries a comment.
+- check_K warns about a frozen-config marker comment that no class carries.
+- check_H warns that `layers.backend.python` was not compared when no `project.requires-python` string is read from `pyproject.toml`.
+- **A stopped agent loop is reported, not a traceback.** A journal conflict, a
+  busy lock, a tree that may be unrestored or a run past `runtimes.max_steps`
+  ends `scripts/doc_review.py`, `scripts/refactor_practice.py` and
+  `scripts/hooks/on_stop_doc_review.py` at exit 1 in three parts. Both runtimes
+  raise `StepCapReached` for the cap and `ResumeRefused` for a resume with no
+  checkpoint. `scripts/cdmon_sync.py` and the three commands declare
+  `effect: writes` and `rerun: unsafe`.
 - A project generated in a folder that a repository above it ignores is stamped with the generation day. `scripts/jobs/restamp_docs.py` asked that repository for its worklist, got an empty one and left the template's dates, so the project's first commit was stale.
+- check_V sees a write through an imported or aliased `os`, `shutil` or `pathlib` name, `os.open` with a writing flag, `Path(...).open` in a writing mode, `io.open`, and `os.utime`, `os.chown`, `os.lchown` and `os.mkfifo`.
+- Read the exact tool pins from the parsed `dev` extra and the ruff hook revision from its own pre-commit repository, so a comment can no longer stand in for either, and test every refusal of the full-gate option allowlist.
+- Module headers that put a space before a key's colon (`visibility : restricted`) are read as that key inside the header block, up to the first blank line; below it such a line is prose, and no line below it overrides a key the block states.
+- A `tokens.config_marker` that is not a string, and a `tokens.stdlib_exception_modules` or `tokens.tensor_base_types` that is not a list, are refused naming the key instead of being read as unset.
+- check_W refuses a write guard that names an unattended variable only outside its test commands (`test`, `[`, `[[`, `case`), for example in the refusal message.
 - Ctrl-Z pauses the goals of `make verify` together with it, and `fg` continues
   both. The goals ran on while the gate was paused.
+- **The child-environment and dual-import gates judge more entry and import
+  forms.** Entries are judged in the folders check_X scans, `tests/` apart, and a
+  nested script imported under two names must register itself;
+  `scripts/module_identity.py` shares a nested script under each of them.
+- `test_script_copy.py` reads a copy list from a `conftest.py` instead of running the file a second time.
+- check_D warns about a committable Python file under a code root in a directory whose name every check skips, such as `build` or `dist`.
 - A project generated with `backend_python` at `>=3.11` or higher passes its first `make lint`. ruff sorts `tomllib` elsewhere from 3.11, and `scripts/new_test.py` imported it at the top, which also stopped `make new-test` on 3.10.
+- Gate evidence is red, with the reason `checks-failed`, when its own `checks` block holds an error, and its goals run under the shared supervisor of `scripts/resource_limits.py`, so a stopped writer leaves no orphan process in a goal's session and a goal that leaves a process running in that session fails.
+- **The realness gate stops failing ordinary code.** A `*` import of a module
+  with a computed `__all__` is refused only when a test depends on a fixture it
+  may bind, and one of a compiled extension is passed.
+- `test_check_venv.py` passes in a project that removed or edited its `grpc` extra.
 - Ctrl-C ends `make canary` at once: queued projects are not started, and the
   running ones are ended with everything they started. It ran every queued
   project first. A step past its timeout now ends its gate's goals too, each of
@@ -2362,50 +2459,94 @@ version rather than a bare commit:
   `git fetch --unshallow`. It called the history clean having seen only the
   fetched commits. The CI files keel ships already fetch the full history.
 - A commit no longer prints hundreds of `MENTION` lines. The doc-review hook and `make check-docs` count the backticked names that resolve to nothing, and `make advise` lists them.
+- The README's Prerequisites names the shell tools the shell gates need.
+- **`check_practices` refuses a token list of the wrong shape.** `tokens.provider_constructors` or `tokens.acquire_apis` that is not a list of strings in `config/practices.json` now ends at the config exit, naming the key.
 - The commit-subject refusal lists the types to choose from, and the endpoint gate prints the `@pytest.mark.endpoint(...)` line a scenario needs. Both named only the rule, so the reader had to search for the words.
+- **Resuming a run whose saved practice is not a string is refused.** `practice_refactor` refuses the saved run and names the snapshot to remove.
 - A file `copier update` kept because you had edited it stays removed once you
   `git rm` it, as the update's own line advises. The next update step put it
   back while the update was uncommitted.
 - A file `copier update` puts back keeps the group write permission the umask
   gives every other file, so a checkout a group shares stays writable.
 - A project whose path contains a space passes its own test suite. 43 tests failed there: they handed make, or a `#!` line, the unquoted path of `.venv/bin/python`.
+- **A `backend_python` answer with an empty clause is refused at the question.** A leading, doubled or trailing comma, as in `>=3.14,`, or an answer of only spaces reached `requires-python`, which ruff cannot parse.
+- **The test session drops more of the parent's Git settings.** Templates, the program directory, the attribute source, the external diff driver and the commit identity no longer reach the tests' own repositories.
 - `copier update` resolves a conflict that is only a document's date in a
   repository with sha256 object names too. The job exited 2 there.
 - The README no longer says `models/` can be deleted. Following its steps left `make typecheck` and the unit tests failing, because agents, evals, `mcp/` and `scripts/` import that package.
 - The `pip install` command that `make check-venv` prints runs as pasted when the path of the project contains a space.
 - The `openai-compatible` model backend accepts a complete reply whose
   `finish_reason` is `eos`, a value some servers send where others send `stop`.
+- `make canary` names the configured `changelog.path` when that file cannot be read,
+  and `check_corpus.py` reports a dangling link at `wiki/corpus.json` as broken
+  instead of passing it as not built yet.
 - Search over the project's index reads words in any script: Cyrillic and Hindi
   text was never found, and `résumé` matched a search for `sum`. Text written
   without spaces, such as Japanese, is found by its whole run only.
+- **The CI adapter check reports a YAML file it cannot load.** An invalid date,
+  an over-long integer, a bad `!!bool` or `!!timestamp` value and undecodable
+  bytes are a fault naming the file, not an exception.
+- Report a model backend that is present and fails (a CLI that exits non-zero, an HTTP
+  error, an unreadable reply) with exit 1 and a next step instead of a traceback; the
+  adapters raise `models.ModelError`, a `RuntimeError` subclass, and the triage hook
+  also reports a model call ended at its limit.
+- `make setup` refuses a blank frontend app argument before it installs anything, instead of installing and then failing in the doctor.
+- `scripts/apply_refactor.py` refuses a spec whose second run would turn a file into a third text, and matches a spec written with CRLF newlines.
+- **A document name the output encoding lacks is listed escaped.** Under an
+  ASCII locale, `restamp_docs.py --check`, `stamp_docs.py` and `review_docs.py`
+  print the name with backslash escapes instead of a `UnicodeEncodeError`
+  traceback.
+- `openai-compatible`: a `models.timeout_seconds` past about 2147483 seconds no longer
+  ends a call at once or early on Python 3.11.
+- **`check_corpus.py` sees a build that depends on hash order.** Its second
+  build runs in a child process under another `PYTHONHASHSEED`.
+- **The MCP action server relays a doer's error without host paths.** A
+  checkout root reads as its folder name and the home folder as `~`; the rest of
+  the message is unchanged.
 - Two files in one folder with names outside ASCII no longer stop the corpus
   build with one id for both. The id of such a file now holds its letters; ids
   of ASCII paths are unchanged.
+- Refuse a NUL byte in the path settings that already refuse a `..` part, such as
+  `canary.scratch_root` and `tests.scratch_root`.
+- Raise `IncompleteReply` for a blank synthesized wiki answer instead of returning it as the answer.
+- The README of a generated project names the CI file that ships: a GitLab-only project lists `.gitlab-ci.yml` and no `.github/` folder.
+- `make trace` and the end-to-end coverage gate read markers added to `pytestmark` by `.append`, `.extend` or `.insert`.
 - `scripts/apply_refactor.py` refuses an edit whose `content`, `find` or
   `replace` is not a string, and one that gives `content` beside `find` and
   `replace`. A model reply with `"content": null` beside its find and replace
   used to replace the whole file by the text `None`.
+- Refuse an ordinary step result that is neither a dict nor `None` with a `TypeError` naming the step and the type, through one validator on both engines.
 - The gRPC server no longer shares its port. A second server on the same port
   used to start, exit 0 when stopped and take part of the first one's calls; it
   now ends with FAILED and names the address, as any address that cannot be
   bound does.
+- Refuse a `transports.rest.cors_origins` entry that differs from the origin a browser sends: a zero-padded port, an IPv6 address not compressed, or `%`, `,` or `;` in the host.
+- A `tests.cache_dir` directory that cannot be searched is refused for its permissions, not reported as not git-ignored.
+- Fragment assembly refuses a reference output that resolves to the configured changelog, `config/project.json` or `config/practices.json` before publishing, also when changelog fragments are disabled.
+- The project audit and the template snapshot it shares with the canary end a child they start themselves that runs past `audit.child_timeout_seconds` or writes past `agents.tool_max_output_bytes`, the update's tasks included, and fail naming the command; the git calls made through `scripts/git_tree.py` and the `git status` that lists the checkout's changes have no such limit.
 - An MCP server whose client goes away before its answer is written now ends the
   session and exits 0, as it does when stdin closes, instead of failing with a
   traceback.
+- The `declare_no_app.py` update migration names the line, not only the byte position, when a smoke test or a Makefile is not UTF-8.
+- The project audit lists a file under a folder it cannot search, and a pipe, socket or device, as not checked instead of treating the first as deleted and dropping the second without a word.
 - An MCP request that holds `NaN`, `Infinity` or a number past the largest float
   is answered with a parse error, -32700. An id of that kind used to be echoed,
   which made the answer a line other JSON parsers refuse.
 - What an MCP tool handler prints goes to stderr, never into the JSON-RPC answers
   on stdout, and an MCP server refuses to start with two tools of one name: both
   were listed and only the last could be called.
+- `apply_refactor.py --json` leaves out `applied` when the child environment is refused, so the doc reviewer and practice refactor stop instead of asking the model for every later chunk.
 - `POST /things` answers 422 for a value no JSON answer can hold: `NaN`, a number
   past the largest float or half a surrogate pair. FastAPI repeats the refused
   value in its 422, which failed, so the client got a 500 and the log a
   traceback. `api/rest_fastapi/app.py` covers every route's validation errors.
+- The practice refactor declines only the chunk whose model reply is nested too deeply, and logs why, where the whole run stopped.
 - `api/rest_fastapi/serve.py` ends with FAILED and names the address when uvicorn
   cannot start, for example on a port in use; it used to end with a status the
   exit-code list does not hold. A `--port` outside 0 to 65535 is refused, where
   99999 used to serve on another port.
+- The make-target runner reads the gated tree, and starts its watcher process, under that project's child-process environment policy, so a project that names a credentialed value is no longer refused by the policy of the checkout running the runner.
+- The empty-selection test finds test tiers in every makefile the root Makefile includes, not only the root, and fails naming an include it cannot read.
 - The on-stop hooks take any payload: bytes that are not UTF-8 and a closed stdin
   used to end a dry run with a traceback and exit 1, though a dry run never blocks
   its event. A triage reply that UTF-8 cannot hold is printed with an escape
@@ -2413,9 +2554,14 @@ version rather than a bare commit:
 - The index enforcer stores a model's summary on one line. A reply of several
   lines was stored as it came, so a heading in it became a heading of
   `wiki/llms.txt`.
+- The check that pre-commit's `python3` hooks run under the old interpreter fails a hook it cannot read, such as a quoted, list, block or two-line entry, instead of skipping its script.
 - Concurrent requests to the showcase API no longer slow each other down: 16
   searches from four clients took 21.8 s and now take 3.2 s, as from one client
   (measured over this repository's corpus). One thread at a time reads the tree.
+- A generated project's own suite passes on a machine without Node.js: the
+  browser preflight test that runs the real probe now skips there, as its
+  neighbours do.
+- The release canary's fresh path runs the commands of the README Quickstart in the generated project, from a closed list, so a Quickstart that fails for a new user now fails the canary.
 - `api/edge_nginx` says which nginx its configuration needs: `http2 on;` is
   refused by nginx 1.24, which some distributions still install, and the older
   spelling is named beside it.
@@ -2436,9 +2582,10 @@ version rather than a bare commit:
   skipped in silence before now fails.
 - A model call that fails ends an agent's command line in one line, never a traceback: a model
   process that exits with an error, runs out of time or writes too much, and an endpoint that
-  answers with an error. `models.ModelFailed` is the shared class; an adapter you added should
+  answers with an error. `models.ModelError` is the shared class; an adapter you added should
   raise it, or a subclass, instead of `RuntimeError`. An unknown `--model`, or one the settings
   do not allow, is refused with exit 2 before the run starts.
+- A structure check that adds a module global which run_checks does not reset fails a test, so no answer from one run reaches the next run in the same process.
 - A new project whose Python floor is 3.14 or later passes its first `make lint`.
   ruff takes its target from `requires-python` and from 3.14 on rewrites
   `except (A, B):`, so 42 files keel ships were reported as unformatted. `make fmt`,
@@ -2455,6 +2602,7 @@ version rather than a bare commit:
   the name. `serve.py` no longer blames the port alone for a failed startup, `make
   help` says which frontend proxies `/api`, and the README lists each file that
   replacing the example touches.
+- Keel's own checks no longer pass or flag code wrongly in several cases: a `pytestmark` change whose order cannot be read now counts as not running, gate scope follows every import form and ignores a hook's trailing comment, aliased `closing` and `dataclass` imports are recognised, only the compared fields of a dictionary case count as expected answers, a FIFO at the refactor journal lock path is refused without blocking, and the generate-and-upgrade guide in a new project states which Python `scripts/` is held to.
 - `agents/triage` and `agents/wiki_navigator` refuse a blank model reply with
   `models.IncompleteReply` instead of returning it as an answer. In the evals, a recorded
   blank reply for one of them is a case error, not a low score.
@@ -2463,6 +2611,13 @@ version rather than a bare commit:
 - Two more readers use keel's own limit of 100 nested JSON containers, so every
   Python gives one answer: an MCP tool result nested deeper is a tool error, and
   a `_comment` in a config file nested deeper is named by its line.
+- The roster and check catalogue checks read a Markdown table as GitHub renders it. A row without outer pipes, or indented by up to three spaces, is checked, so one that names a missing script is reported. A table whose delimiter row and header differ in width is not read as a table. A table inside a list item or a quote is read when its header is indented by at most three spaces after the list or quote markers on the same line. A table nested deeper in a list is not read.
+- A gate goal that runs beside the others and leaves a process writing without
+  end is now reported and that process ended. On a Python without `os.waitid`
+  (macOS before Python 3.13), Ctrl-C now also ends what a goal started and
+  that ignores the interrupt; the gate can take up to twice
+  `make_targets.gate_stop_grace_seconds` to stop there.
+- The canary and the project audit now say more of what their copy of the template checkout leaves out, though not an untracked pipe, socket or device, nor a rename git does not list because it changes only letter case. A tracked or changed path they cannot read, a pipe, socket or device at such a path, and a copy that fails stop the run with exit 2 and name the path. A tracked file or link that a folder replaced is copied as that folder instead of stopping the run. A path marked assume-unchanged or skip-worktree (sparse checkouts included) is not copied and does not stop the run; it, and anything new below it, is listed as not checked when it differs from the copy. So are an untracked nested repository, a submodule and a folder git lists nothing in.
 - A question or prompt that holds half a surrogate pair reaches the child process as its
   backslash escape, where it ended in `UnicodeEncodeError`.
 - The agent-surface guide mounts the surface with `health_path="/agent/health"`: mounted at
@@ -2470,6 +2625,9 @@ version rather than a bare commit:
   which answered ok for a surface that was down. A project that followed the guide passes
   the argument; `tests/unit/api/test_rest_app.py` fails until no method and path is
   registered twice.
+- The roster and check catalogue checks give every table row as many cells as its header, so a short row no longer breaks a reader of a later column, and a checks-table row that is missing cells is still reported. A pipe after two backslashes splits two cells, a tab after a quote mark no longer hides a table, and a line indented as code ends the table.
+- Keel's checks no longer pass or miss code in several odd cases: a `pytestmark` change with a keyword, an unpacked argument or a named list, or an odd `insert` index, reads as not running instead of counting or crashing; a test case with unpacking or a computed key is taken whole as expected values; an alias of `closing` or `dataclass` counts only when nothing else in the file binds that name; the refactor journal lock follows no symlink and never blocks on a FIFO; and gate scope reads hook comments by YAML's rule and resolves no import from above the repository.
+- The slice plan check and the documentation reviewer read a Markdown table as GitHub renders it. A row without outer pipes, an indented table and a table inside a quote are read. A line that starts with a pipe outside a table declares no slice and no roster member, nor does a table whose delimiter row and header differ in width, and the reviewer still judges how each cell of such a line opens. A campaign heading that is indented or quoted scopes a plan table.
 - The static showcase site's search gives the live API's hits and order. It matched parts
   of words, so `plan` found "Planning" on GitHub Pages and nothing on a served site.
   `tests/fixtures/showcase-search.json` holds both to the same cases.
@@ -2499,11 +2657,13 @@ version rather than a bare commit:
   started, served on, and was killed when the platform lost patience. So did one in the
   moment before uvicorn takes the signals. The import now ends at once, uvicorn is told
   before it starts, and `serve.py` exits 0.
+- Markdown prose readers blank code spans within each table cell, so backticks in separate cells cannot hide plan references or links; escaped pipes stay inside their cells and source offsets are preserved.
 - The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
 - **`/health` answers while every worker thread is blocked.** It was a plain `def`, so it
   waited for one of the 40 threads that plain `def` routes share: a hung database failed
   the probe, and a platform that acts on it restarted a server that was alive. A
   `/health` you changed in `app.py` needs the same `async def`.
+- `check_E` warns with the file and line of a module whose `__all__` it cannot read whole, such as one grown with `+=` or built from another list, where it used to pass the module in silence. Backlog: KEEL-ALLREAD-1.
 - check_J treats every standard-library module as such where Python lists them (3.10
   and later), so an `ipaddress` or `binascii` error is not called third-party, and
   its `# practice-ok` waiver counts on any line of the `raise`, where `make fmt` may
@@ -2520,12 +2680,6 @@ version rather than a bare commit:
   `updated:` date and stages the file, so a plain `git commit` of the merge holds
   both sides. `copier update` ends by counting the files that still hold
   a conflict.
-- **An agent run that stops says so in one line.** A gated apply that may have
-  left the tree unrestored, or met a busy lock or a journal conflict, ended
-  `scripts/doc_review.py`, `scripts/refactor_practice.py` and the executing stop
-  hook in a traceback.
-  Both stops raise `ToolReportUnreadable`, still a `RuntimeError`, so each
-  command ends at exit 1 naming the chunk, the cause and what to inspect.
 - **A saved run that cannot be read is refused by name.** A damaged snapshot, or
   one another user owns, ended the next agent run in a traceback that named no
   file. `FileCheckpointer.load` raises `ResumeRefused` naming the snapshot and
@@ -2688,10 +2842,8 @@ version rather than a bare commit:
   `https`, `socks`, `socks4`, `socks4a`, `socks5`, `socks5h`, `git`,
   `git+http`, `git+https`, `git+ssh`, `git+file`, `ssh` and `file`); after any
   other `://` the userinfo and path are hidden as well. A secret word's value
-  is hidden after `=` or `:` whatever it is, to the end of the line or the
-  next `name=`, so cause text after it on that line goes too; a `<hidden>`
-  another rule wrote, or a scheme name, at the value's start is kept and the
-  rest is still hidden. `Bearer` and `Basic` are keys as a secret word is, so
+  is hidden after `=` or `:` whatever it is, to the end of the line, so
+  cause text after it on that line goes too. `Bearer` and `Basic` are keys as a secret word is, so
   the words after the value the scheme rule hid are judged too, and a
   `realm=` right after either is kept as written, so npm's `Unable to
   authenticate, need: Basic realm="..."` keeps the registry's realm. In prose the
@@ -2850,6 +3002,13 @@ version rather than a bare commit:
   version wrote with one is dropped at the next launch. A configured launch key
   that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
   in its place.
+- **The dependency audit's redactor hides more credential keys.** A value
+  assigned by `=` or `:` to a name holding `pass`, `pwd`, `otp`, `session`,
+  `sig` or another part listed in `scripts/audit_dependencies_data.py`
+  `KEY_PART_WORDS` is hidden where that word is a whole part of the name
+  (`db_pwd=`, `SESSION-ID:`, `passPhrase=`), while `passed:`, `bypass=` and
+  a part followed by a bare space read as written. Once such a name, or one holding a
+  secret word, is followed by `=` or `:`, nothing later on the line is shown.
 - The launcher's printed and recorded key now also hides a password joined to its name by a colon, and the password in a user option's `name:password` value.
 - **The REST API refuses a request body over 1 MiB.** Only the shipped nginx
   configuration had a limit, by nginx's own default, so a server reached

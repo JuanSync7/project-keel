@@ -101,12 +101,14 @@ _TWIN_ANSWERS_BLOCK = (
 )
 
 # The ONLY licensed differences between pyproject.toml and its .jinja twin: the three
-# fields that are answers rather than policy, and the `dev` extra's reference to
+# fields that are answers rather than policy, ruff's per-file target (below), and the `dev` extra's reference to
 # the project's own `transport` extra, which names the project and, when the project
 # answers gRPC, its `grpc` extra too: every install command a project ships names
 # `dev`, so the `dev` closure is how those commands reach the extras the gate judges
 # (test_shipped_install_command_reaches_every_extra_check_venv_judges). Everything else in that file shapes the
-# gate and must be identical, so it is pinned as text below. A Jinja string
+# gate and must be identical, so it is pinned as text below. The one other
+# difference is ruff's `per-file-target-version`, which only a floor of 3.14 or
+# higher gets: keel's own floor is lower, so keel's file sets none. A Jinja string
 # literal inside a TOML string is single-quoted: a double quote ends the TOML
 # string, and the unrendered template must still parse as TOML
 # (test_requirement_traceability reads its pytest ini from it).
@@ -117,6 +119,23 @@ _PYPROJECT_ANSWER_FIELDS = (
     ),
     ('name = "project_keel"', 'name = "{{ project_slug }}"'),
     ('requires-python = ">=3.10"', 'requires-python = "{{ backend_python }}"'),
+    (
+        "# the demo IS stdout\n",
+        "# the demo IS stdout"
+        "{% set ns = namespace(cap=false) %}"
+        "{% for raw in backend_python.split(',') %}"
+        "{% set clause = raw | trim(' ') %}"
+        "{% if clause[:1] in ['>', '~', '='] %}"
+        "{% set parts = clause.lstrip('>~= ').split('.') %}"
+        "{% if [parts[0] | int, (parts[1:2] or ['0'])[0] | int] >= [3, 14] %}"
+        "{% set ns.cap = true %}{% endif %}{% endif %}{% endfor %}"
+        "{% if ns.cap %}\n\n"
+        "[tool.ruff.per-file-target-version] # {{ backend_python }}: "
+        "ruff's py314 format drops the parentheses of `except (A, B):`, "
+        "which scripts/ keeps for older floors\n"
+        '"scripts/**" = "py313"'
+        " # every other file follows requires-python{% endif %}\n",
+    ),
     (
         '"project_keel[transport]",',
         "\"{{ project_slug }}[transport{% if 'grpc' in transports %},grpc{% endif %}]\",",
@@ -852,15 +871,15 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
     tmp_path,
     generate,
 ):
-    """The other half: `models/` is NOT free to delete, and the README says so,
-    because code imports it: an error in a file that does is the README's own reason.
+    """The other half: `models/` is NOT free to delete, and the README says so.
 
     Three claims, all load-bearing. (1) The caveat is real — deleting `models/`
     alone must fail, or the README would be warning about nothing. (2) The remedy
     the README gives is complete: after the manifest is cleared, the ONLY thing
     left standing between the user and green is what the README says it is — the
     gate naming, by file and line, each doc that still links into the deleted
-    directory (check_Q). (3) Doing what those lines say leaves only the importing code.
+    directory (check_Q). (3) Doing what those lines say lands green, so a user who
+    follows the README is never stuck.
     """
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", frontend_stack="none")
@@ -901,22 +920,11 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
 
     r = _structure_gate(dest)
     dangling = _dangling_links_into(r.stdout, "models/")
-    importers = [
-        str(path.relative_to(dest))
-        for path in dest.rglob("*.py")
-        if "\nfrom models import " in path.read_text("utf-8")
+    others = [
+        ln
+        for ln in r.stdout.splitlines()
+        if ln.startswith("ERROR ") and ln not in dangling
     ]
-
-    def unexplained(gate_stdout, links):
-        return [
-            ln
-            for ln in gate_stdout.splitlines()
-            if ln.startswith("ERROR ")
-            and ln not in links
-            and ln.split(" ", 2)[1].split(":")[0] not in importers
-        ]
-
-    others = unexplained(r.stdout, dangling)
     assert not others, (
         "after the manifest fix the README documents, the gate still reports "
         "errors that are NOT the links-into-`models/` it says remain:\n"
@@ -930,8 +938,8 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
     for relpath, lineno in dangling.values():
         _unlink_line(dest / relpath, lineno)
     r = _structure_gate(dest)
-    assert "ERROR " in r.stdout and not unexplained(r.stdout, ()), (
-        "unlinking every line the gate named leaves more than the importing code:\n"
+    assert r.returncode == 0, (
+        "unlinking every line the gate named does not produce a green gate:\n"
         + r.stdout
         + r.stderr
     )
@@ -1360,6 +1368,8 @@ def test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them(
     env = dict(os.environ)
     env[optional_deps.ENV_VAR] = "template,dev,transport"  # as CI declares it
     env["PYTHONPATH"] = "src:."
+    # The summary line is matched below, and a caller's -v changes its form.
+    env.pop("PYTEST_ADDOPTS", None)
     # Only the meta-modules. The generated project's OTHER integration tests read a
     # corpus that `make site-data` builds, so collecting the whole directory here
     # would fail for a reason that has nothing to do with what this test asserts.
@@ -4613,6 +4623,23 @@ def test_a_generated_project_canary_target_names_the_template_checkout(
     assert ran.returncode == 2, ran.stdout + ran.stderr
     assert "canary runs from the template checkout" in ran.stderr, ran.stderr
     assert "_src_path" in ran.stderr, ran.stderr
+
+
+_PYTHON_NEXT_ONLY = (
+    ".github/workflows/python-next.yml",
+    "tests/integration/test_python_next_wiring.py",
+)
+
+
+def test_a_generated_project_omits_keels_next_python_job(tmp_path, generate):
+    """A generated project's release coverage is independent of keel's CI."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj")
+    for rel in _PYTHON_NEXT_ONLY:
+        assert not (dest / rel).exists(), rel
+    manifest = json.loads((dest / "config/project.json").read_text("utf-8"))
+    assert manifest["toolchain"]["python_next"] is None
+    assert manifest["toolchain"]["python"] == "3.11"
 
 
 # The two static toolchain gates CMP-6.S1 added, and the checker they hold the

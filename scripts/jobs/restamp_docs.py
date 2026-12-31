@@ -81,6 +81,7 @@ import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
+from module_identity import register_module  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 # The fixed project file this job reads itself (to name its hunk), declared
@@ -300,12 +301,16 @@ def worklist(root, today, skipped=None):
         raise RestampError("the manifest cannot be used: %s" % exc) from exc
     if not _inside_work_tree(root):
         try:
-            found = set(corpus_level.walk_markdown(root, (".md",), leave_out))
-        except corpus_level.ChainWalkRefused as exc:
+            listed = corpus_level.walk_markdown(root, (".md",), leave_out)
+        except OSError as exc:
+            name = config_loader.checkout_name(
+                root, os.path.relpath(exc.filename or root, root)
+            )
             raise RestampError(
-                "the directory %s cannot be listed; nothing was written" % exc.directory
+                "%s cannot be listed, so make it readable: %s"
+                % (name, exc.strerror or exc)
             ) from exc
-        rows = [(rel, today) for rel in sorted(found)]
+        rows = [(rel, today) for rel in sorted(set(listed))]
         return _drop_conflicted(root, rows, skipped)
     paths = set(
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
@@ -538,6 +543,10 @@ def main(argv=None):
         "that finishes the update under this interpreter",
     )
     args = ap.parse_args(argv)
+    if args.root == "":
+        return _refused(
+            "--root is empty", "name the project's directory", args.finish_with
+        )
     try:
         today = resolve_today(args.today, None)
     except RestampError as exc:
@@ -624,6 +633,8 @@ def main(argv=None):
         "fix what each line names, then run `%s`" % rerun(args.finish_with),
     )
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())

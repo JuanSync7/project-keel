@@ -152,7 +152,7 @@ def test_under_k_the_error_line_is_not_make_s_last_line(tmp_path):
 
 
 # The recipe names its driver; script_copy derives every imported module.
-_GATE_SCRIPTS = ("gate_evidence.py",)
+_GATE_SCRIPTS = ("gate_evidence.py", "resource_limits.py")
 # A test run under the gate runner carries the outer make's state; the scratch
 # gate must start from none of it.
 _MAKE_INHERITANCE = ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "RALPH")

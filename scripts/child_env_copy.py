@@ -49,6 +49,7 @@ __all__ = [
     "HELPER_MODULES",
     "KEY",
     "LIVE_NAMES",
+    "current_sources",
     "derived_names",
     "frozen_text",
     "import_name",
@@ -469,6 +470,20 @@ def derived_names(copy):
     if copy.name is None or copy.refusals or copy.faults:
         return ()
     return (copy.name, copy.name + ".scripts.child_env")
+
+
+def current_sources(root, manifest):
+    """{copied helper below *root*: the script it is a copy of}, the paths
+    relative to *root*; empty unless verification found nothing, so a gate
+    with per-file allowances judges an edited or stale copy, and a file placed
+    beside it, as the project's own code."""
+    copy = inspect(root, manifest)
+    if not derived_names(copy):
+        return {}
+    return {
+        "%s/scripts/%s.py" % (copy.path, name): "scripts/%s.py" % name
+        for name in COPIED
+    }
 
 
 def main(argv=None, root=None):
