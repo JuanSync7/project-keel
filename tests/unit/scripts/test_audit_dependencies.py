@@ -2316,8 +2316,9 @@ def test_a_codeartifact_host_is_kept_end_to_end(project, capsys):
 
 # A registry's 403 body reaches the redaction through npm's `message`, so a
 # proxy chooses this text. Before the patterns were bounded, "token" * 300 took
-# 7 s and "a" * 16000 took 9 s; bounded, each takes milliseconds, so 1 s is a
-# wide margin that a pattern which backtracks again still overruns.
+# 7 s and "a" * 16000 took 9 s; bounded, each row takes about a quarter of a
+# second or less, so a pattern which backtracks again overruns 1 s.
+# Processor time: a wall clock also counts the wait for a busy machine's turn.
 # The redaction runs in a child the test can kill, because a regex holds the
 # interpreter until it returns: the old "token" pattern on this line runs for
 # hours, and a test that hangs is no red run.
@@ -2326,9 +2327,9 @@ _TIMED_REDACTION = (
     "sys.path.insert(0, sys.argv[1])\n"
     "import audit_dependencies\n"
     "line = sys.argv[2] * int(sys.argv[3])\n"
-    "started = time.perf_counter()\n"
+    "started = time.process_time()\n"
     "shown = audit_dependencies._redacted(line)\n"
-    "print(time.perf_counter() - started, shown == line)\n"
+    "print(time.process_time() - started, shown == line)\n"
 )
 
 
