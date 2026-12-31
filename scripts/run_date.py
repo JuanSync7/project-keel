@@ -56,7 +56,6 @@ PROJECT_READS = ("config/project.json",)
 _MANIFEST = "config/project.json"
 _KEY = "evidence.run_date"
 _PATH = ("evidence", "run_date")
-_FINISH_DOC = "docs/guides/generate-and-upgrade.md, 'Finish an update that stopped'"
 _KEYS = ("env", "max_age_days")
 _FORMAT = "%Y-%m-%d"
 _GIT_MOMENT = "%Y-%m-%d %H:%M:%S"
@@ -192,7 +191,7 @@ def load(root):
 def _read_remedy(exc):
     """The next step for a scripts/config_loader.py refusal, at its named key."""
     if getattr(exc, "conflict_line", None) is not None:
-        return "resolve it, then finish the update (%s)" % _FINISH_DOC
+        return "resolve it, then rerun"
     if isinstance(exc, config_loader.ConfigAbsent):
         # lexists saw it, so it is a link to nothing.
         return "point %s at a file, or remove it, then rerun" % _MANIFEST

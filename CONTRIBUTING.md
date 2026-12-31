@@ -9,36 +9,50 @@ owner: TBD
 summary: How to add code/tests/docs without breaking the structure.
 id: contributing
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
 # Contributing
 
-Work in the repo's development loops (test-first, bounded convergence,
-end-to-end coverage) **and solve the general case, not the specimen in front of
-you**; the playbooks are `docs/guides/dev-loops.md` and
-`docs/guides/generic-solution.md`, and the rules are CONVENTIONS §17–§18. The
-steps below are that discipline applied to one change:
+The steps are one change, from package to green gate. A step cites the
+`CONVENTIONS.md` section (§) that defines it: open that section when you need
+it, not the whole file first. The loops behind the steps are
+`docs/guides/dev-loops.md` and `docs/guides/generic-solution.md`.
 
-1. Read `CONVENTIONS.md`.
-2. New package → add `__init__.py` with `__all__` (check_C). New top-level
-   directory → make it a CONVENTIONS §2 row or declare it in
+1. New package → a directory under `src/backend/`. Its `__init__.py`, like
+   every module, opens with this docstring (check_O), and re-exports each
+   public symbol from a private `_module.py` (check_C):
+
+   ```python
+   """
+   title: Tally
+   summary: Counts the words of a text.
+   """
+
+   from ._count import count_words
+
+   __all__ = ["count_words"]
+   ```
+
+   Give each exported symbol its own docstring (check_E).
+2. New `src/` module → write its mirrored test **first**:
+   `make new-test SOURCE=src/backend/tally/_count.py` creates it failing (red).
+   Then write the code (green), and refactor with the suite green.
+3. Commit with the subject `<type>(<scope>): <what>`, such as
+   `feat(tally): count words`. The scope is optional; `config/project.json`
+   `commit_subject.types` lists the types.
+4. New top-level directory → make it a CONVENTIONS §2 row or declare it in
    `config/project.json` `structure.extra_toplevel`, and add a `README.md` and
-   a `CLAUDE.md` (check_B); a new directory directly under `agents/` (an
-   agent, §13, or the shared `agents/tools/`, §10) needs the same two files. Private modules are `_underscore`d.
-3. New public symbol → re-export it from the package `__init__.py`.
-4. New `src/` module → write the mirrored `tests/unit/...` test **first**
-   (red), then the code (green), then refactor with the suite green.
+   a `CLAUDE.md` (check_B). A directory directly under `agents/` needs the same
+   two files (§13, §10).
 5. New behavior across components → add a `tests/integration` or
    `tests/e2e` scenario and (if user-facing) a `test-docs/` plan entry.
-6. Making a failing eval/golden/case pass → fix the **general rule or the
-   generator**, not the instance: don't hardcode the expected output, branch on
-   the specimen, or paste a golden datum into `src/`. Run `make advise` for an
-   advisory pass that flags answer keys (distinctive literals that are both a
-   test's expected value and hardcoded in `src/`); it never fails the build —
-   the gate stays `make verify`. Genuine data belongs in a `*_data.py` registry;
-   an intentional literal is annotated `# generic-ok: <reason>`. (CONVENTIONS §18.)
+6. Making a failing case pass → fix the **general rule**, never the case: no
+   expected output pasted into `src/` (§18). `make advise` flags literals that
+   are both a test's expected value and hardcoded in `src/`, and fails nothing.
+   Genuine data belongs in a `*_data.py` registry; annotate an intentional
+   literal `# generic-ok: <reason>`.
 7. New setting (a JSON key, copier question, make variable, environment
    variable or command-line flag) → add its row to
    `docs/reference/settings.md` in the same change;
@@ -48,8 +62,12 @@ steps below are that discipline applied to one change:
    agent, MCP server, model or runtime adapter, workflow or skill) gets its
    row, with its limits, in `docs/reference/features.md`;
    the same test fails until it has one.
-8. Run `make verify` (the full gate) — or at least `make lint test` — before
-   pushing; treat green as the definition of done, not your own assessment.
+8. Run `make verify` (the full gate) before pushing; green is the definition of
+   done, not your own assessment.
+
+When a merge conflicts only on a document's `updated:` date,
+`python3 scripts/jobs/resolve_stamp_conflicts.py` keeps the later one and names
+each one it leaves to you.
 
 When a gate refuses you, `docs/guides/limits-and-troubleshooting.md` lists every
 waiver, every exit code the gate's scripts return and the common fixes; when you
@@ -66,17 +84,14 @@ version heading in `docs/internals/CHANGELOG.md` has no matching tag, so the tag
 
 1. In keel, run `python3 scripts/assemble_fragments.py --release <version> --date <YYYY-MM-DD>`
    to rotate the entry files into `## [<version>] — <YYYY-MM-DD>`, open an empty
-   `[Unreleased]`, and delete the consumed entries. It refuses an existing
-   version, malformed version or date, and an empty release before writing.
-   A generated project edits its own changelog by hand.
-   check_Q holds its headings to the [configured grammar](docs/guides/deterministic-checks.md#the-checks).
-   Update every version
-   checkout line and commit the changelog and entry deletions together.
+   `[Unreleased]`, and delete the consumed entries. A generated project edits its
+   own changelog by hand; check_Q holds its headings to the
+   [configured grammar](docs/guides/deterministic-checks.md#the-checks).
+   Update every version checkout line and commit the changelog and entry deletions together.
    ADR-K-0016 lists those lines for the keel template itself. In keel, also
    drop `--vcs-ref HEAD` from the `copier copy` commands of `README.md`, the
    generate guide and their `.jinja` twins:
-   `tests/integration/test_canary_wiring.py` fails them once the new tag exists. The assembler
-   never tags. Each file publication is atomic.
+   `tests/integration/test_canary_wiring.py` fails them once the new tag exists.
    Every mode refuses an entry whose complete line run appears in the newest
    dated section, naming every matching file and the released version.
    If that refusal appears after an interrupted release, delete the listed

@@ -1,0 +1,4 @@
+- **"Adopting keel" is a procedure.** The generate guide lists what to move into
+  keel's copy of each file both repositories have, names
+  `commit_subject.adoption_boundary` for the subjects of older commits, and says
+  how to back out.

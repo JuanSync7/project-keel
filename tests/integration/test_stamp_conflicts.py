@@ -312,12 +312,44 @@ def test_a_stamp_only_conflict_ends_merged_and_a_content_conflict_keeps_its_mark
     assert "resolved 1 stamp-only conflict(s)" in r.stderr, r.stderr
     assert "left docs/b.md: more than one hunk\n" in r.stderr, r.stderr
     assert "left scripts/tool.py: not a Markdown document\n" in r.stderr, r.stderr
+    assert "2 file(s) still hold a conflict" in r.stderr, r.stderr
     assert "docs/a.md" not in r.stderr, r.stderr
     assert r.stdout == ""
 
     # Last: `git status` refreshes .git/index.
     status = _git(project, env, "status", "--porcelain").decode().splitlines()
     assert " M docs/a.md" in status, status
+
+
+def test_a_plain_merge_of_two_branches_is_settled_and_can_be_committed(tmp_path):
+    """Two people edited distant parts of one document on different days."""
+    body = "\n".join("line %d" % n for n in range(20)) + "\n"
+    project, env = _repo(tmp_path, {})
+    path = project / "docs/plain.md"
+
+    def commit(day, before, after):
+        text = _doc("2026-01-01") + body
+        path.write_text(
+            text.replace("2026-01-01", day).replace(before, after), encoding="utf-8"
+        )
+        _git(project, env, "add", "-A")
+        _git(project, env, "commit", "-qm", "docs: " + day)
+
+    commit("2026-01-01", "", "")
+    _git(project, env, "checkout", "-qb", "mine")
+    commit("2026-01-05", "line 3\n", "mine\n")
+    _git(project, env, "checkout", "-qb", "yours", "HEAD~1")
+    commit("2026-01-07", "line 18\n", "yours\n")
+    merge = subprocess.run(
+        ["git", "merge", "-q", "mine"], cwd=str(project), env=env, capture_output=True
+    )
+    assert merge.returncode == 1, merge.stderr
+    result = _job(project, env)
+    assert result.returncode == 0, result.stderr
+    _git(project, env, "commit", "-qam", "merge")
+    text = path.read_text(encoding="utf-8")
+    assert "updated: 2026-01-07" in text
+    assert "mine\n" in text and "yours\n" in text and "<<<<<<<" not in text
 
 
 def test_a_second_run_is_a_fixed_point(tmp_path):

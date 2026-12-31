@@ -1413,6 +1413,16 @@ version rather than a bare commit:
 - A finding no baseline records says to fix it first, and only then that code which existed before the rule may be recorded with `make gate-baseline` until the expiry date.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 - A commit prints no warning about keel's own `changed_tests.py` and `shell_gate.py`: each says that the write is in the child process it starts, a sentence that ends check_V's *unverified* warning for a module of yours too, if it visibly starts one. The README gives the Node version as a number.
+- **The first change needs one page.** `CONTRIBUTING.md` opens with what a new
+  package needs: the module docstring, `__all__` and the commit subject, ready
+  to paste. The README sends a first reader there, and
+  `CONVENTIONS.md` is the reference. A generated README asks for your product
+  in its first line. `make new-test` creates the test before the module exists;
+  the package directory must exist.
+- **"Adopting keel" is a procedure.** The generate guide lists what to move into
+  keel's copy of each file both repositories have, names
+  `commit_subject.adoption_boundary` for the subjects of older commits, and says
+  how to back out.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2449,6 +2459,16 @@ version rather than a bare commit:
   back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
   directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
 - The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
+- **A conflict message speaks of an update only when one left the conflict.**
+  A script that meets a hunk in `config/project.json` during a merge, a rebase
+  or a cherry-pick says to go on with the merge. For a document, `make check`
+  names `scripts/jobs/resolve_stamp_conflicts.py`, which keeps the later
+  `updated:` date. `copier update` ends by counting the files that still hold
+  a conflict.
+- **`make run-api` stops at once where its packages are missing** and names
+  `make setup`, instead of a traceback and a server that waits. A port in use
+  names `transports.rest.port`, and `make test-ship` in a project names
+  `make test`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

@@ -5796,6 +5796,12 @@ def _file_inventory():
     return tree
 
 
+# A merge of two branches conflicts on `updated:` whenever both edited the document.
+_STAMP_RESOLVER = (
+    "; where only the `updated:` date conflicts, "
+    "`python3 scripts/jobs/resolve_stamp_conflicts.py` keeps the later one"
+)
+
 _OUTER_MARKERS = tuple(
     mark.encode("ascii") for mark in (conflict_guard.OPEN, conflict_guard.CLOSE)
 )
@@ -5850,11 +5856,12 @@ def _conflict_marker_findings():
             continue
         lines = conflict_guard.outer_marker_lines(raw.decode("utf-8", "replace"))
         if lines:
+            dates = _STAMP_RESOLVER if path.endswith(".md") else ""
             found.append(
                 "%s:%d: holds %d merge-conflict marker line(s), left by an "
                 "unresolved merge or `copier update` -- keep the wanted side, "
-                "delete the markers, and run it again"
-                % (config_loader.shown(path, bare=True), lines[0], len(lines))
+                "delete the markers, and run it again%s"
+                % (config_loader.shown(path, bare=True), lines[0], len(lines), dates)
             )
     return found
 

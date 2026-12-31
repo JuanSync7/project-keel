@@ -3,7 +3,7 @@
 title: resolve_stamp_conflicts — resolves an isolated document date or schema stamp conflict
 kind: script
 layer: n/a
-summary: A `copier update` migration that settles one kind of merge conflict in a document for you: two different `updated:` dates (the later wins), or the template's new `schema:` line beside your edited first line. Any other conflict is left as it is.
+summary: Settles one kind of merge conflict in a document for you, after `git merge`, `git rebase` or as a `copier update` migration: two different `updated:` dates (the later wins), or the template's new `schema:` line beside your edited first line. Any other conflict is left as it is.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_stamp_conflicts.py
@@ -538,15 +538,21 @@ def main(argv=None):
             )
         return report(
             ExitCode.USAGE,
-            "resolve_stamp_conflicts: cannot read the update's conflicts",
+            "resolve_stamp_conflicts: cannot read the conflicts",
             str(e),
             "fix what it names, then %s"
-            % conflict_guard.next_run(args.finish_with, "finish the update"),
+            % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     if not args.quiet and (resolved or left or failed):
         sys.stderr.write("resolved %d stamp-only conflict(s)\n" % len(resolved))
     for rel, reason in left:
         sys.stderr.write("left %s: %s\n" % (rel, reason))
+    if left:
+        # The last word an update leaves: copier itself exits 0 over a conflict.
+        sys.stderr.write(
+            "%d file(s) still hold a conflict: resolve each named above, then "
+            "`git add` it\n" % len(left)
+        )
     for message in failed:
         sys.stderr.write("resolve_stamp_conflicts: %s\n" % message)
     if not failed:
@@ -556,7 +562,7 @@ def main(argv=None):
         "resolve_stamp_conflicts: a stamp-only conflict could not be resolved",
         "%d file(s), each named above" % len(failed),
         "resolve each by hand, then %s"
-        % conflict_guard.next_run(args.finish_with, "finish the update"),
+        % conflict_guard.next_run(args.finish_with, "rerun"),
     )
 
 
