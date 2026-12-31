@@ -4145,7 +4145,8 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
     Every collected test passes and none skips, because the tests only the
     template can run stay in it; a project's own drift then reds the run,
     in its prose, and in a settings row or a feature row that is false. A row
-    that is only missing is not drift there (ADR-K-0038). The expected counts come from the project's own collection, not from here."""
+    that is only missing is not drift there (ADR-K-0038). The expected counts
+    come from the project's own collection, not from here."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", **answers)
 
