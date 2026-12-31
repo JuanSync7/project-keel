@@ -1,4 +1,4 @@
-# What `docker build` may send: nothing but the folders containers/Dockerfile copies.
+# What the build may send: nothing but the folders the Dockerfile beside this copies.
 # So .git, .env, the documents and the tests stay out without a line of their own.
 *
 !pyproject.toml
@@ -20,6 +20,19 @@
 **/build
 **/dist
 **/coverage.xml
+
+# Keys and credentials by their usual names, which git may not ignore yet.
+**/*.env
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/credentials.json
+**/pip.conf
+
+# Not part of the REST service.
 api/grpc
 src/frontend
 

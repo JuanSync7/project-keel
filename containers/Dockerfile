@@ -1,8 +1,8 @@
 # The REST service as one OCI image. From the project root:
 #   docker build -f containers/Dockerfile -t my-service .
-# /.dockerignore decides what this file can copy; README.md beside it says how to run it.
-# tests/integration/test_container_image.py holds the release and the port to
-# config/project.json, and every COPY to a file that exists.
+# Dockerfile.dockerignore decides what this file can copy; README.md says how to run it.
+# tests/integration/test_container_image.py starts what this file copies and asks the
+# HEALTHCHECK; the release and the port are config/project.json's.
 FROM python:3.11-slim
 
 # Without it Python holds back the request log until a buffer is full.
@@ -12,7 +12,10 @@ WORKDIR /srv
 # The packages first: they change less often than the code, so a rebuild reuses this layer.
 # Editable, as `make setup` installs it: `python -m app` then finds src/ as well.
 COPY pyproject.toml ./
-RUN mkdir src && pip install --no-cache-dir --root-user-action=ignore -e ".[transport]"
+# The index: --build-arg PIP_INDEX_URL, or --secret id=pip for one with a password.
+ARG PIP_INDEX_URL
+RUN --mount=type=secret,id=pip,target=/etc/pip.conf \
+    mkdir src && pip install --no-cache-dir --root-user-action=ignore -e ".[transport]"
 
 COPY --chmod=755 config config
 COPY --chmod=755 scripts scripts

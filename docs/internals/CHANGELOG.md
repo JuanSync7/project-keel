@@ -710,12 +710,11 @@ version rather than a bare commit:
   is matched after keel's: move it to `project_api.py`, or
   `tests/unit/api/test_rest_app.py` names the pair.
 - **A container image of the REST service.** With `containers` chosen, a project gets
-  `containers/Dockerfile`, a root `.dockerignore` and a test that needs no Docker. The
+  `containers/Dockerfile`, its ignore file and a test that needs no Docker. The
   image runs `serve.py` as a user that is not root, on the configured Python and port,
   and its health check asks `/health`. Only four folders and `pyproject.toml` can enter
   the build, and the showcase's `/api/*` stays out because it answers without a token. A
-  project with its own `containers/Dockerfile` or `.dockerignore` meets a conflict there
-  on update: `docs/guides/generate-and-upgrade.md`, "Optional surfaces", says what to do.
+  project with its own `containers/Dockerfile` meets a conflict there on update: `docs/guides/generate-and-upgrade.md`, "Optional surfaces", says what to do.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

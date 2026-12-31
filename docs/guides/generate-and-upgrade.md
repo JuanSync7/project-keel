@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -124,14 +124,14 @@ mirror in config/project.json `install_sources`, and keep its credential in
 Its default keeps `containers/` for projects that have never answered the
 question. An empty list leaves it out, including the README layout line and
 the docs index row. The surface is one image that serves the REST API, which every
-project has: `containers/`, `.dockerignore` at the root and
-`tests/integration/test_container_image.py`. It has no make target or config block, and
-gRPC, MCP and the frontend are not in the image (`containers/README.md`).
+project has: `containers/` and `tests/integration/test_container_image.py`. It has no
+make target or config block, and gRPC, MCP and the frontend are not in the image
+(`containers/README.md`).
 
-A project that already has its own `containers/Dockerfile` or `.dockerignore` meets a
-conflict there on the update that brings these files. Keep your file, and delete
-`tests/integration/test_container_image.py` if it does not fit yours: a file you
-deleted stays deleted on later updates.
+A project that already has its own `containers/Dockerfile` meets a conflict there on the
+update that brings these files; a Dockerfile anywhere else is untouched. Keep your file,
+and delete `tests/integration/test_container_image.py` if it does not fit yours: a file
+you deleted stays deleted on later updates.
 
 To persist a decline, re-answer through Copier rather than only deleting the
 directory:
@@ -239,8 +239,7 @@ exactly the files this judgment says arrive.
 | `tests/unit/api/test_grpc_server.py` | only when `transports` has `grpc` | the test of that transport's server |
 | `api/edge_nginx` | only when `transports` has `edge_nginx` | an optional transport |
 | `containers` | only when `optional_surfaces` has `containers` | the image of the REST service |
-| `.dockerignore` | only when `optional_surfaces` has `containers` | what the image build may read |
-| `tests/integration/test_container_image.py` | only when `optional_surfaces` has `containers` | the test of the two above |
+| `tests/integration/test_container_image.py` | only when `optional_surfaces` has `containers` | the test of that image |
 | `src/backend/showcase` | only with `showcase` | the showcase demo |
 | `api/rest_fastapi/showcase_api.py` | only with `showcase` | the showcase demo |
 | `scripts/jobs/export_showcase_static.py` | only with `showcase` | the showcase demo |
@@ -976,7 +975,7 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune api/grpc` | `transports` lacks `grpc` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/grpc` |
 | `scripts/jobs/keep_edited_retired.py --prune tests/unit/api/test_grpc_server.py` | `transports` lacks `grpc` | removes the transport's test when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- tests/unit/api/test_grpc_server.py` |
 | `scripts/jobs/keep_edited_retired.py --prune api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/edge_nginx` |
-| `scripts/jobs/keep_edited_retired.py --prune containers` `.dockerignore` `tests/integration/test_container_image.py` | `optional_surfaces` lacks `containers` | removes template-owned files matching the old render in bytes and HEAD git mode, discounting `updated:`, and keeps and names edited or project-authored files plus direct labels when any file stays, restoring missing HEAD labels without overwriting existing paths; labels are removed last, after all other removals succeed; read or restoration errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` for removed files; review files it keeps |
+| `scripts/jobs/keep_edited_retired.py --prune containers` `tests/integration/test_container_image.py` | `optional_surfaces` lacks `containers` | removes template-owned files matching the old render in bytes and HEAD git mode, discounting `updated:`, and keeps and names edited or project-authored files plus direct labels when any file stays, restoring missing HEAD labels without overwriting existing paths; labels are removed last, after all other removals succeed; read or restoration errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` for removed files; review files it keeps |
 | `scripts/jobs/keep_edited_retired.py --prune src/backend/showcase` | `showcase` is off | removes the read model's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/backend/showcase` |
 | `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/fixtures/showcase-search.json` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/e2e/test_showcase_journey.py` `tests/reclassify.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
 | `scripts/jobs/keep_edited_retired.py --prune wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | keeps and names each file: the template never held them, a project builds them | 0, 2, 14 | `git rm <path>` for each file it names |

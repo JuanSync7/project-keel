@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside containers/.
 id: containers-agent
 created: 2026-06-17
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -20,6 +20,6 @@ These rules are **local and authoritative** for this directory. They inherit fro
 ## Rules
 
 - An image installs the project's packages from `pyproject.toml` and copies whole
-  folders; `.dockerignore` at the root lists what may enter. Pass a secret when the
+  folders; `Dockerfile.dockerignore` lists what may enter. Pass a secret when the
   container starts, never as an `ARG`, an `ENV` or a copied file.
 - Pin base images; keep build context small.

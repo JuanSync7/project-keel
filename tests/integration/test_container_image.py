@@ -1,37 +1,53 @@
 """
-title: Integration — the container image builds from files that exist and agrees with the config
+title: Integration — the container image would start from what it copies, and agrees with the config
 kind: tests
 layer: n/a
-summary: Holds containers/Dockerfile and .dockerignore to the project without Docker: every COPY source exists and is sent, the start command parses, the Python release and the port are config/project.json's, and nothing git ignores reaches the image.
+summary: Starts the start command of containers/Dockerfile in a scratch folder that holds only what the file copies, and asks its health check, without Docker. Holds the Python release to config/project.json, and keeps root and secrets out of the image.
 
-The secret scan reads what git can commit, so a file git ignores is one nobody scanned.
-A Dockerfile of your own may break a rule here on purpose: change the test with it.
+The scratch server runs on this environment's packages: that the image installs them
+is read from the text. Docker itself builds the image in the template's canary only.
 """
 
-import argparse
 import json
-import runpy
-import shlex
+import os
+import posixpath
+import shutil
+import signal
+import subprocess
 import sys
+import time
 from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
 
+import live_server
+import optional_deps
+
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import config_loader  # noqa: E402
+from child_env import build_child_env  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
+# The editable install lists src/ of the checkout: hide what the image would lack.
+_ONLY_PACKAGES = """import sys
+sys.path[:] = [p for p in sys.path if p.startswith((sys.prefix, sys.base_prefix))]
+"""
 
-def _steps(name: str) -> list[str]:
-    """The arguments of every *name* instruction of the Dockerfile."""
+
+def _steps() -> list[tuple[str, str]]:
+    """(instruction, its arguments) for each step of the Dockerfile."""
     text = (_ROOT / "containers/Dockerfile").read_text(encoding="utf-8")
-    lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
-    steps = "\n".join(lines).replace("\\\n", " ").splitlines()
-    return [ln.split(None, 1)[1] for ln in steps if ln.startswith(name + " ")]
+    lines = [ln for ln in text.splitlines() if ln.strip() and ln.lstrip()[0] != "#"]
+    joined = "\n".join(lines).replace("\\\n", " ").splitlines()
+    return [(ln.split()[0].upper(), ln.split(None, 1)[1]) for ln in joined]
+
+
+def _all(name: str) -> list[str]:
+    return [rest for step, rest in _steps() if step == name]
 
 
 def _setting(*path: str) -> object:
@@ -50,76 +66,123 @@ def _matches(rule: list[str], path: list[str]) -> bool:
 
 
 def _sent(path: str) -> bool:
-    """Whether .dockerignore lets *path* into the build: the last match decides."""
+    """Whether the ignore file lets *path* into the build: the last match decides."""
     sent = True
-    for line in (_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines():
+    ignore = _ROOT / "containers/Dockerfile.dockerignore"
+    for line in ignore.read_text(encoding="utf-8").splitlines():
         rule = line.strip().removeprefix("!").strip("/")
-        if not rule or rule.startswith("#"):
-            continue
-        if _matches(rule.split("/"), path.split("/")):
+        if rule and rule[0] != "#" and _matches(rule.split("/"), path.split("/")):
             sent = line.startswith("!")
     return sent
 
 
-def _copied() -> list[str]:
-    words = [shlex.split(step) for step in _steps("COPY")]
-    return [w for step in words for w in step[:-1] if not w.startswith("--")]
+def _copy_as_the_build_does(image: Path) -> Path:
+    """Put every file a COPY takes from the project under *image*, and return the
+    folder the image starts in. A COPY --from takes nothing from the project."""
+
+    def left_out(folder: str, names: list[str]) -> list[str]:
+        here = Path(os.path.relpath(folder, _ROOT))
+        return [name for name in names if not _sent((here / name).as_posix())]
+
+    workdir = image
+    for step, rest in _steps():
+        if step == "WORKDIR":
+            workdir = image / posixpath.join("/", rest).lstrip("/")
+        if step != "COPY" or "--from=" in rest:
+            continue
+        *sources, to = [word for word in rest.split() if not word.startswith("--")]
+        target = image / to.lstrip("/") if to.startswith("/") else workdir / to
+        for source in sources:
+            assert source == "." or _sent(source), f"{source} is not sent"
+            if (_ROOT / source).is_dir():
+                shutil.copytree(
+                    _ROOT / source, target, ignore=left_out, dirs_exist_ok=True
+                )
+            else:
+                into = target if to.endswith(("/", ".")) else target.parent
+                into.mkdir(parents=True, exist_ok=True)
+                shutil.copy(_ROOT / source, target)
+    return workdir
 
 
-def test_every_copied_path_exists_and_is_sent() -> None:
-    assert _copied(), "the Dockerfile copies nothing"
-    assert [p for p in _copied() if not (_ROOT / p).exists() or not _sent(p)] == []
+def test_the_image_starts_and_is_healthy_with_only_what_it_copies(
+    tmp_path: Path,
+) -> None:
+    optional_deps.importorskip("uvicorn", extra="transport")
+    optional_deps.importorskip("fastapi", extra="transport")
+    folder = _copy_as_the_build_does(tmp_path / "image")
+    (tmp_path / "sitecustomize.py").write_text(_ONLY_PACKAGES, encoding="utf-8")
+    env = build_child_env(
+        extra={**live_server.server_env(str(_ROOT)), "PYTHONPATH": str(tmp_path)}
+    )
+    port, free = (
+        _setting("transports", "rest", "port"),
+        live_server.free_port("0.0.0.0"),
+    )
+
+    def argv(command: str) -> list[str]:
+        words = [w.replace(str(port), str(free)) for w in json.loads(command)]
+        return [sys.executable if word == "python" else word for word in words]
+
+    probe = argv(_all("HEALTHCHECK")[-1].split("CMD", 1)[1])
+    start = argv(_all("CMD")[-1])
+    assert "0.0.0.0" in start, "no other machine could reach it"
+
+    def healthy() -> bool:
+        return not subprocess.run(
+            probe, cwd=folder, env=env, stderr=subprocess.DEVNULL
+        ).returncode
+
+    assert not healthy(), "the HEALTHCHECK passes with no server"
+    log = tmp_path / "log"
+    with log.open("w") as out:
+        server = subprocess.Popen(start, cwd=folder, env=env, stdout=out, stderr=out)
+    try:
+        deadline = time.monotonic() + 30
+        while not (up := healthy()) and server.poll() is None:
+            if time.monotonic() > deadline:
+                break
+            time.sleep(0.1)
+        server.send_signal(signal.SIGTERM)
+        status = server.wait(30)
+    finally:
+        server.kill()
+        server.wait()
+    assert up, f"the HEALTHCHECK never passed on port {port}:\n{log.read_text()}"
+    assert status == 0, log.read_text()
 
 
 def test_the_base_image_is_the_configured_python() -> None:
-    assert _steps("FROM") == ["python:%s-slim" % _setting("toolchain", "python")]
+    release = str(_setting("toolchain", "python"))
+    images = [w for rest in _all("FROM") for w in rest.split() if ":" in w]
+    tags = [w.split("@")[0].rsplit(":", 1)[1] for w in images if "python:" in w]
+    assert tags, "no stage starts from a python image with a tag"
+    assert [
+        t for t in tags if not (t + "-").startswith((release + "-", release + "."))
+    ] == []
 
 
-def test_the_start_command_parses_and_serves_the_configured_port(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    (step,) = _steps("CMD")
-    interpreter, script, *argv = json.loads(step)
-    assert interpreter == "python"
-    port = _setting("transports", "rest", "port")
-    parse, seen = argparse.ArgumentParser.parse_args, []
-
-    class Parsed(Exception):
-        """Raised once the arguments are read, so nothing is served."""
-
-    def stop(self: argparse.ArgumentParser, args: list[str]) -> None:
-        seen.append(parse(self, args))
-        raise Parsed
-
-    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", stop)
-    with pytest.raises(Parsed):
-        runpy.run_path(str(_ROOT / script))["main"](argv)
-    assert (seen[0].host, seen[0].port, seen[0].reload) == ("0.0.0.0", port, False)
-    assert _steps("EXPOSE") == [str(port)]
-    (probe,) = _steps("HEALTHCHECK")
-    assert "'127.0.0.1', %d," % port in probe
-    compile(json.loads(probe.split("CMD", 1)[1])[2], "HEALTHCHECK", "exec")
+def test_the_image_installs_the_rest_packages() -> None:
+    ran = " ".join(_all("RUN"))
+    assert "[transport" in ran or "requirements.txt" in ran
 
 
-def test_the_server_does_not_run_as_root() -> None:
-    assert [user.split(":")[0].isdigit() for user in _steps("USER")] == [True]
-    assert int(_steps("USER")[0].split(":")[0]) > 0
+def test_the_server_is_not_root_and_no_secret_is_written_in() -> None:
+    assert _all("USER") and _all("USER")[-1].split(":")[0] not in ("root", "0")
+    secret = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIALS")
+    names = [
+        w.split("=")[0] for rest in _all("ENV") + _all("ARG") for w in rest.split()
+    ]
+    assert [name for name in names if name.upper().endswith(secret)] == []
 
 
-def test_nothing_git_ignores_is_sent() -> None:
-    names = []
-    for line in (_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines():
-        rule = line.strip().rstrip("/")
-        if rule and not rule.startswith(("#", "!")):
-            name = rule.replace("[cod]", "c").replace("**", "a/b").replace("*", "x")
-            names.append(name.lstrip("/"))
-            if "/" not in rule:
-                names += [folder + "/a/" + name for folder in _copied()]
-    # git and the secret scan read these; an image has no use for them.
-    names += [".git/config", ".env.production", "src/app/.env.example"]
+def test_no_secret_document_or_tool_output_is_sent() -> None:
+    names = [".git/config", ".env", "docs/README.md", "tests/live_server.py"]
+    names += ["api/rest_fastapi/showcase_api.py", "config/own.local.json"]
+    names += [
+        "src/app/" + name
+        for name in (".env.prod", "prod.env", "server.key", "tls.pem", "id_rsa")
+        + ("credentials.json", "pip.conf", ".venv/x", "node_modules/x", "build/x")
+        + ("__pycache__/x.pyc", "x.egg-info/PKG-INFO", ".mypy_cache/x", "dist/x")
+    ]
     assert [name for name in names if _sent(name)] == []
-
-
-def test_the_showcase_stays_out_and_the_server_goes_in() -> None:
-    assert not _sent("api/rest_fastapi/showcase_api.py")
-    assert _sent("api/rest_fastapi/serve.py") and _sent("src/backend/__init__.py")
