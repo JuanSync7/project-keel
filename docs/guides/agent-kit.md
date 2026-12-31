@@ -32,9 +32,11 @@ make agent-kit ITEM=review@1.2.0
 `coding` and `review` open pages of `agent`, so take the three together. The versions are
 in agent-kit's README. Commit `.agents/` and `.agent-kit-lock.json` together.
 
-The root `AGENTS.md` sends a reader to `coding` and `review` once the lock lists them, and
-says which steps of a page to skip in this repository. A page nobody is sent to is seldom
-opened, so name any other page you take there too.
+The root `AGENTS.md` has a table that sends a reader to `coding` and `review` once the lock
+lists them, and says which steps of a page to skip in this repository. A page nobody is
+sent to is seldom opened, so for each other page you take add a row there: the request in
+plain words, the id, and the exact path, such as
+`| write a unit test | unit_test | .agents/skills/unit_test/SKILL.md |`.
 
 ## Keep it as released
 
@@ -42,11 +44,14 @@ opened, so name any other page you take there too.
 added to, when a symbolic link stands at or under a copy, and when a copy has no row in the
 lock. It needs no network. Restore with `git checkout -- .agents .agent-kit-lock.json`,
 after looking at what you would lose, and remove a file that was added. Bytecode in a
-`__pycache__` folder, which running a page's script leaves, is not a finding.
+`__pycache__` folder, which running a page's script leaves, is not a finding. Bytecode
+git tracks is one, and so is any where git does not answer: remove it.
 
 It compares the copies with the lock, and both are files of your repository. A copy and a
 lock row edited together pass it. `make agent-kit` with no `ITEM` does not trust the lock:
-it copies each item again from agent-kit and compares. keel runs that weekly.
+it copies each item again from agent-kit and compares. Run that in your own pull request
+checks when `.agents/` or the lock changed, and fail on each status but 0, 4 and 5; keel
+does.
 
 While a copy is as the lock records, no other gate about how this repository writes its
 own files reads it: `scripts/changed_cache.py` `left_out_trees` leaves its folder out. The
@@ -61,9 +66,10 @@ number as `Error <n>`; a script that needs the number runs `python3 scripts/agen
 | Status of the script | Meaning |
 |---|---|
 | 0 | every copy is the released one and current, or no page is pinned |
-| 1 | a copy or its lock row is not what agent-kit released, or its tag names another commit |
+| 1 | a copy or its lock row is not what agent-kit released, or agent-kit has no such version |
+| 2 | the lock is not one the script wrote, or a file or git cannot be used |
 | 4 | a newer version is out: the line names it |
-| 5 | agent-kit could not be reached, so nothing is known about newer versions |
+| 5 | agent-kit could not be fetched, so nothing was compared |
 
 Run `make agent-kit ITEM=<id>@<newer version>`, read the diff and commit it. A copy that was
 edited is refused, never overwritten.

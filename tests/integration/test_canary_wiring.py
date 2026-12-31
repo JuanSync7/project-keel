@@ -34,6 +34,7 @@ import config_loader  # noqa: E402
 import template_snapshot  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
+import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -251,6 +252,64 @@ def test_the_unit_tests_run_weekly_on_the_oldest_and_the_newest_python():
     configured = config_loader.read(str(_ROOT))["toolchain"]["python"]
     middle = tuple(int(part) for part in configured.split("."))
     assert ends[0] <= middle <= ends[1] and ends[0] < ends[1], (ends, middle)
+
+
+@pytest.mark.parametrize(
+    "event, changed, status, green, said",
+    [
+        ("pull_request", "README.md", 1, True, "no pinned page changed"),
+        ("pull_request", ".agents/skills/x/SKILL.md", 0, True, "compared"),
+        ("pull_request", ".agents/skills/x/SKILL.md", 1, False, "compared"),
+        ("pull_request", ".agent-kit-lock.json", 2, False, "compared"),
+        ("pull_request", "scripts/agent_kit.py", 5, True, "::warning::agent-kit"),
+        ("schedule", "README.md", 1, False, "compared"),
+        ("schedule", "README.md", 4, True, "::warning::a page"),
+    ],
+)
+def test_the_pinned_pages_are_compared_where_one_changed_and_weekly(
+    tmp_path, event, changed, status, green, said
+):
+    """The step really runs, over a merge commit, with a stub for python3."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    text = (_WORKFLOWS / "pinned-pages.yml").read_text(encoding="utf-8")
+    own = yaml.safe_load(text)
+    on = own.get(True, own.get("on"))
+    assert on["pull_request"] == {} and on["schedule"], on
+    [job] = own["jobs"].values()
+    checkout, step = job["steps"]
+    assert checkout["with"]["fetch-depth"] == 2 and "if" not in step
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = hermetic_git.git_env(tmp_path)
+
+    def git(*argv):
+        subprocess.run(["git", *argv], cwd=repo, env=env, check=True)
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    git("checkout", "-q", "-b", "topic")
+    (repo / changed).parent.mkdir(parents=True, exist_ok=True)
+    (repo / changed).write_text("x\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "topic")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--no-ff", "-m", "merge", "topic")
+    stub = tmp_path / "bin" / "python3"
+    stub.parent.mkdir()
+    stub.write_text("#!/bin/sh\necho compared\nexit %d\n" % status, encoding="utf-8")
+    stub.chmod(0o755)
+    env = dict(env, GITHUB_EVENT_NAME=event)
+    env["PATH"] = "%s:%s" % (stub.parent, os.environ["PATH"])
+    ran = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert (ran.returncode == 0) is green, ran.stdout + ran.stderr
+    assert said in ran.stdout
 
 
 _UPLOAD = "actions/upload-artifact"

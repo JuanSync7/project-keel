@@ -25,10 +25,13 @@ of truth for labeling and the directory taxonomy. Each directory's own
 
 ## Open the pinned page for the work first
 This applies when `.agent-kit-lock.json` exists; without it, no page is pinned, so go to
-"Always". Before the first edit or review, a small one too, open
-`.agents/skills/<id>/SKILL.md` for the id that matches the request, when the lock lists
-it, and follow it: `coding` to write or change code, `review` to review a change someone
-else wrote.
+"Always". Before the first edit or review, a small one too, find the row that matches the
+request, open its page and follow it. A row counts only while the lock lists its id.
+
+| The request is to | Id | Open first |
+|---|---|---|
+| write or change code | `coding` | `.agents/skills/coding/SKILL.md` |
+| review a change | `review` | `.agents/skills/review/SKILL.md` |
 
 They are copies from the public repository `JuanSync7/agent-kit`
 (`docs/guides/agent-kit.md`); never edit one. This file wins where they differ. They

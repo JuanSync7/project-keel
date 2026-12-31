@@ -6,7 +6,7 @@ layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, playbooks, agents, third-party, template]
-summary: "keel pins the agent-kit items agent, coding and review in .agents/skills, copied and judged by agent-kit's own tool, which is kept in the tree with a checked sha256. make verify fails a copy that differs from its lock row, with no network; the weekly canary compares with agent-kit itself and warns of a newer version. Every walk of the source tree leaves out a copy that is as its row records. A generated project gets the tool, the two make targets and no page."
+summary: "keel pins the agent-kit items agent, coding and review in .agents/skills, copied and judged by agent-kit's own tool, which is kept in the tree with a checked sha256. make verify fails a copy that differs from its lock row, with no network; a pull request that changes one, and a weekly run, compares with agent-kit itself and warns of a newer version. Every walk of the source tree leaves out a copy that is as its row records. A generated project gets the tool, the two make targets and no page."
 id: docs-adr-0039-pinned-pages-from-agent-kit
 created: 2026-12-31
 updated: 2026-12-31
@@ -39,12 +39,16 @@ on the owner's other repositories.
   recorded one, and calls its functions for the offline check.
 - **The gate compares the copies with the lock, offline.** `make check-agent-kit`, in
   `check-all`, fails a file that was edited, lost or added, a symbolic link at or under a
-  copy, and a copy whose lock row is gone. It starts no process and needs no network.
+  copy, bytecode git tracks there, and a copy whose lock row is gone. It refuses a lock
+  row it would not have written. It starts no process but git and needs no network.
   It trusts the lock: a copy and its row edited together pass it.
-- **The weekly canary trusts nothing here.** It fetches agent-kit once, copies each pinned
-  item again into an empty folder, and fails when the new lock row is not the row keel
-  holds. A newer version, or a source that is down or silent for 300 seconds, is a
-  warning. `make agent-kit` with no item does the same by hand.
+- **The comparison with agent-kit does not trust the lock.** It fetches agent-kit once,
+  copies each pinned item again into an empty folder, and fails when the new lock row is
+  not the row keel holds or agent-kit has no such version; one such item does not hide
+  another. A newer version is a warning, and so is a source that is down or silent for
+  300 seconds. `.github/workflows/pinned-pages.yml` runs it on each pull request that
+  changed `.agents/`, the lock or `scripts/agent_kit.py`, and weekly.
+  `make agent-kit` with no item does the same by hand.
 - **Every walk of the source tree leaves out a copy that is as its lock row records.**
   `scripts/changed_cache.py` `left_out_trees`, the one reader ADR-K-0030 names, adds each
   such folder to the declared trees. A copy with any finding, a folder the lock does not
@@ -54,8 +58,9 @@ on the owner's other repositories.
   git and ask the same reader. The committed-secret gate and the secret scanner do not:
   they read the copies.
 - **A generated project gets no page.** It gets the tool, the script and the two targets,
-  and takes what it wants. `AGENTS.md` ships as keel has it: its section on pinned pages
-  applies only when the lock exists, and names a page by id, so no path in it is dead. The
+  and takes what it wants. `AGENTS.md` ships as keel has it: its table of
+  pinned pages applies only when the lock exists, and a row only while the lock lists its
+  id. It gives the exact path, so a reader has nothing to work out. The
   minimal project stays under its size limit.
 - **Feedback is an issue on agent-kit.** It names the item, its version and the rule id.
   This amends ADR-K-0032, which said a correction "travels as a file" for the vault to

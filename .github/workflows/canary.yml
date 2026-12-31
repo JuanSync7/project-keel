@@ -5,8 +5,7 @@ name: canary
 # runs. Weekly, not nightly: one run is four project verifies. Keel-only
 # (copier.yml `_exclude`): a generated project's `make canary` is a stub.
 # A second job runs keel's unit tests, and the proofs of the gates that ship, on
-# the oldest and the newest Python. A third builds and starts the container image, and
-# a fourth asks agent-kit for newer versions of the pinned pages.
+# the oldest and the newest Python. A third builds and starts the container image.
 on:
   schedule:
     - cron: "0 3 * * 1"        # Mondays at 03:00 UTC
@@ -63,24 +62,6 @@ jobs:
       - run: docker stop image && test "$(docker inspect -f '{{.State.ExitCode}}' image)" = 0
       - if: failure()
         run: docker logs image
-
-  # The pages pinned from agent-kit. `make verify` compares the copies with the lock;
-  # this copies each again from agent-kit and compares, so an edited lock fails too. A
-  # newer version, or a source that is down or hangs, warns and no more.
-  pinned-pages:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
-      - run: |
-          code=0
-          python3 -B scripts/agent_kit.py || code=$?
-          case $code in
-            4) echo "::warning::a page pinned from agent-kit has a newer version: docs/guides/agent-kit.md" ;;
-            5) echo "::warning::agent-kit could not be reached, so newer versions are unknown" ;;
-            *) exit $code ;;
-          esac
 
   canary:
     runs-on: ubuntu-24.04

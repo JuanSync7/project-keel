@@ -233,6 +233,7 @@ _exclude:
   - ".agent-kit-lock.json"
   - "scripts/canary.py"
   - "scripts/template_snapshot.py"
+  - ".github/workflows/pinned-pages.yml"
   - "tests/integration/test_canary_wiring.py"
   - ".github/workflows/canary.yml"
   # The run of the runtime tests with LangGraph installed is keel's own
