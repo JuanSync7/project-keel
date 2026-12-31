@@ -725,6 +725,10 @@ version rather than a bare commit:
   each update rewrites. A service whose database check needs longer sets the
   key in `config/project.json`; a refused value is exit 14 before the server
   starts.
+- **A git that never answers no longer holds a gate for ever.** Each git call
+  of `scripts/git_tree.py` ends after `structure.git_timeout_seconds`, 300 unless
+  the project sets it, and the failure names the command and the key. An existing
+  project without the key gets 300 and one line on stderr that says so.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

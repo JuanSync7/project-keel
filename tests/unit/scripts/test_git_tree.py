@@ -12,6 +12,7 @@ tells a missing repository from a missing git program.
 """
 
 import ast
+import json
 import os
 import subprocess
 import sys
@@ -568,7 +569,7 @@ def test_snapshot_uses_the_requested_projects_policy_for_every_git_read(
         _git(inner, hermetic_git.git_env(repo.parent / "work"), "init", "-q")
         seen.clear()  # the fixture's own environment is not a snapshot read
     root = repo
-    policy_root = str(tmp_path / "policy") if explicit_policy else None
+    policy_root = _own_project(tmp_path, 300) if explicit_policy else None
     kwargs = {"policy_root": policy_root} if explicit_policy else {}
     if layout == "absent":
         root = tmp_path / "outside"
@@ -1301,3 +1302,47 @@ def test_an_unusable_filter_driver_name_stays_a_config_refusal(monkeypatch, name
     monkeypatch.setattr(git_tree, "configured_filter_drivers", lambda root: [name])
     with pytest.raises(review_docs.GitConfigError, match="cannot be represented"):
         review_docs.git_argv("unused", "status")
+
+
+def _own_project(tmp_path, limit):
+    """The judging project's config/project.json with *limit* as git's."""
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    manifest["structure"]["git_timeout_seconds"] = limit
+    project = tmp_path / "judge"
+    (project / "config").mkdir(parents=True)
+    (project / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    return str(project)
+
+
+def test_a_git_call_past_the_limit_is_stopped_and_named(repo, tmp_path, monkeypatch):
+    """Without a limit one git that never answers holds the whole gate."""
+    started = tmp_path / "started"
+    program = tmp_path / "bin" / "git"
+    program.parent.mkdir()
+    program.write_text(
+        '#!/bin/sh\necho $$ > "%s"\nexec sleep 60\n' % started, encoding="utf-8"
+    )
+    program.chmod(0o755)
+    monkeypatch.setenv(
+        "PATH", "%s%s%s" % (program.parent, os.pathsep, os.environ["PATH"])
+    )
+    root = _own_project(tmp_path, 0.5)
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        git_tree.tree_snapshot(str(repo), policy_root=root)
+    text = str(caught.value)
+    assert "still running after 0.5 seconds and was stopped" in text
+    assert "structure.git_timeout_seconds in config/project.json" in text
+    assert caught.value.returncode is None
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(started.read_text()), 0)
+
+
+def test_a_refused_git_limit_starts_no_git(repo, tmp_path, monkeypatch):
+    root = _own_project(tmp_path, 0)
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: pytest.fail("git was started")
+    )
+    with pytest.raises(git_tree.child_env.ChildEnvError, match="git_timeout_seconds"):
+        git_tree.tree_snapshot(str(repo), policy_root=root)

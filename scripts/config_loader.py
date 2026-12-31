@@ -2392,6 +2392,17 @@ KEYS = tuple(
                 "and a refused entry is left out of nothing",
             ),
             _row(
+                ("structure", "git_timeout_seconds"),
+                "number",
+                300,
+                "the seconds one git call of scripts/git_tree.py may run before it is "
+                "stopped and reported as failed",
+                accepts=(
+                    _over_zero_to_most_seconds,
+                    "0 < value <= %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
+            _row(
                 ("shell", "enabled"),
                 "bool",
                 default=True,
@@ -3739,6 +3750,12 @@ def max_request_bytes(root: str) -> int:
 def ready_seconds(root: str) -> float:
     """*root*'s `transports.rest.ready_seconds`; read as cors_origins is."""
     path = ("transports", "rest", "ready_seconds")
+    return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
+
+
+def git_timeout_seconds(root: str) -> float:
+    """*root*'s `structure.git_timeout_seconds`; read as cors_origins is."""
+    path = ("structure", "git_timeout_seconds")
     return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 

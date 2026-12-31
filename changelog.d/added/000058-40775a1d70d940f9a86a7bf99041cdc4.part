@@ -1,0 +1,4 @@
+- **A git that never answers no longer holds a gate for ever.** Each git call
+  of `scripts/git_tree.py` ends after `structure.git_timeout_seconds`, 300 unless
+  the project sets it, and the failure names the command and the key. An existing
+  project without the key gets 300 and one line on stderr that says so.

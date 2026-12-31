@@ -246,6 +246,17 @@ _READERS = (
         (0, "no corpus at wiki/corpus.json; run build_corpus.py first.\n", ""),
     ),
     (
+        # It takes only git_tree's path checks, which start no git.
+        "scripts/jobs/link_corpus.py",
+        "no-read",
+        (),
+        (
+            0,
+            "no corpus at wiki/corpus.json; run build_corpus.py first (skipping).\n",
+            "",
+        ),
+    ),
+    (
         # Only required_min is called from optional_import; its config reader
         # belongs to the unused transport helpers, not this guard's paths.
         "scripts/check_python_version.py",
