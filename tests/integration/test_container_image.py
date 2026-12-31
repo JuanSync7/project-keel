@@ -8,16 +8,16 @@ The scratch server runs on this environment's packages: that the image installs 
 is read from the text. Docker itself builds the image in the template's canary only.
 """
 
+import io
 import json
-import os
 import posixpath
-import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -78,31 +78,39 @@ def _sent(path: str) -> bool:
 
 def _copy_as_the_build_does(image: Path) -> Path:
     """Put every file a COPY takes from the project under *image*, and return the
-    folder the image starts in. A COPY --from takes nothing from the project."""
+    folder the image starts in. A COPY --from takes nothing from the project. The
+    files travel in a tar archive, as Docker sends them, and nothing is added for
+    an import: a file the image lacks must stop the server here too."""
+    sent = io.BytesIO()
+    workdir = PurePosixPath("/")
+    with tarfile.open(fileobj=sent, mode="w") as context:
+        for step, rest in _steps():
+            if step == "WORKDIR":
+                workdir /= rest
+            if step != "COPY" or "--from=" in rest:
+                continue
+            *sources, to = [word for word in rest.split() if not word.startswith("--")]
+            for source in sources:
+                assert source == "." or _sent(source), f"{source} is not sent"
+                into = workdir / to
+                if to.endswith(("/", ".")) and (_ROOT / source).is_file():
+                    into /= PurePosixPath(source).name
+                name = into.relative_to("/").as_posix()
 
-    def left_out(folder: str, names: list[str]) -> list[str]:
-        here = Path(os.path.relpath(folder, _ROOT))
-        return [name for name in names if not _sent((here / name).as_posix())]
+                def sendable(
+                    member: tarfile.TarInfo, source: str = source, name: str = name
+                ) -> tarfile.TarInfo | None:
+                    below = posixpath.relpath(member.name, name)
+                    path = posixpath.normpath(posixpath.join(source, below))
+                    return member if below == "." or _sent(path) else None
 
-    workdir = image
-    for step, rest in _steps():
-        if step == "WORKDIR":
-            workdir = image / posixpath.join("/", rest).lstrip("/")
-        if step != "COPY" or "--from=" in rest:
-            continue
-        *sources, to = [word for word in rest.split() if not word.startswith("--")]
-        target = image / to.lstrip("/") if to.startswith("/") else workdir / to
-        for source in sources:
-            assert source == "." or _sent(source), f"{source} is not sent"
-            if (_ROOT / source).is_dir():
-                shutil.copytree(
-                    _ROOT / source, target, ignore=left_out, dirs_exist_ok=True
-                )
-            else:
-                into = target if to.endswith(("/", ".")) else target.parent
-                into.mkdir(parents=True, exist_ok=True)
-                shutil.copy(_ROOT / source, target)
-    return workdir
+                context.add(_ROOT / source, name, filter=sendable)
+    sent.seek(0)
+    with tarfile.open(fileobj=sent) as context:
+        # Python 3.10 before 3.10.12 has no extraction filter to choose.
+        context.extraction_filter = getattr(tarfile, "data_filter", None)
+        context.extractall(image)
+    return image / workdir.relative_to("/")
 
 
 def test_the_image_starts_and_is_healthy_with_only_what_it_copies(
