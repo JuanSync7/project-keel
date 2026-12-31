@@ -1212,7 +1212,7 @@ def test_a_serve_limit_out_of_its_bound_is_refused(tmp_path, block, key):
 
 
 def test_the_shipped_serve_limits():
-    assert resource_limits.serve_limits() == (4096, 10)
+    assert resource_limits.serve_limits() == (4096, 8)
 
 
 # --- what an agent's tool child is held to: tool_limits, run_tool ----------------

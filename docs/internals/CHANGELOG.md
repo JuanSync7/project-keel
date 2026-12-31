@@ -874,7 +874,7 @@ version rather than a bare commit:
   names a shutdown owner, scripts/resource_limits.py `shutdown_owner`, that
   takes the first SIGTERM or SIGINT, writes `<server>: stopping on <signal>`,
   lets the calls in flight finish for `transports.serve.shutdown_grace_seconds`
-  (10), and exits 0; a second signal sends SIGKILL to the session of
+  (8), and exits 0; a second signal sends SIGKILL to the session of
   every `run_bounded` child still running, which a signal to the server never
   reaches, then ends the process by that signal (128 plus its number in a
   shell). An MCP server
@@ -1407,6 +1407,12 @@ version rather than a bare commit:
   `audit-project`, `canary`, `test-ship` and `test-fast` need the template checkout and
   end with a refusal in a project. One closing line names them; in the template they
   are listed as before.
+- **The default shutdown grace is 8 seconds.** With 10, a plain `docker stop`, which
+  kills after 10, killed a REST server that still held an async or a streaming request.
+  `copier update` brings the 8 into config/project.json
+  `transports.serve.shutdown_grace_seconds` when you never edited that line, and asks you
+  to resolve a conflict when you did. To keep 10, write it back, and stop the server with
+  more time than that: `docker stop -t 15`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

@@ -25,18 +25,20 @@ From the project root:
 ```bash
 docker build -f containers/Dockerfile -t my-service .
 docker run --init --rm --name my-service -p 8000:8000 --env-file .env my-service
-docker stop -t 15 my-service
+docker stop my-service
 ```
 
 - **Secrets come at the start**, as variables or a file you mount. With one missing that
   `required_settings` needs, the container exits 14 and `docker logs` names it. Leave out
   `--env-file` when the service needs none.
 - **Stopping** drains open requests for config/project.json
-  `transports.serve.shutdown_grace_seconds` (10), then exits 0. `docker stop` kills after
-  10 seconds unless told more, so give it `-t 15`. Code that blocks a thread
-  past that cannot be cut off: a plain `def` route, `asyncio.to_thread`, or a blocking call
-  in an `async def`. The container is then killed, and the exit is 137. `--init` lets a stop in
-  the first moment, before `serve.py` listens for it, end the container.
+  `transports.serve.shutdown_grace_seconds` (8), then exits 0. `docker stop` kills after
+  10 seconds: give it a longer `-t` when you raise the grace, or when what your
+  `lifespan` does at the end takes longer than the two seconds left. Code that blocks a
+  thread cannot be cut off: a plain `def` route, `asyncio.to_thread`, or a blocking call in
+  an `async def`. When it outlasts the grace the container is killed, and the exit is 137.
+  `--init` lets a stop in the first moment, before `serve.py` listens for it, end the
+  container.
 - **Health:** the image asks `/health`, so a platform that restarts what is unhealthy
   does not restart it for a database that is down. Point a load balancer at `/ready`.
 - **Memory:** set `transports.serve.memory_cap_mb` below the container's own limit. The

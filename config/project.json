@@ -973,7 +973,7 @@
     "mcp": {"max_request_bytes": 8388608},
     "grpc": {"host": "127.0.0.1", "port": 50051, "workers": 8, "max_concurrent_calls": 64},
     "rest": {"port": 8000, "max_request_bytes": 1048576, "cors_origins": ["http://localhost:4321", "http://127.0.0.1:4321"]},
-    "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 10}
+    "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 8}
   },
   "e2e": {
     "_comment": "How the end-to-end gate finds every endpoint, and which need no scenario. See `e2e.*` in docs/reference/settings.md.",
