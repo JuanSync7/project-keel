@@ -8,31 +8,22 @@ summary: Read-only advisory. Flags "answer keys" - a distinctive literal a test 
 
 import argparse
 import ast
-import io
 import json
 import os
 import re
 import sys
-import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
+from check_practices import (  # noqa: E402
+    parse,
+    pragma_lines,
+    py_files,
+    read_text,
+    rel_path,
+)
 from exit_codes import ExitCode, finish, report  # noqa: E402
-
-# Directories we never descend into.
-IGNORE_DIRS = {
-    ".git",
-    "node_modules",
-    ".venv",
-    "__pycache__",
-    "dist",
-    "build",
-    ".mypy_cache",
-    ".ruff_cache",
-    ".pytest_cache",
-}
 
 # Trivial strings are never "answer keys" - too common to be a memorized result.
 # Compared case-insensitively against value.strip().
@@ -123,46 +114,6 @@ def is_distinctive(value, strict):
     return " " in s
 
 
-def _read(path):
-    try:
-        # utf-8-sig strips a leading BOM, so BOM-saved files still parse.
-        with io.open(path, encoding="utf-8-sig") as fh:
-            return fh.read()
-    except (OSError, UnicodeDecodeError):  # noqa: DROP001 -- a file it cannot read is skipped; check_structure and ruff report it
-        return None
-
-
-def _parse(text):
-    try:
-        return ast.parse(text)
-    except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
-        return None
-
-
-def _rel(path):
-    return os.path.relpath(path, ROOT).replace(os.sep, "/")
-
-
-def _py_files(base):
-    out = []
-    # The trees the checkout declares left out (changed_cache.left_out_trees),
-    # asked once per walk, as check_structure's walk leaves them out.
-    left_out = changed_cache.left_out_trees(ROOT).dirs
-    if os.path.realpath(base) in left_out:
-        return out
-    for dirpath, dirnames, filenames in os.walk(base):
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if d not in IGNORE_DIRS
-            and not d.startswith(".")
-            and os.path.realpath(os.path.join(dirpath, d)) not in left_out
-        ]
-        # Stays INSIDE the walk loop: hoisting it out would drop the prune above.
-        out.extend(os.path.join(dirpath, fn) for fn in filenames if fn.endswith(".py"))
-    return out
-
-
 def _is_data_module(path):
     """A declared data/registry/value-object module - literals there are data, not logic."""
     base = os.path.basename(path)
@@ -172,25 +123,8 @@ def _is_data_module(path):
         return True
     if base == "fixtures.py" or base.endswith("_fixtures.py"):
         return True
-    parts = os.path.relpath(path, ROOT).replace(os.sep, "/").split("/")
+    parts = rel_path(path, ROOT).split("/")
     return "data" in parts or "fixtures" in parts
-
-
-def _pragma_lines(text):
-    """Map line number -> suppression reason for every `# generic-ok[: reason]` comment.
-
-    Uses tokenize, so a `#` inside a string literal is part of a STRING token,
-    never a COMMENT, and so cannot be mistaken for a pragma."""
-    out = {}
-    try:
-        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
-            if tok.type == tokenize.COMMENT:
-                m = _PRAGMA_RE.fullmatch(tok.string.strip())
-                if m:
-                    out[tok.start[0]] = m.group(1).strip()
-    except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):  # noqa: DROP001 -- every caller passes text ast.parse accepted, and such text tokenizes
-        pass
-    return out
 
 
 def _suppressed(node, value, pragma):
@@ -278,14 +212,14 @@ def collect_expected(base):
     (`is`) compares are excluded - a header asserted with `in` is presentation,
     not an answer key."""
     expected = {}
-    for path in _py_files(base):
-        text = _read(path)
+    for path in py_files(base, ROOT):
+        text = read_text(path)
         if text is None:
             continue
-        tree = _parse(text)
+        tree = parse(text)
         if tree is None:
             continue
-        rel = _rel(path)
+        rel = rel_path(path, ROOT)
         for node in ast.walk(tree):
             if isinstance(node, ast.Assert):
                 for cmp in ast.walk(node.test):
@@ -314,17 +248,17 @@ def collect_src(base):
     the locations of any reason-less `# generic-ok` pragmas (an accountability gap)."""
     occ = {}
     empty_pragmas = []
-    for path in _py_files(base):
+    for path in py_files(base, ROOT):
         if _is_data_module(path):
             continue
-        text = _read(path)
+        text = read_text(path)
         if text is None:
             continue
-        tree = _parse(text)
+        tree = parse(text)
         if tree is None:
             continue
-        rel = _rel(path)
-        pragma = _pragma_lines(text)
+        rel = rel_path(path, ROOT)
+        pragma = pragma_lines(text, _PRAGMA_RE)
         for line, reason in pragma.items():
             if reason == "":
                 empty_pragmas.append("%s:%d" % (rel, line))

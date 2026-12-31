@@ -2796,9 +2796,9 @@ J_ROOTS = ["src", "models", "runtimes", "agents"]
 
 _PRACTICE_OK_RE = re.compile(r"^#\s*practice-ok\b")
 
-# Fallback set of stdlib modules whose exceptions may be raised unwrapped. The
-# real list is DATA in config/practices.json (tokens.stdlib_exception_modules);
-# this is only used when that file is absent, so the gate degrades gracefully.
+# What a Python older than 3.10, which cannot list its own standard library,
+# knows of it when config/practices.json (tokens.stdlib_exception_modules) does
+# not say.
 _STDLIB_EXC_FALLBACK = [
     "json",
     "urllib",
@@ -2830,6 +2830,14 @@ _STDLIB_EXC_FALLBACK = [
 ]
 
 
+_BETWEEN_STATEMENTS = (
+    tokenize.NL,
+    tokenize.COMMENT,
+    tokenize.INDENT,
+    tokenize.DEDENT,
+)
+
+
 def _practice_ok_lines(text):
     """Line numbers carrying a `# practice-ok` suppression pragma (tokenize, so a
     `#` inside a string literal is never mistaken for a comment)."""
@@ -2844,6 +2852,23 @@ def _practice_ok_lines(text):
                 out.add(tok.start[0])
     except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):  # noqa: DROP001 -- every caller passes text ast.parse accepted, and such text tokenizes
         pass
+    return out
+
+
+def _practice_ok_statements(text):
+    """`_practice_ok_lines`, plus the first line of each statement a waiver sits
+    in: a formatter that splits a long statement moves the comment off it."""
+    out = _practice_ok_lines(text)
+    if not out:
+        return out
+    first = 0
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type == tokenize.NEWLINE:
+            if out.intersection(range(first, tok.start[0] + 1)):
+                out.add(first)
+            first = 0
+        elif not first and tok.type not in _BETWEEN_STATEMENTS:
+            first = tok.start[0]
     return out
 
 
@@ -2863,9 +2888,11 @@ def _local_top_names():
 
 
 def _stdlib_exc_modules():
-    """Declared stdlib modules whose exceptions may be raised unwrapped
-    (config/practices.json tokens.stdlib_exception_modules), else the fallback;
-    None when the registry is refused, so no exception boundary is judged."""
+    """The stdlib modules, whose exceptions may be raised unwrapped: Python's own
+    list (3.10 and later) and config/practices.json
+    tokens.stdlib_exception_modules, else the fallback; None when the registry is
+    refused, so no exception boundary is judged."""
+    own = set(getattr(sys, "stdlib_module_names", ()))
     data = _read_json_config(os.path.join("config", "practices.json"))
     if data is _REFUSED:
         return None
@@ -2885,8 +2912,8 @@ def _stdlib_exc_modules():
                         "a module name" % (bad[0], type(mods[bad[0]]).__name__)
                     )
                 return None
-            return set(mods)
-    return set(_STDLIB_EXC_FALLBACK)
+            return own.union(mods)
+    return own.union(_STDLIB_EXC_FALLBACK)
 
 
 def _raised_root_name(exc):
@@ -2952,7 +2979,7 @@ def check_J():
                 if parsed is None:
                     continue
                 text, tree = parsed
-                pragma = _practice_ok_lines(text)
+                pragma = _practice_ok_statements(text)
                 for line, name in _foreign_exception_raises(
                     tree, local_tops, stdlib_mods, pragma
                 ):
@@ -4885,6 +4912,27 @@ def _module_meta(doc, policy):
     return meta
 
 
+_HEADER_KEYS = ("title", "summary")
+# Handed out where no first paragraph can serve; left as it is, it is no summary.
+_SUMMARY_TO_WRITE = "<one or two sentences: what it does and who needs it>"
+
+
+def _header_lines(relpath, doc, missing):
+    """The lines for the *missing* keys of the module at *relpath*: a title made
+    from its path, and the first paragraph of *doc* as the summary."""
+    parts = relpath[: -len(".py")].split("/")
+    names = [p for p in parts[1:] or parts if p != "__init__"]
+    named = " ".join("entry point" if p == "__main__" else p for p in names)
+    prose = " ".join(doc.split("\n\n")[0].split())
+    # A backslash or a triple quote was escaped in the source and is not here.
+    unsafe = any(mark in prose for mark in (":", "\\", '"""', "'''"))
+    if not prose or unsafe or len(prose) > SUMMARY_MAX:
+        prose = _SUMMARY_TO_WRITE
+    title = " ".join(named.replace("_", " ").split()).capitalize() or relpath
+    lines = {"title": "title: " + title, "summary": "summary: " + prose}
+    return "\n".join(lines[key] for key in missing)
+
+
 def _module_header_findings(files, policy):
     """files: {relpath: source text} -> error strings, the header read with
     *policy*. Pure; the walk is check_O's.
@@ -4905,17 +4953,25 @@ def _module_header_findings(files, policy):
             errs.append(
                 "%s: module has no docstring -- build_corpus cannot index it, "
                 "so it is invisible to every corpus query (ADR-K-0008; see "
-                "docs/guides/python-style.md)" % relpath
+                "docs/guides/python-style.md); open the file with:\n"
+                '"""\n%s\n"""' % (relpath, _header_lines(relpath, "", _HEADER_KEYS))
             )
             continue
         meta = _module_meta(doc, policy)
-        missing = [k for k in ("title", "summary") if not meta.get(k)]
+        missing = [
+            k for k in _HEADER_KEYS if meta.get(k, "") in ("", _SUMMARY_TO_WRITE)
+        ]
         if missing:
             errs.append(
                 "%s: module docstring lacks explicit %s -- the corpus falls "
                 "back to the filename / first prose line and labels the result "
-                "authored (ADR-K-0008; see docs/guides/python-style.md)"
-                % (relpath, " and ".join(m + ":" for m in missing))
+                "authored (ADR-K-0008; see docs/guides/python-style.md); inside "
+                "the docstring it has, write:\n%s"
+                % (
+                    relpath,
+                    " and ".join(m + ":" for m in missing),
+                    _header_lines(relpath, doc, missing),
+                )
             )
     return errs
 
@@ -5569,7 +5625,7 @@ def _section_cites(text):
         end = m.end()
 
 
-def _citation_findings(relpath, text, files, tree, sections_of):
+def _citation_findings(relpath, text, tree, sections_of):
     errs = []
     base = posixpath.dirname(relpath)
     for m in _section_cites(text):
@@ -5664,7 +5720,7 @@ def _crossref_findings(files, tree, scan=None):
         if name.endswith(".md"):
             errs.extend(_link_findings(relpath, text, files, tree, anchors_of))
         if name in _CITING_NAMES or name.endswith(_CITING_SUFFIXES):
-            errs.extend(_citation_findings(relpath, text, files, tree, sections_of))
+            errs.extend(_citation_findings(relpath, text, tree, sections_of))
     return errs
 
 
@@ -9162,6 +9218,18 @@ def _rule_index(makefiles):
     return index
 
 
+def _exemptions_in(exemptions, makefiles):
+    """The `makefile:target` entries of a pattern exemption map whose makefile
+    *makefiles* holds. A reader of one group of makefiles judges these alone;
+    check_W reports an entry that no group holds."""
+    paths = {path for path, _text in makefiles}
+    return {
+        name: value
+        for name, value in exemptions.items()
+        if name.rsplit(":", 1)[0] in paths
+    }
+
+
 def _closed_make_errors(makefiles, exemptions=None):
     """Refuse constructs outside the effect reader's closed grammar."""
     loaded = _read_json_config("config/project.json")
@@ -9353,7 +9421,9 @@ def target_effects(root):
         _policy, problems = make_targets_policy(manifest)
         if problems:
             return {}, diagnostics + problems
-    diagnostics.extend(_closed_make_errors(makefiles, exemptions))
+    diagnostics.extend(
+        _closed_make_errors(makefiles, _exemptions_in(exemptions or {}, makefiles))
+    )
     for path, text in makefiles:
         unmodelled = []
         make_target_rules(text, unmodelled=unmodelled)
@@ -10199,11 +10269,9 @@ def check_W():
             for name, value in policy["write_shape_exempt"].items()
             if ":" not in name
         }
-        root_policy["pattern_rule_exempt"] = {
-            name: value
-            for name, value in policy.get("pattern_rule_exempt", {}).items()
-            if name.rsplit(":", 1)[0] in included
-        }
+        root_policy["pattern_rule_exempt"] = _exemptions_in(
+            policy.get("pattern_rule_exempt", {}), makefiles
+        )
         for key, names in judged.items():
             names.update(root_policy[key])
         errs, warns_ = _effect_findings(
@@ -10215,7 +10283,6 @@ def check_W():
             warn(m)
     for path, base, group in groups:
         prefix = path + ":"
-        paths = {name for name, _text in group}
         local_policy = dict(policy)
         local_policy["area_dir"] = _AREAS_NOT_JUDGED
         # The effect sweep runs root targets only and the empty-selection guard
@@ -10233,11 +10300,9 @@ def check_W():
         judged["write_shape_exempt"].update(
             prefix + name for name in local_policy["write_shape_exempt"]
         )
-        local_policy["pattern_rule_exempt"] = {
-            name: value
-            for name, value in policy.get("pattern_rule_exempt", {}).items()
-            if name.rsplit(":", 1)[0] in paths
-        }
+        local_policy["pattern_rule_exempt"] = _exemptions_in(
+            policy.get("pattern_rule_exempt", {}), group
+        )
         judged["pattern_rule_exempt"].update(local_policy["pattern_rule_exempt"])
         nested_errs, nested_warns = _effect_findings(group, local_policy)
         for message in nested_errs:

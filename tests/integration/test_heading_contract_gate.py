@@ -2,7 +2,7 @@
 title: Integration — heading contracts and copied document skeletons
 kind: tests
 layer: n/a
-summary: The heading-contract gate checks root README and new ADR heading order, and holds folder README skeletons to the kind registry. Zero judged documents fail. The cases that plant each fault are in tests/integration/test_heading_contract_gate_proof.py, which stays in the template.
+summary: The heading-contract gate checks new ADR heading order, and in the template the root README's, and holds folder README skeletons to the kind registry. The planted cases are in tests/integration/test_heading_contract_gate_proof.py, which stays in the template.
 """
 
 import sys
@@ -58,6 +58,7 @@ def _findings(root: Path) -> list[str]:
     left_out = changed_cache.left_out_trees(str(root), manifest).dirs
     findings: list[str] = []
     count = 0
+    template = (root / "copier.yml").is_file()
     for path in corpus_level.walk_markdown(
         str(root), (".md", ".md.jinja"), leave_out=left_out
     ):
@@ -93,7 +94,8 @@ def _findings(root: Path) -> list[str]:
         kind = front.get("kind", "") if front else ""
         required: list[tuple[str, ...]] = []
         if root_readme:
-            required = _groups("readme")
+            # What a project's README says about its product is the project's.
+            required = _groups("readme") if template else []
         elif kind == "adr":
             policy, errors = cs.adr_policy(manifest)
             if errors:
@@ -160,7 +162,8 @@ def _findings(root: Path) -> list[str]:
                     )
     if not count:
         findings.append(
-            ".:1: heading-contract — judged zero documents; add a root README"
+            ".:1: heading-contract — judged zero documents; restore the ADRs "
+            "config/project.json adr.template_adrs lists"
         )
     return findings
 

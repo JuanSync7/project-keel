@@ -19,7 +19,7 @@ import tempfile
 import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pytest
@@ -27,6 +27,7 @@ import pytest
 import live_server
 import optional_deps
 import process_state
+import script_copy
 from child_read import read_child
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -212,20 +213,20 @@ def test_a_server_outlives_the_thread_that_started_it():
         context.__exit__(None, None, None)
 
 
-def test_the_rest_server_exits_zero_on_sigterm():
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_the_rest_server_exits_zero_on_sigterm(workers):
     optional_deps.importorskip("uvicorn", extra="transport")
     optional_deps.importorskip("fastapi", extra="transport")
     config = live_server.load_server_config(str(_ROOT))
     host = config["host"]
     port = live_server.free_port(host)
     serve = Path(live_server.rest_dir(str(_ROOT))) / "serve.py"
+    extra = {**live_server.server_env(str(_ROOT)), "WEB_CONCURRENCY": workers}
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
             [sys.executable, str(serve), "--host", host, "--port", str(port)],
             cwd=str(_ROOT),
-            env=build_child_env(
-                root=str(_ROOT), extra=live_server.server_env(str(_ROOT))
-            ),
+            env=build_child_env(root=str(_ROOT), extra=extra),
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -241,8 +242,71 @@ def test_the_rest_server_exits_zero_on_sigterm():
             _end_group(proc)
         output = _read(log)
     assert code == 0, output
-    assert "REST server: stopping on SIGTERM" in output
+    assert "REST server: stopping on SIGTERM" in output or workers == "2"
     assert "memory cap: 4096 MiB of address space" in output
+    assert ("Started parent process" in output) is (workers == "2"), output
+
+
+@contextmanager
+def _own_service(root, module):
+    """(process, log, base URL) of serve.py over a scratch project in *root* whose
+    project_api.py is *module*; its shutdown grace is one second."""
+    optional_deps.importorskip("uvicorn", extra="transport")
+    optional_deps.importorskip("fastapi", extra="transport")
+    script_copy.copy_transport(root, _ROOT)
+    (root / "config").mkdir()
+    limits = {"serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 1}}
+    (root / "config/project.json").write_text(
+        json.dumps({"name": "x", "transports": limits}), encoding="utf-8"
+    )
+    rest = root / "api/rest_fastapi"
+    (rest / "project_api.py").write_text(module, encoding="utf-8")
+    port = live_server.free_port("127.0.0.1")
+    with tempfile.TemporaryFile() as log:
+        proc = subprocess.Popen(
+            [sys.executable, str(rest / "serve.py"), "--port", str(port)],
+            cwd=str(root),
+            env=build_child_env(root=str(_ROOT)),
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            yield proc, log, "http://127.0.0.1:%d" % port
+        finally:
+            _end_group(proc)
+
+
+@pytest.mark.parametrize(
+    "module, serves",
+    [
+        ("os.kill(os.getpid(), signal.SIGTERM)\ntime.sleep(3)\n", False),
+        # The last moment before uvicorn takes the signals.
+        (
+            "import uvicorn\nrun = uvicorn.Server.run\n"
+            "def stopped(*args, **kwargs):\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n    run(*args, **kwargs)\n"
+            "uvicorn.Server.run = stopped\n",
+            True,
+        ),
+    ],
+    ids=["import", "hand-over"],
+)
+def test_a_stop_signal_during_the_start_ends_the_rest_server(tmp_path, module, serves):
+    """The owner took the signal, and uvicorn then started and served on until it
+    was killed."""
+    config = live_server.load_server_config(str(_ROOT))
+    module = (
+        "import os, signal, time\nfrom fastapi import APIRouter\n"
+        "router = APIRouter()\n" + module
+    )
+    with _own_service(tmp_path / "project", module) as (proc, log, _url):
+        code = proc.wait(timeout=config["ready_timeout_s"])
+        output = _read(log)
+    assert code == 0, output
+    assert "REST server: stopping on SIGTERM" in output
+    assert ("Application startup complete" in output) is serves
 
 
 def test_the_mcp_server_exits_zero_on_sigterm_with_its_stdin_open():

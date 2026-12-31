@@ -789,8 +789,9 @@ def test_the_handlers_before_the_owner_are_put_back():
     assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)) == before
 
 
-def test_a_signal_while_idle_raises_shutdown_requested():
-    with resource_limits.shutdown_owner("test server") as owner:
+@pytest.mark.parametrize("stop", [None, lambda _signum: None], ids=["none", "stop"])
+def test_a_signal_while_idle_raises_shutdown_requested(stop):
+    with resource_limits.shutdown_owner("test server", stop) as owner:
         with pytest.raises(resource_limits.ShutdownRequested), owner.idle():
             os.kill(os.getpid(), signal.SIGINT)
             time.sleep(5)
@@ -1211,7 +1212,7 @@ def test_a_serve_limit_out_of_its_bound_is_refused(tmp_path, block, key):
 
 
 def test_the_shipped_serve_limits():
-    assert resource_limits.serve_limits() == (4096, 10)
+    assert resource_limits.serve_limits() == (4096, 8)
 
 
 # --- what an agent's tool child is held to: tool_limits, run_tool ----------------

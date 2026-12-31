@@ -1,0 +1,4 @@
+- **A Sphinx `docs/Makefile` passes.** Its catch-all `%:` rule, excused in
+  `make_targets.pattern_rule_exempt` as check_W asks, was then called stale by the reader
+  behind the effect tests, which walks the root Makefile alone. Both now judge an entry
+  only against the makefiles they read.

@@ -21,6 +21,7 @@
     "docs/guides/README.md": "parity",
     "scripts/jobs/README.md": "parity",
     "scripts/README.md": "parity",
+      "containers/Dockerfile": "parity",
       ".gitignore": "divergence",
       "docs/internals/CHANGELOG.md": "divergence",
       "docs/guides/generate-and-upgrade.md": "divergence",
@@ -105,7 +106,8 @@
       "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md",
       "K-0034-a-project-proves-only-the-targets-it-changed.md",
       "K-0035-a-changed-source-rebuilds-its-derived-files.md",
-      "K-0036-a-service-reads-its-settings-into-a-dataclass.md"
+      "K-0036-a-service-reads-its-settings-into-a-dataclass.md",
+      "K-0038-a-project-owes-no-row-for-what-it-adds.md"
     ]
   },
   "refactor": {
@@ -317,6 +319,7 @@
     "adapters": {"github": ".github/workflows/ci.yml", "gitlab": ".gitlab-ci.yml"},
     "gitlab_image": "ci-image.example.invalid/python{python}-node{node_major}",
     "marker": "# keel-adapter: {adapter}",
+    "github_on": {"push": {}, "pull_request": {}},
     "steps": [
       {"run": "index=$(python scripts/install_sources.py python_index) && pip install -e \".[dev,template]\" ${index:+--index-url \"$index\"}"},
       {"run": "make secrets-install"},
@@ -541,7 +544,7 @@
       "max_request_bytes": 1048576,
       "cors_origins": {% if frontend_stack == "astro" %}["http://localhost:4321", "http://127.0.0.1:4321"]{% else %}[]{% endif %}
     },
-    "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 10}
+    "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 8}
   },
   "e2e": {
     "_comment": "How the end-to-end gate finds every endpoint, and which need no scenario. See `e2e.*` in docs/reference/settings.md.",

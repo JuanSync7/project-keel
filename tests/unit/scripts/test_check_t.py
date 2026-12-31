@@ -232,7 +232,7 @@ def test_nonascii_document_numbers_are_refused(section, reader):
         assert numbers == set()
     else:
         errs = cs._citation_findings(
-            "use.md", "d.md " + _S + section, {}, {"d.md"}, lambda _: {3}
+            "use.md", "d.md " + _S + section, {"d.md"}, lambda _: {3}
         )
     assert len(errs) == 1 and "ASCII" in errs[0], errs
 

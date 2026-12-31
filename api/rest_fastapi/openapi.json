@@ -339,6 +339,7 @@
     },
     "/health": {
       "get": {
+        "description": "The process is up. Never a plain `def`: that waits for a free worker thread.",
         "operationId": "health_health_get",
         "responses": {
           "200": {

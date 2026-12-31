@@ -64,9 +64,19 @@ def _adr_body() -> str:
     )
 
 
-def test_root_readme_missing_heading_is_red(tmp_path: Path) -> None:
+def _template(root: Path) -> None:
+    _project(root)
+    (root / "copier.yml").write_text("", encoding="utf-8")
+
+
+def test_only_the_template_owes_the_root_readme_headings(tmp_path: Path) -> None:
     _project(tmp_path)
     _doc(tmp_path, "README.md", "readme", "# Project\n")
+    # A README held to nothing is no document judged.
+    assert "zero documents" in "\n".join(_findings(tmp_path))
+    _doc(tmp_path, "docs/adr/keel/K-0005-held.md", "adr", _adr_body())
+    assert _findings(tmp_path) == []
+    _template(tmp_path)
     assert "README.md:" in "\n".join(_findings(tmp_path))
 
 
@@ -164,7 +174,7 @@ def test_design_defence_is_not_judged_twice(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("missing", DOCUMENT_KINDS["readme"]["headings"])
 def test_each_root_heading_is_required(tmp_path: Path, missing: str) -> None:
-    _project(tmp_path)
+    _template(tmp_path)
     body = "".join(
         "## %s\n" % name
         for name in DOCUMENT_KINDS["readme"]["headings"]
@@ -271,7 +281,7 @@ def test_a_valid_skeleton_does_not_hide_a_second_drifted_copy(tmp_path: Path) ->
 
 
 def test_the_root_readme_twin_is_judged(tmp_path: Path) -> None:
-    _project(tmp_path)
+    _template(tmp_path)
     body = "".join("## %s\n" % name for name in DOCUMENT_KINDS["readme"]["headings"])
     _doc(tmp_path, "README.md", "readme", body)
     _doc(tmp_path, "README.md.jinja", "readme", body)

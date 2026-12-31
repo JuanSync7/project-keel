@@ -8,6 +8,7 @@ The gate itself, test_pattern_allowlist_gate.py, ships to projects; its proof st
 the template (ADR K-0033). It also holds the counts keel ships to its own files.
 """
 
+import datetime
 import json
 import sys
 from pathlib import Path
@@ -23,6 +24,7 @@ import expiring_tier  # noqa: E402
 from test_pattern_allowlist_gate import (  # noqa: E402
     _FILE_CEILING,
     _SITE_CEILING,
+    _judged,
     _pattern_inventory,
     reference_sites,
 )
@@ -317,7 +319,7 @@ def test_generated_project_records_findings_in_the_existing_tier(
     import datetime
 
     root = _project(
-        tmp_path, {"src/mod.py": "import re\nre.search('x','y')\n"}, template=False
+        tmp_path, {"api/mod.py": "import re\nre.search('x','y')\n"}, template=False
     )
     findings = pattern_findings(root)
     (root / "config/gate-baseline.json").write_text(
@@ -361,11 +363,11 @@ def test_baseline_identity_survives_count_changes(
 
     source = "import re\n" + "re.I\n" * 3
     allowed = (
-        {"src/mod.py": {"reason": "recognises a token grammar", "sites": 1}}
+        {"api/mod.py": {"reason": "recognises a token grammar", "sites": 1}}
         if recorded
         else None
     )
-    root = _project(tmp_path, {"src/mod.py": source}, allowed, template=False)
+    root = _project(tmp_path, {"api/mod.py": source}, allowed, template=False)
     findings, _ = _pattern_inventory(root)
     (root / "config/gate-baseline.json").write_text(
         json.dumps(
@@ -380,10 +382,10 @@ def test_baseline_identity_survives_count_changes(
         ),
         encoding="utf-8",
     )
-    (root / "src/mod.py").write_text("import re\n" + "re.I\n" * count, encoding="utf-8")
+    (root / "api/mod.py").write_text("import re\n" + "re.I\n" * count, encoding="utf-8")
     if recorded:
         manifest = config_loader.read(str(root))
-        manifest["pattern_allowlist"]["allowed"]["src/mod.py"] = {
+        manifest["pattern_allowlist"]["allowed"]["api/mod.py"] = {
             "reason": "recognises a token grammar",
             "sites": recorded,
         }
@@ -400,7 +402,7 @@ def test_baseline_identity_survives_count_changes(
     if count == 2:
         assert "which no finding matches; delete the entry" in verdict.red[0]
     elif count == 4:
-        assert verdict.red[0].startswith("src/mod.py:5:")
+        assert verdict.red[0].startswith("api/mod.py:5:")
         assert "does not record it" in verdict.red[0]
 
 
@@ -447,3 +449,69 @@ def test_wildcard_reexports_retain_regex_provenance(
     sources = {"src/bridge.py": "from re import *\n", "src/use.py": consumer}
     root = _project(tmp_path, sources)
     assert reference_sites(root, sorted(sources), ["", "src/"])["src/use.py"] == [2]
+
+
+_USES = "import re\nre.I\nre.M\n"
+
+
+def test_a_project_s_own_src_is_not_judged_and_the_template_s_is(
+    tmp_path: Path,
+) -> None:
+    sources = {"src/mod.py": _USES}
+    project = _project(tmp_path / "project", sources, template=False)
+    assert pattern_findings(project) == []
+    assert len(pattern_findings(_project(tmp_path / "template", sources))) == 2
+
+
+def test_a_row_under_src_is_still_held_to_its_count(tmp_path: Path) -> None:
+    row = {"src/mod.py": {"reason": "token grammar", "sites": 1}}
+    root = _project(tmp_path, {"src/mod.py": _USES}, row, template=False)
+    assert len(pattern_findings(root)) == 2
+
+
+def test_a_project_is_told_the_row_that_turns_the_gate_green(tmp_path: Path) -> None:
+    root = _project(tmp_path, {"api/mod.py": _USES}, template=False)
+    red = _judged(root)
+    assert "only shrinks" not in "\n".join(red)
+    row = json.loads("{%s}" % red[-1][red[-1].index('"api/mod.py"') :])
+    manifest = config_loader.read(str(root))
+    manifest["pattern_allowlist"]["allowed"].update(row)
+    (root / "config/project.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert _judged(root) == []
+
+
+def test_the_template_is_told_no_row(tmp_path: Path) -> None:
+    red = _judged(_project(tmp_path, {"api/mod.py": _USES}))
+    assert len(red) == 2 and "only shrinks" in red[0]
+
+
+def test_the_reviewed_ceilings_bind_the_template_alone(tmp_path: Path) -> None:
+    rows = {"api/mod.py": {"reason": "token grammar", "sites": 2}}
+    rows.update(
+        {"api/m%d.py" % n: {"reason": "token grammar", "sites": 2} for n in range(90)}
+    )
+    sources = dict.fromkeys(rows, _USES)
+    assert (
+        pattern_findings(_project(tmp_path / "project", sources, rows, template=False))
+        == []
+    )
+    with pytest.raises(st.SourceTreeError, match="ceiling"):
+        pattern_findings(_project(tmp_path / "template", sources, rows))
+
+
+def test_a_use_an_earlier_keel_recorded_still_only_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(expiring_tier, "run_today", lambda _root: datetime.date.min)
+    root = _project(tmp_path, {"api/mod.py": _USES}, template=False)
+    entry = (
+        "api/mod.py: uses re beyond its recorded count — replace text matching with "
+        "a parser or string operation; the allowlist only shrinks"
+    )
+    (root / "config/gate-baseline.json").write_text(
+        json.dumps({"commit": "v1", "checks": {"pattern-allowlist": [entry] * 2}}),
+        encoding="utf-8",
+    )
+    with pytest.warns(expiring_tier.ExpiringTierWarning) as said:
+        assert _judged(root) == []
+    assert "only shrinks" not in str(said[0].message)

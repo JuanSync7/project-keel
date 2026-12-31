@@ -192,11 +192,11 @@ def _w_traceability(root):
 
 
 def _w_check_generic(root):
-    return _rel(root, check_generic._py_files(str(root / "src")))
+    return _rel(root, check_generic.py_files(str(root / "src"), str(root)))
 
 
 def _w_check_practices(root):
-    return _rel(root, check_practices._py_files(str(root / "src")))
+    return _rel(root, check_practices.py_files(str(root / "src"), str(root)))
 
 
 # walker -> (a file it must list whatever is declared, the planted file it lists
@@ -718,15 +718,10 @@ _INVENTORY = {
         "not-source",
         "looks for conflict markers in a destination it just generated",
     ),
-    "scripts/check_generic.py": (
-        (("_py_files", "os.walk(base)"),),
-        "reader",
-        "_py_files asks left_out_trees once and skips what it names",
-    ),
     "scripts/check_practices.py": (
-        (("_py_files", "os.walk(base)"),),
+        (("py_files", "os.walk(base)"),),
         "reader",
-        "_py_files asks left_out_trees once and skips what it names",
+        "py_files asks left_out_trees once and skips what it names",
     ),
     "scripts/check_structure.py": (
         (
