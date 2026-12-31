@@ -4,8 +4,8 @@ kind: script
 layer: backend
 summary: `make run-api`: serves the REST API with uvicorn. Memory is capped, and the first SIGTERM or Ctrl-C lets open requests finish within config/project.json `transports.serve.shutdown_grace_seconds` before it exits 0.
 
-uvicorn raises the signal again once it has stopped; scripts/resource_limits.py
-shutdown_owner takes it, so the process does not die by the signal. Under `--reload`
+scripts/resource_limits.py shutdown_owner takes a signal until uvicorn does, and again
+when uvicorn raises it after its stop, so the process does not die by it. Under `--reload`
 uvicorn's supervisor owns the signals and the stop line is not written. A refused
 setting, `transports.rest` and project_api.py `required_settings` included, is CONFIG before
 anything starts, or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
@@ -114,7 +114,17 @@ def main(argv=None):
             "install the REST transport's requirements (api/rest_fastapi/requirements.txt)",
         )
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
-    with project_imports(_ROOT), resource_limits.shutdown_owner("REST server") as owner:
+    app = "api.rest_fastapi.app:app"
+    options = {"host": args.host, "port": args.port, "timeout_graceful_shutdown": grace}
+    server = uvicorn.Server(uvicorn.Config(app, **options))
+
+    def stop(_signum):
+        server.should_exit = True  # it sees this from its first moment on
+
+    with (
+        project_imports(_ROOT),
+        resource_limits.shutdown_owner("REST server", stop) as owner,
+    ):
         if (Path(_HERE) / "project_api.py").is_file():
             # Through the app, which uvicorn then finds loaded: a second import of
             # the project's file would run its top level twice.
@@ -138,19 +148,16 @@ def main(argv=None):
                     "(api/rest_fastapi/project_api.py required_settings)",
                 )
         if owner.signum is not None:
-            return ExitCode.OK  # it came between the import and here
+            return ExitCode.OK  # the project does not start for a stop
         try:
-            uvicorn.run(
-                "api.rest_fastapi.app:app",
-                app_dir=_ROOT,
-                host=args.host,
-                port=args.port,
-                reload=args.reload,
-                timeout_graceful_shutdown=grace,
-            )
-        except SystemExit:
-            # uvicorn's own way out of a start that failed, by a status the
-            # exit-code list does not hold.
+            if args.reload:
+                uvicorn.run(app, app_dir=_ROOT, reload=True, **options)
+            else:
+                server.run()
+            failed = not (args.reload or server.started)
+        except SystemExit:  # noqa: DROP001 -- the report below says FAILED
+            failed = True  # by a status the exit-code list does not hold
+        if failed:
             return report(
                 ExitCode.FAILED,
                 "the REST server could not start",

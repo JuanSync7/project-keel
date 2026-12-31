@@ -299,6 +299,15 @@ def run(app, **_options):
     module, _, name = app.partition(":")
     with TestClient(getattr(importlib.import_module(module), name)) as client:
         sys.stdout.write(client.get("/greeting").text)
+
+def Config(app, **_options):
+    return app
+
+class Server:
+    started = True
+
+    def __init__(self, app):
+        self.run = lambda: run(app)
 """
 
 

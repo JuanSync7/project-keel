@@ -274,30 +274,35 @@ def _own_service(root, module):
             _end_group(proc)
 
 
-def _wait_for_file(path, proc, log, config):
-    deadline = time.monotonic() + config["ready_timeout_s"]
-    while not path.exists():
-        assert proc.poll() is None and time.monotonic() < deadline, _read(log)
-        time.sleep(config["probe_interval_s"])
-
-
-def test_a_stop_signal_during_the_start_ends_the_rest_server(tmp_path):
-    """The signal reached the owner while project_api.py was imported, and uvicorn
-    then started and served on until it was killed."""
+@pytest.mark.parametrize(
+    "module, serves",
+    [
+        ("os.kill(os.getpid(), signal.SIGTERM)\ntime.sleep(3)\n", False),
+        # The last moment before uvicorn takes the signals.
+        (
+            "import uvicorn\nrun = uvicorn.Server.run\n"
+            "def stopped(*args, **kwargs):\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n    run(*args, **kwargs)\n"
+            "uvicorn.Server.run = stopped\n",
+            True,
+        ),
+    ],
+    ids=["import", "hand-over"],
+)
+def test_a_stop_signal_during_the_start_ends_the_rest_server(tmp_path, module, serves):
+    """The owner took the signal, and uvicorn then started and served on until it
+    was killed."""
     config = live_server.load_server_config(str(_ROOT))
-    entered = tmp_path / "entered"
     module = (
-        "import pathlib, time\nfrom fastapi import APIRouter\nrouter = APIRouter()\n"
-        "pathlib.Path(%r).touch()\ntime.sleep(3)\n" % str(entered)
+        "import os, signal, time\nfrom fastapi import APIRouter\n"
+        "router = APIRouter()\n" + module
     )
     with _own_service(tmp_path / "project", module) as (proc, log, _url):
-        _wait_for_file(entered, proc, log, config)
-        proc.send_signal(signal.SIGTERM)
-        code = proc.wait(timeout=config["stop_timeout_s"])
+        code = proc.wait(timeout=config["ready_timeout_s"])
         output = _read(log)
     assert code == 0, output
     assert "REST server: stopping on SIGTERM" in output
-    assert "Uvicorn running" not in output
+    assert ("Application startup complete" in output) is serves
 
 
 def test_the_mcp_server_exits_zero_on_sigterm_with_its_stdin_open():
