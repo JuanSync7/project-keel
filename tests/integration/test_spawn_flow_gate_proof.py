@@ -16,12 +16,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import check_structure as cs  # noqa: E402
-import expiring_tier  # noqa: E402
-import expiring_tier_data  # noqa: E402
-import test_spawn_flow_gate as gate  # noqa: E402
+import check_structure as cs
+import expiring_tier
+import expiring_tier_data
+import test_spawn_flow_gate as gate
 
-import source_tree  # noqa: E402
+import source_tree
 
 pytestmark = pytest.mark.integration
 

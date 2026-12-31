@@ -34,11 +34,11 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import audit_project as ap  # noqa: E402
+import audit_project as ap
 
-import hermetic_git  # noqa: E402
-import optional_deps  # noqa: E402
-import script_copy  # noqa: E402
+import hermetic_git
+import optional_deps
+import script_copy
 
 # The audit predicts the update by running copier itself (`python -m copier` in
 # this interpreter), and `_generated` renders a DEST with it: without copier every

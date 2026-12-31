@@ -20,7 +20,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from evals import ConfigError, load_config, parse_config  # noqa: E402
+from evals import ConfigError, load_config, parse_config
 
 pytestmark = pytest.mark.unit
 

@@ -15,8 +15,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import assemble_fragments as af  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import assemble_fragments as af
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

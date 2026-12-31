@@ -19,7 +19,7 @@ except ModuleNotFoundError:  # before 3.11; pytest itself depends on tomli there
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.unit
 

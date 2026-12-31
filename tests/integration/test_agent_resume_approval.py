@@ -22,21 +22,21 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import doc_review  # noqa: E402
-import model_budget  # noqa: E402
-import refactor_practice  # noqa: E402
-from agents.doc_reviewer import review  # noqa: E402
-from agents.practice_refactor import refactor  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from models import (  # noqa: E402
+import doc_review
+import model_budget
+import refactor_practice
+from agents.doc_reviewer import review
+from agents.practice_refactor import refactor
+from exit_codes import ExitCode
+from models import (
     CallCapReached,
     RunNotApproved,
     approve_resume,
     model_identity,
     registry,
 )
-from models.fake import FakeModel  # noqa: E402
-from runtimes import FileCheckpointer  # noqa: E402
+from models.fake import FakeModel
+from runtimes import FileCheckpointer
 
 pytestmark = pytest.mark.integration
 

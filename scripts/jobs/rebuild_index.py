@@ -22,13 +22,13 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-import changed_cache  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
-from module_identity import register_module  # noqa: E402
+import changed_cache
+import config_loader
+import corpus_level
+from atomic_write import write_if_changed
+from exit_codes import ExitCode, finish, path_argument, report
+from git_tree import PathEscape, confined_entry
+from module_identity import register_module
 
 
 def _title_of(md_path: str, root: str = ROOT) -> str:

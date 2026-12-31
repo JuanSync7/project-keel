@@ -22,7 +22,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from evals import (  # noqa: E402
+from evals import (
     DOERS,
     ConfigError,
     EvalConfig,
@@ -35,7 +35,7 @@ from evals import (  # noqa: E402
     run_live,
     sha256_text,
 )
-from models import ModelBackend, ModelUnavailable  # noqa: E402
+from models import ModelBackend, ModelUnavailable
 
 pytestmark = pytest.mark.unit
 

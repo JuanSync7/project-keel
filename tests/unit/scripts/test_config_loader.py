@@ -27,9 +27,9 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import config_loader  # noqa: E402
-import test_gate_scope as gate_scope  # noqa: E402
-from config_loader import (  # noqa: E402
+import config_loader
+import test_gate_scope as gate_scope
+from config_loader import (
     CONFIG_FILE,
     KEYS,
     NONE,

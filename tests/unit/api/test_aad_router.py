@@ -12,11 +12,11 @@ import optional_deps
 optional_deps.importorskip("fastapi", extra="transport")
 optional_deps.importorskip("httpx", extra="dev")
 
-from api.rest_fastapi.aad import build_aad_router  # noqa: E402
-from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+from api.rest_fastapi.aad import build_aad_router
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
-from backend.agent_surface import AgentCard, AgentReply, AgentSurface  # noqa: E402
+from backend.agent_surface import AgentCard, AgentReply, AgentSurface
 
 pytestmark = pytest.mark.unit
 

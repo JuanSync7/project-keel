@@ -27,11 +27,11 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import child_env  # noqa: E402
-import child_env_copy as cc  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import child_env
+import child_env_copy as cc
+from exit_codes import ExitCode
 
-import script_copy  # noqa: E402
+import script_copy
 
 pytestmark = pytest.mark.unit
 

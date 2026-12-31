@@ -23,10 +23,10 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
+import config_loader
+from exit_codes import ExitCode, finish, passthrough, report
 
-import selection_guard  # noqa: E402
+import selection_guard
 
 _USAGE = "suite_shards.py run SHARE/OF OUT.json | judge DIR"
 _TOGETHER = 25

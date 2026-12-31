@@ -38,11 +38,11 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import audit_dependencies_data  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import run_date  # noqa: E402
-from exit_codes import (  # noqa: E402
+import audit_dependencies_data
+import child_env
+import config_loader
+import run_date
+from exit_codes import (
     ExitCode,
     finish,
     path_argument,

@@ -31,12 +31,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import check_structure as cs  # noqa: E402
-import child_env  # noqa: E402
-import commit_subject  # noqa: E402
-import config_loader  # noqa: E402
-import review_docs  # noqa: E402
-from scripts.bounded_match import match_values  # noqa: E402
+import check_structure as cs
+import child_env
+import commit_subject
+import config_loader
+import review_docs
+from scripts.bounded_match import match_values
 
 pytestmark = pytest.mark.integration
 

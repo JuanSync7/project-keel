@@ -32,8 +32,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import launch  # noqa: E402
-import test_gate_scope as gate_scope  # noqa: E402
+import launch
+import test_gate_scope as gate_scope
 
 pytestmark = pytest.mark.unit
 

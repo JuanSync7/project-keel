@@ -38,7 +38,7 @@ yaml = optional_deps.importorskip("yaml", extra="template")
 optional_deps.importorskip("copier", extra="template")
 
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 # The release the downstream project updated from, and a date that pins every
 # restamp (2026-10-09, UTC) so two projects stamp alike.

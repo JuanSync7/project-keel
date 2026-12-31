@@ -34,11 +34,11 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
+import check_structure as cs
+import config_loader
+import git_tree
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 pytestmark = pytest.mark.integration
 

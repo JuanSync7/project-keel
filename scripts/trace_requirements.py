@@ -32,15 +32,15 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402 — the corpus's reader of a module header
-import expiring_tier  # noqa: E402
-import git_tree  # noqa: E402 — the one definition of what git ignores
-import pytest_markers  # noqa: E402
-import traceability  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+import config_loader
+import corpus_level  # the corpus's reader of a module header
+import expiring_tier
+import git_tree  # the one definition of what git ignores
+import pytest_markers
+import traceability
+from atomic_write import write_if_changed
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, report
 
 _NAME = "trace"
 

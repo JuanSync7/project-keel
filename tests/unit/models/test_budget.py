@@ -24,7 +24,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import (  # noqa: E402
+from models import (
     CallCapReached,
     CountedModel,
     ModelBackend,
@@ -38,8 +38,8 @@ from models import (  # noqa: E402
     approved_session_cap,
     check_session_total,
 )
-from models.registry import DEFAULT_MODEL  # noqa: E402
-from scripts import config_loader  # noqa: E402
+from models.registry import DEFAULT_MODEL
+from scripts import config_loader
 
 pytestmark = pytest.mark.unit
 

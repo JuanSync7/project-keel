@@ -244,22 +244,22 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 # Mypy cannot resolve the runtime scripts/ path used by hook sibling imports.
-import atomic_write  # noqa: E402
-import bounded_match  # type: ignore[import-not-found]  # noqa: E402
-import changed_cache  # noqa: E402
-import child_env  # noqa: E402
-import child_env_copy  # noqa: E402
-import child_exec  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import exit_codes  # noqa: E402
-import git_tree  # noqa: E402
-import markdown_reader  # noqa: E402
-import optional_import  # noqa: E402
-import run_date  # noqa: E402
-import shell_gate  # noqa: E402
-import standard_checks  # noqa: E402
-from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's readers
+import atomic_write
+import bounded_match  # type: ignore[import-not-found]
+import changed_cache
+import child_env
+import child_env_copy
+import child_exec
+import config_loader
+import corpus_level
+import exit_codes
+import git_tree
+import markdown_reader
+import optional_import
+import run_date
+import shell_gate
+import standard_checks
+from corpus_level import (  # noqa: F401 - re-exported for check_A's readers
     IMPORT_STUB_NAME,
     IMPORT_STUB_TEXT,
     UNREADABLE_README,
@@ -273,9 +273,9 @@ from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's reader
     served_chain,
     split_frontmatter,
 )
-from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
-from jobs import conflict_guard  # type: ignore[import-not-found]  # noqa: E402
-from markdown_reader import (  # noqa: E402,F401 - re-exported for its older importers
+from document_kinds_data import DOCUMENT_KINDS
+from jobs import conflict_guard  # type: ignore[import-not-found]
+from markdown_reader import (  # noqa: F401 - re-exported for its older importers
     _ASCII_NUMBER,
     _ATX_HEADING,
     _ATX_HEADING_ANY,
@@ -312,23 +312,23 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     code_spans,
     markdown_paragraphs,
 )
-from markdown_reader import INLINE_CODE as _INLINE_CODE  # noqa: E402,F401
-from markdown_reader import MD_LINK as _MD_LINK  # noqa: E402
-from markdown_reader import URL_SCHEME as _URL_SCHEME  # noqa: E402
-from markdown_reader import heading_slug as _heading_slug  # noqa: E402,F401
-from markdown_reader import link_document as _link_document  # noqa: E402
-from markdown_reader import markdown_headings as _markdown_headings  # noqa: E402
-from markdown_reader import prose_lines as _prose_lines  # noqa: E402
-from markdown_reader import resolve_link as _resolve_link  # noqa: E402
-from markdown_reader import unfenced_lines as _unfenced_lines  # noqa: E402
-from spawn_flow import ADR_0012 as _ADR_0012  # noqa: E402
-from spawn_flow import ADR_0031 as _ADR_0031  # noqa: E402
-from spawn_flow import BINDERS as _BINDERS  # noqa: E402
-from spawn_flow import Module as _Module  # noqa: E402
-from spawn_flow import literal_str as _literal_str  # noqa: E402
-from spawn_flow import nodes  # noqa: E402
-from spawn_flow import spawn_flow_module as _spawn_flow_module  # noqa: E402
-from spawn_flow import spawn_module_findings as _spawn_module_findings  # noqa: E402
+from markdown_reader import INLINE_CODE as _INLINE_CODE  # noqa: F401
+from markdown_reader import MD_LINK as _MD_LINK
+from markdown_reader import URL_SCHEME as _URL_SCHEME
+from markdown_reader import heading_slug as _heading_slug  # noqa: F401
+from markdown_reader import link_document as _link_document
+from markdown_reader import markdown_headings as _markdown_headings
+from markdown_reader import prose_lines as _prose_lines
+from markdown_reader import resolve_link as _resolve_link
+from markdown_reader import unfenced_lines as _unfenced_lines
+from spawn_flow import ADR_0012 as _ADR_0012
+from spawn_flow import ADR_0031 as _ADR_0031
+from spawn_flow import BINDERS as _BINDERS
+from spawn_flow import Module as _Module
+from spawn_flow import literal_str as _literal_str
+from spawn_flow import nodes
+from spawn_flow import spawn_flow_module as _spawn_flow_module
+from spawn_flow import spawn_module_findings as _spawn_module_findings
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a

@@ -17,7 +17,7 @@ import hermetic_git
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-from test_frontend_lockfile_gate import (  # noqa: E402
+from test_frontend_lockfile_gate import (
     _LOCKFILE,
     _MANIFEST,
     NoRepository,

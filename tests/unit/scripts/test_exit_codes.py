@@ -28,11 +28,11 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import exit_codes  # noqa: E402
-import launch  # noqa: E402
-import test_gate_scope as gate_scope  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import (  # noqa: E402
+import exit_codes
+import launch
+import test_gate_scope as gate_scope
+from child_env import build_child_env
+from exit_codes import (
     BlankMessagePart,
     ExitCode,
     PassedThrough,
@@ -42,7 +42,7 @@ from exit_codes import (  # noqa: E402
     report,
 )
 
-import exit_line  # noqa: E402
+import exit_line
 
 pytestmark = pytest.mark.unit
 

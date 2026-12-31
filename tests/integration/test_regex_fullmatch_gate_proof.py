@@ -14,12 +14,12 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 
-from test_regex_fullmatch_gate import (  # noqa: E402
+from test_regex_fullmatch_gate import (
     _match_lines,
     match_findings,
 )
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

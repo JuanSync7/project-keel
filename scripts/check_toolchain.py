@@ -21,11 +21,11 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import check_python_version  # noqa: E402
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, refused_arguments, report  # noqa: E402
+import check_python_version
+import config_loader
+from child_env import build_child_env
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, refused_arguments, report
 
 ROOT = os.path.dirname(_SCRIPTS)
 _KEYS = (

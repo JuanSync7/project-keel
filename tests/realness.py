@@ -33,11 +33,11 @@ _SCRIPTS = os.path.join(
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
+import config_loader
 
-import assertion_quality  # noqa: E402
-import realness_data  # noqa: E402
-import source_tree  # noqa: E402
+import assertion_quality
+import realness_data
+import source_tree
 
 __all__ = [
     "EXEMPT",

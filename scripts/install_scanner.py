@@ -40,12 +40,12 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import atomic_write  # noqa: E402
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-import scan_secrets  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, refused_arguments, report  # noqa: E402
+import atomic_write
+import config_loader
+import git_tree
+import scan_secrets
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, refused_arguments, report
 
 ROOT = os.path.dirname(_SCRIPTS)
 _BLOCK = ("secrets", "scanner")

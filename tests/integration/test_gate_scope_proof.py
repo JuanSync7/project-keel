@@ -21,8 +21,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
-import test_gate_scope as gate  # noqa: E402
-from test_gate_scope import (  # noqa: E402
+import test_gate_scope as gate
+from test_gate_scope import (
     _brought_by,
     _dev_pins,
     _floor_exempt,
@@ -39,7 +39,7 @@ from test_gate_scope import (  # noqa: E402
     _too_new_syntax,
 )
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 pytestmark = pytest.mark.integration
 

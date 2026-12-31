@@ -29,14 +29,14 @@ from script_copy import copy_transport
 optional_deps.importorskip("fastapi", extra="transport")
 optional_deps.importorskip("httpx", extra="dev")
 
-import anyio.to_thread  # noqa: E402
-import httpx  # noqa: E402
-from api.rest_fastapi.aad import build_aad_router  # noqa: E402
-from fastapi import FastAPI, routing  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from scripts import config_loader  # noqa: E402
+import anyio.to_thread
+import httpx
+from api.rest_fastapi.aad import build_aad_router
+from fastapi import FastAPI, routing
+from fastapi.testclient import TestClient
+from scripts import config_loader
 
-from backend.agent_surface import AgentCard, AgentSurface  # noqa: E402
+from backend.agent_surface import AgentCard, AgentSurface
 
 pytestmark = pytest.mark.unit
 

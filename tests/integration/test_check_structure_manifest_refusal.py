@@ -24,11 +24,11 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import changed_cache  # noqa: E402
-import check_structure as cs  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import changed_cache
+import check_structure as cs
+from child_env import build_child_env
 
-from child_read import child_timeout  # noqa: E402
+from child_read import child_timeout
 
 pytestmark = pytest.mark.integration
 

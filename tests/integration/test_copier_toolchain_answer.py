@@ -23,17 +23,17 @@ import optional_deps
 yaml = optional_deps.importorskip("yaml", extra="template")
 jinja_sandbox = optional_deps.importorskip("jinja2.sandbox", extra="template")
 # packaging is pytest's own dependency, so wherever this suite runs it is there.
-from packaging.specifiers import SpecifierSet  # noqa: E402
-from packaging.version import Version  # noqa: E402
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import config_loader
+from child_env import build_child_env
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import test_reference_drift as drift  # noqa: E402
+import test_reference_drift as drift
 
 # copier's `_exclude` never retires a file on `copier update`, so a project
 # generated before the prune can still carry this module; it reads copier.yml,

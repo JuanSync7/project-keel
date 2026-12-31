@@ -24,15 +24,15 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "mcp"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import protocol as p  # noqa: E402
-from agents.wiki_navigator import answer  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from scripts import config_loader, resource_limits  # noqa: E402
-from scripts.child_env import build_child_env  # noqa: E402
+import protocol as p
+from agents.wiki_navigator import answer
+from exit_codes import ExitCode
+from scripts import config_loader, resource_limits
+from scripts.child_env import build_child_env
 
-import optional_deps  # noqa: E402
-from live_server import live_server  # noqa: E402
-from script_copy import copy_transport  # noqa: E402
+import optional_deps
+from live_server import live_server
+from script_copy import copy_transport
 
 pytestmark = pytest.mark.integration
 

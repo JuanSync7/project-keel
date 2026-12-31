@@ -34,17 +34,17 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
-from agents.doc_reviewer import (  # noqa: E402
+from agents.doc_reviewer import (
     DocReviewReport,
     RulesRefused,
     ToolReportUnreadable,
     review,
 )
-from models import ModelMeter  # noqa: E402
-from scripts import corpus_level  # noqa: E402
+from models import ModelMeter
+from scripts import corpus_level
 
-import optional_deps  # noqa: E402
-import reclassify  # noqa: E402
+import optional_deps
+import reclassify
 
 pytestmark = pytest.mark.integration
 

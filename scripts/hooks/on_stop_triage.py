@@ -26,19 +26,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)  # make top-level `agents`/`models` importable
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-import config_loader  # noqa: E402
-import model_budget  # noqa: E402
-from agents.triage import triage  # noqa: E402  (after sys.path setup)
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from models import (  # noqa: E402
+import config_loader
+import model_budget
+from agents.triage import triage
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, report
+from models import (
     CallCapReached,
     ModelError,
     ModelUnavailable,
     RunNotApproved,
 )
-from module_identity import register_module  # noqa: E402
-from scripts.resource_limits import (  # noqa: E402
+from module_identity import register_module
+from scripts.resource_limits import (
     ChildOutputTooLarge,
     ChildTimedOut,
 )

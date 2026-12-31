@@ -22,9 +22,9 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from exit_codes import ExitCode, report  # noqa: E402
+import config_loader
+import git_tree
+from exit_codes import ExitCode, report
 
 __all__ = ["CONFIG", "INSTALL_MODULE", "check_install", "foreign", "hook_types"]
 

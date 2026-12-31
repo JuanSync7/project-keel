@@ -15,13 +15,13 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import config_loader  # noqa: E402
-import project_python  # noqa: E402
-from child_env import build_child_env, load_policy  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from jobs.conflict_guard import job_closure  # noqa: E402
+import config_loader
+import project_python
+from child_env import build_child_env, load_policy
+from exit_codes import ExitCode
+from jobs.conflict_guard import job_closure
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 _LAUNCHER = _ROOT / "scripts/project_python.py"

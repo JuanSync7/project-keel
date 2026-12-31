@@ -31,8 +31,8 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-from evals import SCORERS  # noqa: E402
-from test_evals_gate import (  # noqa: E402
+from evals import SCORERS
+from test_evals_gate import (
     _CONFIG,
     build_scratch,
     read_report,
@@ -40,7 +40,7 @@ from test_evals_gate import (  # noqa: E402
     run_cli,
 )
 
-import exit_line  # noqa: E402
+import exit_line
 
 pytestmark = pytest.mark.integration
 

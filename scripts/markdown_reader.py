@@ -20,8 +20,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import corpus_level  # noqa: E402
-import markdown_html_data  # noqa: E402
+import corpus_level
+import markdown_html_data
 
 # scripts/jobs/conflict_guard.py reads this: no path literal here is opened.
 PROJECT_PATHS_NOT_READ = (

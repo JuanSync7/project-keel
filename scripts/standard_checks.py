@@ -35,7 +35,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import exit_codes as _helper  # noqa: E402
+import exit_codes as _helper
 
 __all__ = [
     "RULE",

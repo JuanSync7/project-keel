@@ -27,7 +27,7 @@ else:  # Python 3.10 uses the declared dev dependency.
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
+import config_loader
 
 pytestmark = pytest.mark.integration
 

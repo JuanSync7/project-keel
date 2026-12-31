@@ -15,9 +15,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_practices as cp  # noqa: E402
-import config_loader  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import check_practices as cp
+import config_loader
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

@@ -38,13 +38,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import exit_code_table  # noqa: E402
-import review_docs  # noqa: E402
-import test_doc_drift as gate  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from test_doc_drift import (  # noqa: E402
+import check_structure as cs
+import config_loader
+import exit_code_table
+import review_docs
+import test_doc_drift as gate
+from child_env import build_child_env
+from test_doc_drift import (
     _BLOCK,
     _CHECK_NAME_GUIDE,
     _HISTORY_KEY,
@@ -80,7 +80,7 @@ from test_doc_drift import (  # noqa: E402
     work_mention,
 )
 
-from bounded_cache import bounded  # noqa: E402
+from bounded_cache import bounded
 
 pytestmark = pytest.mark.integration
 

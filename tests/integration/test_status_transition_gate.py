@@ -28,12 +28,12 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import changed_cache  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import git_tree  # noqa: E402
-from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
+import changed_cache
+import child_env
+import config_loader
+import corpus_level
+import git_tree
+from document_kinds_data import DOCUMENT_KINDS
 
 pytestmark = pytest.mark.integration
 

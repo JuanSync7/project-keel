@@ -25,9 +25,9 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from corpus_level import docstring_meta  # noqa: E402
+import check_structure as cs
+import config_loader
+from corpus_level import docstring_meta
 
 pytestmark = pytest.mark.unit
 

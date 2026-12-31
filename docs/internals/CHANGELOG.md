@@ -1478,6 +1478,11 @@ version rather than a bare commit:
   after an update: split the function, or put `# noqa: C901` on its `def` line until
   it is split. Keel's own 34 such functions carry it, and a test keeps that list
   from growing.
+- **The late-import waiver is given once per root.** Ruff `E402` is ignored for
+  `tests/`, `scripts/`, `mcp/` and `demo/` in `pyproject.toml`, with the reason, and
+  1,269 `# noqa: E402` comments are gone. After an update, `make lint` calls such a
+  comment in a project's own file unused (`RUF100`);
+  `.venv/bin/ruff check --fix --select RUF100 .` removes them all.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

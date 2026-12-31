@@ -19,8 +19,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import launch  # noqa: E402
-import long_scripts  # noqa: E402
+import launch
+import long_scripts
 
 pytestmark = pytest.mark.unit
 

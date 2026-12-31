@@ -41,15 +41,15 @@ _SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import changed_cache  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import git_tree  # noqa: E402
-import run_date  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from markdown_reader import (  # noqa: E402
+import changed_cache
+import child_env
+import config_loader
+import corpus_level
+import git_tree
+import run_date
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, report
+from markdown_reader import (
     INLINE_CODE,
     _row_cells,
     _text_tables,

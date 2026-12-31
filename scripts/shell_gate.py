@@ -37,10 +37,10 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from child_env import ChildEnvError, build_child_env  # noqa: E402
-from exit_codes import (  # noqa: E402
+import config_loader
+import git_tree
+from child_env import ChildEnvError, build_child_env
+from exit_codes import (
     ExitCode,
     finish,
     passthrough,

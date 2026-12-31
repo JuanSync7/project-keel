@@ -24,10 +24,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import git_tree  # noqa: E402
-import run_make_target as rmt  # noqa: E402
+import git_tree
+import run_make_target as rmt
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 

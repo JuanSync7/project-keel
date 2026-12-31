@@ -29,7 +29,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import keep_edited_retired as job  # noqa: E402
+import keep_edited_retired as job
 
 pytestmark = [
     pytest.mark.integration,

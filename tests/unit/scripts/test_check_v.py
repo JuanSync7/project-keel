@@ -22,9 +22,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from atomic_write import __all__ as atomic_writers  # noqa: E402
+import check_structure as cs
+import config_loader
+from atomic_write import __all__ as atomic_writers
 
 pytestmark = pytest.mark.unit
 

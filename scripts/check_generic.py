@@ -19,15 +19,15 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-import config_loader  # noqa: E402
-from check_practices import (  # noqa: E402
+import config_loader
+from check_practices import (
     parse,
     pragma_lines,
     py_files,
     read_text,
     rel_path,
 )
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, report
 
 # Trivial strings are never "answer keys" - too common to be a memorized result.
 # Compared case-insensitively against value.strip().

@@ -22,7 +22,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-from test_make_target_effects import _home_snapshot, _sweep, child_env  # noqa: E402
+from test_make_target_effects import _home_snapshot, _sweep, child_env
 
 pytestmark = [
     pytest.mark.integration,

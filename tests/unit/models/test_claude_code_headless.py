@@ -26,9 +26,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import ModelError, ModelUnavailable, get_model  # noqa: E402
-from models import claude_code_headless as mod  # noqa: E402
-from scripts import child_env, resource_limits  # noqa: E402
+from models import ModelError, ModelUnavailable, get_model
+from models import claude_code_headless as mod
+from scripts import child_env, resource_limits
 
 pytestmark = pytest.mark.unit
 

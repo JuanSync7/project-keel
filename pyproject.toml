@@ -189,7 +189,12 @@ max-complexity = 25
 # scripts/ takes a glob, and only because every one of its print() calls is inside a
 # `main()` (measured) and nothing in src/ imports it. Mirrored as DATA in
 # config/practices.json rulesets.ruff.per_file_ignores.
-"scripts/**" = ["T201"]                            # CLI checks/jobs; all prints are in main()
+# E402: a file of these four roots is run by its path, so it puts its import roots on
+# sys.path before it imports from them.
+"tests/**" = ["E402"]
+"mcp/**" = ["E402"]
+"demo/**" = ["E402"]
+"scripts/**" = ["T201", "E402"]                    # CLI checks/jobs; all prints are in main()
 "api/grpc/server.py" = ["T201"]                    # serve() bind banner under __main__
 "api/rest_fastapi/export_openapi.py" = ["T201"]    # --check/--write CLI result lines
 "demo/run_demo.py" = ["T201"]                      # the demo IS stdout

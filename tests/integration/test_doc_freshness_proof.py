@@ -23,14 +23,14 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import child_env  # noqa: E402
-import exit_codes  # noqa: E402
-import expiring_tier  # noqa: E402
-import expiring_tier_data  # noqa: E402
-import review_docs  # noqa: E402
-import test_doc_freshness as gate  # noqa: E402
+import child_env
+import exit_codes
+import expiring_tier
+import expiring_tier_data
+import review_docs
+import test_doc_freshness as gate
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.integration
 

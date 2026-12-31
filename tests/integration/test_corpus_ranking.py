@@ -25,8 +25,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import build_corpus as bc  # noqa: E402
-import query_corpus as qc  # noqa: E402
+import build_corpus as bc
+import query_corpus as qc
 
 pytestmark = pytest.mark.integration
 

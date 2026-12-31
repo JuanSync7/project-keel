@@ -29,10 +29,10 @@ _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import changed_cache  # noqa: E402
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
+import changed_cache
+import check_structure as cs
+import config_loader
+import expiring_tier
 
 _OWN_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)

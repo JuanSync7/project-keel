@@ -16,8 +16,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents.triage import triage  # noqa: E402
-from models import (  # noqa: E402
+from agents.triage import triage
+from models import (
     CallCapReached,
     IncompleteReply,
     ModelBackend,

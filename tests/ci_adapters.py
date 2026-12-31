@@ -57,7 +57,7 @@ _SCRIPTS = str(_ROOT / "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
+import config_loader
 
 CONFIG = Path("config") / "project.json"
 ANSWERS = Path(".copier-answers.yml")

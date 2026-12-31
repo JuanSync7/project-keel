@@ -32,15 +32,15 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import expiring_tier  # noqa: E402
-import expiring_tier_data  # noqa: E402
-import git_tree  # noqa: E402
-import record_gate_baseline as rgb  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import expiring_tier
+import expiring_tier_data
+import git_tree
+import record_gate_baseline as rgb
+from child_env import build_child_env
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
-import process_state  # noqa: E402
+import hermetic_git
+import process_state
 
 pytestmark = pytest.mark.unit
 

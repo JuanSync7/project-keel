@@ -37,10 +37,10 @@ _SCRIPTS = os.path.join(
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
+import config_loader
 
-import source_tree  # noqa: E402
-from bounded_cache import bounded  # noqa: E402
+import source_tree
+from bounded_cache import bounded
 
 __all__ = [
     "CONSUMERS",

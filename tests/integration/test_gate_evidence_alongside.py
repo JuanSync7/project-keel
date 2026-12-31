@@ -27,9 +27,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import test_gate_evidence_record as gate_record  # noqa: E402
+import test_gate_evidence_record as gate_record
 
-import process_state  # noqa: E402
+import process_state
 
 pytestmark = [
     pytest.mark.integration,

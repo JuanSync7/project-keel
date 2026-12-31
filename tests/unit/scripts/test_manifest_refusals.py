@@ -27,12 +27,12 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts/jobs"))
 sys.path.insert(0, str(_ROOT / "scripts/hooks"))
 
-import config_loader  # noqa: E402
-import launch  # noqa: E402
-import on_stop_doc_review  # noqa: E402
-import on_stop_triage  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+import launch
+import on_stop_doc_review
+import on_stop_triage
+from child_env import build_child_env
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

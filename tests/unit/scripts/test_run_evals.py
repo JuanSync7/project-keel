@@ -16,9 +16,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import run_evals  # noqa: E402
-from evals import ConfigError, DatasetError, load_config, load_suites  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import run_evals
+from evals import ConfigError, DatasetError, load_config, load_suites
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

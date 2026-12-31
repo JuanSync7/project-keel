@@ -43,19 +43,19 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "hooks"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import doc_review  # noqa: E402
-import model_budget  # noqa: E402
-import on_stop_doc_review  # noqa: E402
-import on_stop_triage  # noqa: E402
-import refactor_practice  # noqa: E402
-from agents.doc_reviewer import DocReviewReport  # noqa: E402
-from agents.practice_refactor import RefactorReport  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from models import CallCapReached, RunNotApproved  # noqa: E402
-from models.registry import DEFAULT_MODEL  # noqa: E402
-from scripts import resource_limits  # noqa: E402
+import check_structure as cs
+import config_loader
+import doc_review
+import model_budget
+import on_stop_doc_review
+import on_stop_triage
+import refactor_practice
+from agents.doc_reviewer import DocReviewReport
+from agents.practice_refactor import RefactorReport
+from exit_codes import ExitCode
+from models import CallCapReached, RunNotApproved
+from models.registry import DEFAULT_MODEL
+from scripts import resource_limits
 
 pytestmark = pytest.mark.integration
 

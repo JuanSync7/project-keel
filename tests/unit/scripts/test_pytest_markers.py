@@ -20,7 +20,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import pytest_markers as pm  # noqa: E402
+import pytest_markers as pm
 
 pytestmark = pytest.mark.unit
 

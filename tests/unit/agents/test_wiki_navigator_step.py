@@ -26,12 +26,12 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents.wiki_navigator import ContextRefused, answer, synthesize  # noqa: E402
-from models import ModelBackend  # noqa: E402
-from scripts import corpus_level  # noqa: E402
-from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
+from agents.wiki_navigator import ContextRefused, answer, synthesize
+from models import ModelBackend
+from scripts import corpus_level
+from scripts.tool_reports import ToolReportUnreadable
 
-import reclassify  # noqa: E402
+import reclassify
 
 pytestmark = pytest.mark.unit
 

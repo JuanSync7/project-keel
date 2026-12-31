@@ -27,15 +27,15 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import conflict_guard  # noqa: E402
-import restamp_docs  # noqa: E402
-import review_docs  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import check_structure
+import child_env
+import config_loader
+import conflict_guard
+import restamp_docs
+import review_docs
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 

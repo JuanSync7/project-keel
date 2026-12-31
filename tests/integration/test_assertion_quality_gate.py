@@ -17,10 +17,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import config_loader  # noqa: E402
+import config_loader
 
-import assertion_quality as aq  # noqa: E402
-import source_tree as st  # noqa: E402
+import assertion_quality as aq
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

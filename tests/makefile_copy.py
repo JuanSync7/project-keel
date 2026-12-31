@@ -27,7 +27,7 @@ _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import check_structure as cs  # noqa: E402
+import check_structure as cs
 
 
 def copy_makefiles(dest, root, as_name="Makefile"):

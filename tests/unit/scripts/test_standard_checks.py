@@ -21,9 +21,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import standard_checks as sc  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import check_structure as cs
+import standard_checks as sc
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

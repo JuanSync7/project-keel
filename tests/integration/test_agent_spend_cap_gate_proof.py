@@ -15,7 +15,7 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "hooks"))
 
-from test_agent_spend_cap_gate import (  # noqa: E402
+from test_agent_spend_cap_gate import (
     _DYNAMIC,
     _agent_reaching_names,
     _imported_names,

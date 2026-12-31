@@ -25,14 +25,14 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
-from agents.practice_refactor import WalkRefused, refactor  # noqa: E402
-from models import ModelMeter, RunNotApproved  # noqa: E402
-from runtimes import FileCheckpointer  # noqa: E402
-from scripts import corpus_level  # noqa: E402
-from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
+from agents.practice_refactor import WalkRefused, refactor
+from models import ModelMeter, RunNotApproved
+from runtimes import FileCheckpointer
+from scripts import corpus_level
+from scripts.tool_reports import ToolReportUnreadable
 
-import optional_deps  # noqa: E402
-import reclassify  # noqa: E402
+import optional_deps
+import reclassify
 
 pytestmark = pytest.mark.integration
 

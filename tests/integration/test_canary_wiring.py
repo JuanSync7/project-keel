@@ -28,13 +28,13 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import canary  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import template_snapshot  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import canary
+import child_env
+import config_loader
+import template_snapshot
+from exit_codes import ExitCode
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 pytestmark = pytest.mark.integration
 

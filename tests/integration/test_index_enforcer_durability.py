@@ -24,13 +24,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-from agents.index_enforcer import SummaryRefused, enforce  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from models import CallCapReached, RunNotApproved  # noqa: E402
-from runtimes import FileCheckpointer  # noqa: E402
-from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
+from agents.index_enforcer import SummaryRefused, enforce
+from exit_codes import ExitCode
+from models import CallCapReached, RunNotApproved
+from runtimes import FileCheckpointer
+from scripts.tool_reports import ToolReportUnreadable
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 pytestmark = pytest.mark.integration
 

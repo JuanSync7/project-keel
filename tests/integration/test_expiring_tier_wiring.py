@@ -18,8 +18,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import expiring_tier  # noqa: E402
-import expiring_tier_data  # noqa: E402
+import expiring_tier
+import expiring_tier_data
 
 pytestmark = pytest.mark.integration
 

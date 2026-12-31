@@ -25,30 +25,30 @@ sys.path.insert(0, str(_ROOT / "scripts/jobs"))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "tests/integration"))
 
-import build_corpus as bc  # noqa: E402
-import check_generic  # noqa: E402
-import check_practices  # noqa: E402
-import check_structure as cs  # noqa: E402
-import corpus_level  # noqa: E402
-import rebuild_index  # noqa: E402
-import review_docs  # noqa: E402
-import test_agent_tool_limits as t_limits  # noqa: E402
-import test_conflict_entry_points as t_conflict  # noqa: E402
-import test_doc_drift as t_doc  # noqa: E402
-import test_e2e_coverage as t_e2e  # noqa: E402
-import test_evals_gate as t_evals  # noqa: E402
-import test_gate_scope as t_scope  # noqa: E402
-import test_makefile_docs_gate as t_mkdocs  # noqa: E402
-import test_one_liveness_helper as t_live  # noqa: E402
-import test_reference_drift as t_drift  # noqa: E402
-import test_requirement_trace_gate as t_trace  # noqa: E402
-import test_script_copy as t_scopy  # noqa: E402
-import test_test_package_imports as t_pkg  # noqa: E402
-import test_tool_card_drift as t_cards  # noqa: E402
-import traceability  # noqa: E402
+import build_corpus as bc
+import check_generic
+import check_practices
+import check_structure as cs
+import corpus_level
+import rebuild_index
+import review_docs
+import test_agent_tool_limits as t_limits
+import test_conflict_entry_points as t_conflict
+import test_doc_drift as t_doc
+import test_e2e_coverage as t_e2e
+import test_evals_gate as t_evals
+import test_gate_scope as t_scope
+import test_makefile_docs_gate as t_mkdocs
+import test_one_liveness_helper as t_live
+import test_reference_drift as t_drift
+import test_requirement_trace_gate as t_trace
+import test_script_copy as t_scopy
+import test_test_package_imports as t_pkg
+import test_tool_card_drift as t_cards
+import traceability
 
-import source_tree  # noqa: E402
-from hermetic_git import git_env  # noqa: E402
+import source_tree
+from hermetic_git import git_env
 
 pytestmark = pytest.mark.integration
 

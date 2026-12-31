@@ -25,9 +25,9 @@ import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-import check_structure  # noqa: E402
-import config_loader  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+import check_structure
+import config_loader
+from exit_codes import ExitCode, finish, report
 
 # The doer/domain code an advisory should look at. Transport adapters (api/, mcp/)
 # and tests/ are intentionally excluded - speaking a framework's dialect there is

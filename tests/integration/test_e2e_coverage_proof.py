@@ -25,8 +25,8 @@ import optional_deps
 import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
-import test_e2e_coverage as gate  # noqa: E402
-from test_e2e_coverage import (  # noqa: E402
+import test_e2e_coverage as gate
+from test_e2e_coverage import (
     _APP_DERIVERS,
     _MANIFEST,
     _UNATTACHED,

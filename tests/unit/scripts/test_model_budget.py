@@ -19,9 +19,9 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-import model_budget  # noqa: E402
-from models.registry import DEFAULT_MODEL  # noqa: E402
+import config_loader
+import model_budget
+from models.registry import DEFAULT_MODEL
 
 pytestmark = pytest.mark.unit
 

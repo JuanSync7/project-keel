@@ -66,11 +66,11 @@ for _dir in (_ROOT, _SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-import review_docs  # noqa: E402
-from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
-from scripts import resource_limits  # noqa: E402
+import config_loader
+import git_tree
+import review_docs
+from git_tree import PathEscape, confined_entry, confined_path
+from scripts import resource_limits
 
 __all__ = [
     "GITCONFIG",

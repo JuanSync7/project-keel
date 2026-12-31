@@ -33,15 +33,15 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
-import pytest_markers  # noqa: E402
-import traceability as tr  # noqa: E402
+import check_structure as cs
+import config_loader
+import expiring_tier
+import pytest_markers
+import traceability as tr
 
-import hermetic_git  # noqa: E402
-import optional_deps  # noqa: E402
-import script_copy  # noqa: E402
+import hermetic_git
+import optional_deps
+import script_copy
 
 pytestmark = pytest.mark.integration
 

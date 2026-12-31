@@ -29,13 +29,13 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import apply_refactor as ar  # noqa: E402
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from agents import gated_edits  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import apply_refactor as ar
+import check_structure as cs
+import config_loader
+from agents import gated_edits
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 

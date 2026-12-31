@@ -54,12 +54,12 @@ import source_tree
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_python_version  # noqa: E402
-import check_structure as cs  # noqa: E402
-import check_venv  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import refresh  # noqa: E402
+import check_python_version
+import check_structure as cs
+import check_venv
+import child_env
+import config_loader
+import refresh
 
 pytestmark = pytest.mark.integration
 
@@ -1936,7 +1936,7 @@ def test_py_defaults_to_the_project_venv_when_present(tmp_path):
 
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 
 def _skip_callees(expr, bindings, seen=frozenset()):

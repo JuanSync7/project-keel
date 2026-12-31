@@ -22,9 +22,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents import gated_edits  # noqa: E402
-from models import RunNotApproved, model_identity  # noqa: E402
-from runtimes import (  # noqa: E402
+from agents import gated_edits
+from models import RunNotApproved, model_identity
+from runtimes import (
     READ_ONLY,
     FileCheckpointer,
     MemoryCheckpointer,

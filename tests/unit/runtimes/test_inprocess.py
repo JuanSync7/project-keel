@@ -14,7 +14,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from runtimes import (  # noqa: E402
+from runtimes import (
     COMPLETED,
     DEFAULT_RUNTIME,
     END,

@@ -27,12 +27,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import config_loader  # noqa: E402
-import install_scanner  # noqa: E402
-import scan_secrets  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+import install_scanner
+import scan_secrets
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 

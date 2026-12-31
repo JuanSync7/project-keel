@@ -16,11 +16,11 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
-from test_swallowed_error_gate import (  # noqa: E402
+from test_swallowed_error_gate import (
     swallow_findings,
 )
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

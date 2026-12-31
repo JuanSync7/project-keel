@@ -35,12 +35,12 @@ ROOT = os.path.dirname(_SCRIPTS)
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import exit_codes as _helper  # noqa: E402
-import git_tree  # noqa: E402
-import shell_gate  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
+import check_structure as cs
+import config_loader
+import exit_codes as _helper
+import git_tree
+import shell_gate
+from atomic_write import write_if_changed
 
 __all__ = [
     "BEGIN",

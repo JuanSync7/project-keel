@@ -40,10 +40,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import record_shipped_targets as shipped  # noqa: E402
-import run_make_target as rmt  # noqa: E402
+import check_structure as cs
+import config_loader
+import record_shipped_targets as shipped
+import run_make_target as rmt
 
 # The module make's environment is built by, so the cross-check and every patch
 # reach that build.

@@ -62,18 +62,18 @@ for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
-import check_structure  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import conflict_guard  # noqa: E402
-import exit_codes  # noqa: E402 -- The module, not its names: `report` here is the audit's own result.
-import git_tree  # noqa: E402
-import keep_edited_retired  # noqa: E402
-import restamp_docs  # noqa: E402
-import review_docs  # noqa: E402
-import template_snapshot  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
+import check_structure
+import child_env
+import config_loader
+import conflict_guard
+import exit_codes  # The module, not its names: `report` here is the audit's own result.
+import git_tree
+import keep_edited_retired
+import restamp_docs
+import review_docs
+import template_snapshot
+from child_env_entry import child_env_errors
+from git_tree import PathEscape, confined_entry
 
 # The template checkout whose gates judge DEST: the one this file ships in.
 TEMPLATE = os.path.dirname(_SCRIPTS)

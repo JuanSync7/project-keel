@@ -28,10 +28,10 @@ pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import pytest_markers  # noqa: E402
-import traceability  # noqa: E402
+import check_structure as cs
+import config_loader
+import pytest_markers
+import traceability
 
 # This file, as a `rerun_proof:` names it.
 _THIS_PROOF = "test:tests/integration/test_idempotence.py"

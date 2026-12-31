@@ -20,7 +20,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import atomic_write  # noqa: E402
+import atomic_write
 
 pytestmark = pytest.mark.unit
 

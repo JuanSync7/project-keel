@@ -64,13 +64,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import check_structure as cs  # noqa: E402
-import exit_code_table as et  # noqa: E402
-import expiring_tier  # noqa: E402
-import git_tree  # noqa: E402
-import shell_gate  # noqa: E402
+import check_structure as cs
+import exit_code_table as et
+import expiring_tier
+import git_tree
+import shell_gate
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

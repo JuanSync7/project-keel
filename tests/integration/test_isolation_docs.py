@@ -21,10 +21,10 @@ import isolation_guard
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from test_doc_drift import _backticked, entry_policy, load_manifest  # noqa: E402
-from test_reference_drift import feature_rows  # noqa: E402
+import check_structure as cs
+import config_loader
+from test_doc_drift import _backticked, entry_policy, load_manifest
+from test_reference_drift import feature_rows
 
 pytestmark = pytest.mark.integration
 

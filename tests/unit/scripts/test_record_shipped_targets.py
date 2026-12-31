@@ -20,8 +20,8 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import record_shipped_targets as job  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import record_shipped_targets as job
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

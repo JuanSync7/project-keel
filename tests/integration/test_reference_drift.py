@@ -35,17 +35,17 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import check_structure as cs  # noqa: E402
-import child_env_copy  # noqa: E402
-import config_loader  # noqa: E402
-from test_doc_drift import (  # noqa: E402
+import check_structure as cs
+import child_env_copy
+import config_loader
+from test_doc_drift import (
     DocDriftConfigError,
     copier_inventory,
     entry_policy,
     load_manifest,
 )
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

@@ -37,11 +37,11 @@ sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from exit_codes import ExitCode  # noqa: E402
-from test_evals_gate import build_scratch, read_report, run_cli  # noqa: E402
+from exit_codes import ExitCode
+from test_evals_gate import build_scratch, read_report, run_cli
 
-from live_server import free_port, load_server_config  # noqa: E402
-from stub_model_server import Redirect, stub_chat_server  # noqa: E402
+from live_server import free_port, load_server_config
+from stub_model_server import Redirect, stub_chat_server
 
 pytestmark = pytest.mark.integration
 

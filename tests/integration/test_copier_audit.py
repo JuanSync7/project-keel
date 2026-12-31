@@ -44,8 +44,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 _AUDIT = _ROOT / "scripts" / "audit_project.py"
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure  # noqa: E402
-import config_loader  # noqa: E402
+import check_structure
+import config_loader
 
 # The last commit before the downstream-feedback campaign: bedrock-platform was
 # generated from it, so it is the old revision whose update the audit previews.

@@ -16,8 +16,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents.doc_reviewer import propose  # noqa: E402
-from models import ModelBackend  # noqa: E402
+from agents.doc_reviewer import propose
+from models import ModelBackend
 
 pytestmark = pytest.mark.unit
 

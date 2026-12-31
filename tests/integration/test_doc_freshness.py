@@ -20,8 +20,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import expiring_tier  # noqa: E402
-import review_docs  # noqa: E402
+import expiring_tier
+import review_docs
 
 pytestmark = pytest.mark.integration
 
