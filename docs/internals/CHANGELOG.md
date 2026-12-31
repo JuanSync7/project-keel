@@ -729,6 +729,11 @@ version rather than a bare commit:
   of `scripts/git_tree.py` ends after `structure.git_timeout_seconds`, 300 unless
   the project sets it, and the failure names the command and the key. An existing
   project without the key gets 300 and one line on stderr that says so.
+- **Keel's own type-check debt cannot grow unseen.** `tests/integration/test_type_debt.py`
+  counts the strict mypy errors of each root in `rulesets.mypy.ratchet`: more than
+  the recorded number fails, fewer asks for the lower one.
+  `rulesets.mypy.measured_with` names the mypy the numbers belong to. The test stays
+  in the template.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

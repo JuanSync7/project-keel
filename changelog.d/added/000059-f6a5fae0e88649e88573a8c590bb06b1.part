@@ -1,0 +1,5 @@
+- **Keel's own type-check debt cannot grow unseen.** `tests/integration/test_type_debt.py`
+  counts the strict mypy errors of each root in `rulesets.mypy.ratchet`: more than
+  the recorded number fails, fewer asks for the lower one.
+  `rulesets.mypy.measured_with` names the mypy the numbers belong to. The test stays
+  in the template.
