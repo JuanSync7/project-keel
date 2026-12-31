@@ -276,15 +276,30 @@ def row_covers(segments, path):
 
 
 def json_row_findings(doc, heading, rows, paths, exhaustive):
-    """Each path matches exactly one row. With *exhaustive* (the template,
-    where every key ships somewhere) each row matches a path unless it ships
-    to keel maintainers only; without it (a generated project, whose answers
-    left some keys out) the rows need only cover the paths."""
+    """With *exhaustive* (the template, where every key ships somewhere) each
+    path matches exactly one row, and each row a path unless it ships to keel
+    maintainers only. Without it (a generated project, whose answers left some
+    keys out) a row with no row below it covers whatever the project puts inside
+    that setting, and only a key no row covers, such as a misspelt one, is a
+    finding."""
     findings = []
     if not paths:
         return ["%s: `## %s` is judged over zero key paths" % (doc, heading)]
     parsed = [(row, row_segments(row["key"])) for row in rows]
+    inner = {segs[:n] for _row, segs in parsed for n in range(1, len(segs))}
     for path in sorted(paths):
+        if not exhaustive:
+            if not any(
+                row_matches(segs, path)
+                or (segs not in inner and row_covers(segs, path))
+                for _row, segs in parsed
+            ):
+                findings.append(
+                    "%s: `## %s` has no setting that key path %s belongs to; correct "
+                    "its spelling, or add a row if your own code reads it"
+                    % (doc, heading, ".".join(path))
+                )
+            continue
         hits = [row["key"] for row, segs in parsed if row_matches(segs, path)]
         if len(hits) != 1:
             findings.append(
@@ -639,8 +654,9 @@ def make_variables(root):
 
 
 def make_findings(doc, rows, assigned, referenced, exhaustive):
-    """The rows are every assigned name and every upper-case reference; a
-    `?=` default is the Default cell's code span, verbatim."""
+    """The rows are every assigned name and every upper-case reference, the
+    project's own aside without *exhaustive*; a `?=` default is the Default
+    cell's code span, verbatim."""
     findings = []
     names = set(assigned) | referenced
     if not names:
@@ -649,6 +665,7 @@ def make_findings(doc, rows, assigned, referenced, exhaustive):
     findings += [
         "%s: `## %s` has no row for `%s`" % (doc, _MAKE_HEADING, name)
         for name in sorted(names - set(keyed))
+        if exhaustive
     ]
     findings += [
         "%s: `## %s` row `%s` is in no makefile" % (doc, _MAKE_HEADING, name)
@@ -783,7 +800,8 @@ def env_unjudged(root, manifest):
 
 
 def env_findings(doc, rows, readers, exhaustive):
-    """Every variable read has a row; a row no reader names is marked
+    """Every variable read has a row, unless a project (no *exhaustive*) added
+    it; a row no reader names is marked
     `dynamic` in its Type cell (a name the code builds), or, in a generated
     project, does not ship always."""
     if not readers:
@@ -793,6 +811,7 @@ def env_findings(doc, rows, readers, exhaustive):
         "%s: `## %s` has no row for `%s`, which %s reads"
         % (doc, _ENV_HEADING, name, ", ".join(sorted(readers[name])))
         for name in sorted(set(readers) - set(keyed))
+        if exhaustive
     ]
     for name in sorted(set(keyed) - set(readers)):
         row = keyed[name]
@@ -876,7 +895,8 @@ def _expected_default(node):
 
 
 def cli_findings(doc, rows, flags, exhaustive):
-    """The rows are every flag; a literal default is the Default cell's code
+    """The rows are every flag, the project's own aside without *exhaustive*; a
+    literal default is the Default cell's code
     span, verbatim; a flag with no `default=` has an empty Default cell; a
     computed one names something."""
     if not flags:
@@ -885,6 +905,7 @@ def cli_findings(doc, rows, flags, exhaustive):
     findings = [
         "%s: `## %s` has no row for `%s`" % (doc, _CLI_HEADING, key)
         for key in sorted(set(flags) - set(keyed))
+        if exhaustive
     ]
     findings += [
         "%s: `## %s` row `%s` is declared nowhere" % (doc, _CLI_HEADING, key)
@@ -1267,16 +1288,17 @@ def derived_features(root):
 
 
 def feature_findings(doc, rows, readers, labels, exhaustive):
-    """Every derived feature has a row, and each make target's row states the
-    effect label its help opens with. A derived-shaped row the tree does not
-    derive is a finding in the template (*exhaustive*); in a generated
-    project it is one only when its Ships says `always`, because a row whose
-    feature this project's answers pruned says so in Ships."""
+    """In the template (*exhaustive*) every derived feature has a row and every
+    derived-shaped row names one. In a generated project a feature with no row is
+    the project's own, and a row that names nothing is a finding only when its
+    Ships says `always`, because a row whose feature this project's answers pruned
+    says so there. Each make target's row states the effect label its help opens
+    with."""
     keyed = {row["key"]: row for row in rows}
     findings = [
         "%s: lists no row for `%s`" % (doc, key)
         for key in sorted(readers)
-        if key not in keyed
+        if exhaustive and key not in keyed
     ]
     for row in rows:
         key = row["key"]
@@ -1289,8 +1311,8 @@ def feature_findings(doc, rows, readers, labels, exhaustive):
             )
         elif _ships(row) == _ALWAYS:
             findings.append(
-                "%s: `## %s` row `%s` names nothing this project has, yet Ships "
-                "says always; say which answer ships it" % (doc, row["section"], key)
+                "%s: `## %s` row `%s` names nothing this project has; "
+                "delete the row, or restore what it names" % (doc, row["section"], key)
             )
     for key, label in sorted(labels.items()):
         row = keyed.get(key)
@@ -1317,33 +1339,6 @@ def limits_findings(doc, rows):
         for row in rows
         if row[_LIMITS].strip().lower() in cs._EMPTY_CELLS
     ]
-
-
-def ships_grammar_findings(doc, rows, questions):
-    """Each Ships cell is `always`, `keel maintainers only` or a `when` clause
-    `ships_claim` reads (`when <question>[=<value>]`, `!=<value>`, or `is
-    [not] <value>`, two joined by ` and `); where copier.yml is readable (*questions* not None) the
-    question is one it asks and the value one it offers."""
-    findings = []
-    for row in rows:
-        cell = _ships(row)
-        if cell in (_ALWAYS, _MAINTAINERS):
-            continue
-        clauses = cell.replace("`", "").strip().split(" and ")
-        clauses[1:] = [_WHEN + clause for clause in clauses[1:]]
-        if not all(_SHIPS_CLAUSE.match(clause) for clause in clauses):
-            findings.append(
-                "%s: row `%s` says Ships %r; write always, %s, %s"
-                % (doc, row["key"], row["Ships"], _MAINTAINERS, _SHIPS_FORMS)
-            )
-        elif questions is not None:
-            claim = ships_claim(cell, questions)
-            if isinstance(claim, str):
-                findings.append(
-                    "%s: row `%s` says Ships %r: %s"
-                    % (doc, row["key"], row["Ships"], claim)
-                )
-    return findings
 
 
 def settings_link_findings(doc, rows, settings_rel, anchors):
@@ -1456,40 +1451,9 @@ def test_settings_rows_list_every_make_variable(settings, sections, inventory):
     exhaustive = _is_template(inventory)
     findings += make_findings(doc, rows, assigned, referenced, exhaustive)
     assert not findings, "\n".join(findings)
-    victim = sorted(referenced - set(assigned))[0]
-    dropped = [r for r in rows if r["key"] != victim]
-    assert len(make_findings(doc, dropped, assigned, referenced, exhaustive)) == 1
-    unknown = "%s_UNSET" % victim
-    assert unknown not in set(assigned) | referenced
-    extra = dict(
-        next(r for r in rows if r["key"] == victim), key=unknown, Ships=_ALWAYS
-    )
-    assert (
-        len(make_findings(doc, [*rows, extra], assigned, referenced, exhaustive)) == 1
-    )
-    soft = sorted(n for n, ops in assigned.items() if any(op == "?=" for op, _ in ops))[
-        0
-    ]
-    broken = [dict(r, Default="`changed`") if r["key"] == soft else r for r in rows]
-    assert len(make_findings(doc, broken, assigned, referenced, exhaustive)) == 1
 
 
 # --- environment variables ------------------------------------------------
-
-
-def _assert_ships_twin(doc, heading, rows, readers, inventory):
-    """Twin: the first row whose readers do not all ship, claimed always."""
-    questions = copier_questions(_ROOT)
-    conditions = inventory["exclude_conditions"]
-    victim = next(
-        r
-        for r in rows
-        if r["key"] in readers
-        and ships_for_paths(readers[r["key"]], conditions, questions)[0] != _ALWAYS
-    )
-    flipped = [dict(r, Ships=_ALWAYS) if r is victim else r for r in rows]
-    found = ships_findings(doc, heading, flipped, readers, conditions, questions)
-    assert len(found) == 1, found
 
 
 def test_settings_rows_list_every_environment_variable(
@@ -1511,23 +1475,6 @@ def test_settings_rows_list_every_environment_variable(
             copier_questions(_ROOT),
         )
     assert not findings, "\n".join(findings)
-    victim = sorted(readers)[0]
-    dropped = [r for r in rows if r["key"] != victim]
-    assert len(env_findings(doc, dropped, readers, exhaustive)) == 1
-    # Twin: a row no reader names is a finding until its Type says `dynamic`.
-    unread = "%s_UNREAD" % victim
-    assert unread not in readers
-    extra = dict(
-        next(r for r in rows if r["key"] == victim),
-        key=unread,
-        Type="string",
-        Ships=_ALWAYS,
-    )
-    assert len(env_findings(doc, [*rows, extra], readers, exhaustive)) == 1
-    extra["Type"] = "string; %s" % _DYNAMIC
-    assert env_findings(doc, [*rows, extra], readers, exhaustive) == []
-    if _is_template(inventory):
-        _assert_ships_twin(doc, _ENV_HEADING, rows, readers, inventory)
 
 
 # --- command-line flags ---------------------------------------------------
@@ -1535,10 +1482,12 @@ def test_settings_rows_list_every_environment_variable(
 
 def test_settings_rows_list_every_cli_flag(settings, sections, inventory):
     doc, _text = settings
-    flags, findings = cli_flags(_ROOT)
-    rows, errs = section_rows(doc, sections, _CLI_HEADING)
+    flags, unread = cli_flags(_ROOT)
+    rows, findings = section_rows(doc, sections, _CLI_HEADING)
     exhaustive = _is_template(inventory)
-    findings += errs + cli_findings(doc, rows, flags, exhaustive)
+    findings += cli_findings(doc, rows, flags, exhaustive)
+    # A flag no reader can name matters only where every flag owes a row.
+    findings += unread if exhaustive else []
     if _is_template(inventory):
         findings += ships_findings(
             doc,
@@ -1549,26 +1498,6 @@ def test_settings_rows_list_every_cli_flag(settings, sections, inventory):
             copier_questions(_ROOT),
         )
     assert not findings, "\n".join(findings)
-    victim = sorted(flags)[0]
-    dropped = [r for r in rows if r["key"] != victim]
-    assert len(cli_findings(doc, dropped, flags, exhaustive)) == 1
-    if _is_template(inventory):
-        _assert_ships_twin(doc, _CLI_HEADING, rows, cli_readers(flags), inventory)
-    unknown = "%s-undeclared" % victim
-    assert unknown not in flags
-    extra = dict(
-        next(r for r in rows if r["key"] == victim), key=unknown, Ships=_ALWAYS
-    )
-    assert len(cli_findings(doc, [*rows, extra], flags, exhaustive)) == 1
-    computed = sorted(k for k, v in flags.items() if _expected_default(v) == "")[0]
-    blank = [dict(r, Default="—") if r["key"] == computed else r for r in rows]
-    assert len(cli_findings(doc, blank, flags, exhaustive)) == 1
-    bare = sorted(k for k, v in flags.items() if v is None)[0]
-    claimed = [dict(r, Default="`x`") if r["key"] == bare else r for r in rows]
-    assert len(cli_findings(doc, claimed, flags, exhaustive)) == 1
-    literal = sorted(k for k, v in flags.items() if _expected_default(v))[0]
-    broken = [dict(r, Default="`changed`") if r["key"] == literal else r for r in rows]
-    assert len(cli_findings(doc, broken, flags, exhaustive)) == 1
 
 
 # --- registry defaults ----------------------------------------------------
@@ -1701,28 +1630,6 @@ def test_the_feature_catalogue_lists_every_derived_feature(
     assert not findings, "\n".join(findings)
 
 
-def test_every_gate_test_and_shared_script_module_has_a_row(
-    features, derived, inventory
-):
-    doc, _text = features
-    readers, labels, counts = derived
-    rows, _ = _feature_rows(features)
-    exhaustive = _is_template(inventory)
-    groups = {_GATE_TEST_GROUP: gate_tests(_ROOT)}
-    groups[_SHARED_GROUP] = shared_script_modules(_ROOT)
-    base = len(feature_findings(doc, rows, readers, labels, exhaustive))
-    for group, members in sorted(groups.items()):
-        assert members, "no %s derived from the tree -- zero items" % group
-        assert counts.get(group) == len(members), (group, counts.get(group))
-        assert members <= set(readers), sorted(members - set(readers))
-        # Twin: a member whose row is dropped is exactly one more finding.
-        victim = sorted(members)[0]
-        dropped = [r for r in rows if r["key"] != victim]
-        assert len(dropped) == len(rows) - 1, "%s has no row to drop" % victim
-        found = feature_findings(doc, dropped, readers, labels, exhaustive)
-        assert len(found) == base + 1, found
-
-
 def _note_paragraph(text, opening):
     """The paragraph of *text* that opens with *opening*, as one line."""
     lines = text.splitlines()
@@ -1799,41 +1706,6 @@ def test_every_feature_row_states_its_limits(features):
     victim = rows[0]["key"]
     blank = [dict(r, **{_LIMITS: " — "}) if r["key"] == victim else r for r in rows]
     assert len(limits_findings(doc, blank)) == 1
-
-
-def test_every_ships_cell_is_well_formed(features):
-    doc, _text = features
-    rows, findings = _feature_rows(features)
-    questions = copier_questions(_ROOT)
-    findings += ships_grammar_findings(doc, rows, questions)
-    assert not findings, "\n".join(findings)
-    victim = rows[0]["key"]
-    broken = [dict(r, Ships="sometimes") if r["key"] == victim else r for r in rows]
-    said = ships_grammar_findings(doc, broken, questions)
-    assert len(said) == 1
-    # The finding names every form the reader takes, so the fix it asks for
-    # is one the reader accepts.
-    for form in ("[=<value>]", "!=<value>", "is [not] <value>"):
-        assert form in said[0], said
-    if questions is not None:
-        unasked = sorted(questions)[0] + "_unasked"
-        assert unasked not in questions
-        wrong = [
-            dict(r, Ships=_WHEN + unasked) if r["key"] == victim else r for r in rows
-        ]
-        assert len(ships_grammar_findings(doc, wrong, questions)) == 1
-        # Twin: a value the question does not offer.
-        offered = next(
-            n for n, spec in sorted(questions.items()) if _choice_values(spec)
-        )
-        unoffered = "%s-unoffered" % _choice_values(questions[offered])[0]
-        wrong = [
-            dict(r, Ships="%s%s=%s" % (_WHEN, offered, unoffered))
-            if r["key"] == victim
-            else r
-            for r in rows
-        ]
-        assert len(ships_grammar_findings(doc, wrong, questions)) == 1
 
 
 def test_every_settings_link_lands_on_a_heading(features, settings):

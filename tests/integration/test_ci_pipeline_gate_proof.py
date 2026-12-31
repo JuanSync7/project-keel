@@ -433,9 +433,10 @@ def test_a_github_adapter_that_drifts_is_a_fault(tmp_path, old, new):
     assert ci_adapters.parity_faults(root) != []
 
 
+_ON = "on:\n  push:\n    branches: [main, master]\n  pull_request: {}\n"
 _GITHUB_SHAPE_FAULTS = [
     ("top-level key", "name: ci\n", "name: ci\nforeign: {}\n", "foreign"),
-    ("changed on", "on: [push, pull_request]", "on: [workflow_dispatch]", "on"),
+    ("changed on", _ON, "on: [workflow_dispatch]\n", "on"),
     ("job if", "  test:\n", "  test:\n    if: false\n", "jobs.test.if"),
     ("added job", "jobs:\n", "jobs:\n  extra: {}\n", "jobs.extra"),
     (
@@ -570,7 +571,7 @@ def test_every_github_mapping_has_a_closed_key_set(tmp_path, change):
         ("name: ci\n", "name: ci\nname: another\n", "name"),
         ("  test:\n", "  test:\n    'if': false\n", "jobs.test.if"),
         ("  test:\n", "  test:\n    <<: {if: false}\n", "jobs.test.if"),
-        ("on: [push, pull_request]", "on: [", "ci.yml"),
+        ("  pull_request: {}\n", "  pull_request: [\n", "ci.yml"),
     ],
     ids=["duplicate", "quoted", "merged", "invalid yaml"],
 )
@@ -587,6 +588,19 @@ def test_equivalent_github_yaml_has_no_fault(tmp_path):
     yaml = optional_deps.importorskip("yaml", extra="dev")
     document = yaml.safe_load(path.read_text().replace("on:", "'on':", 1))
     path.write_text("# keel-adapter: github\n" + yaml.safe_dump(document))
+    assert ci_adapters.parity_faults(root) == []
+
+
+def test_the_github_trigger_is_the_one_the_config_holds(tmp_path):
+    """A project picks its own events: the config and the file say the same."""
+    root = _copy(tmp_path, github=True)
+    _edit(root / ".github/workflows/ci.yml", _ON, "on:\n  push: {tags: [v1]}\n")
+    faults = ci_adapters.parity_faults(root)
+    assert faults and all("ci_pipeline.github_on" in fault for fault in faults), faults
+    config = root / "config" / "project.json"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    data["ci_pipeline"]["github_on"] = {"push": {"tags": ["v1"]}}
+    config.write_text(json.dumps(data), encoding="utf-8")
     assert ci_adapters.parity_faults(root) == []
 
 

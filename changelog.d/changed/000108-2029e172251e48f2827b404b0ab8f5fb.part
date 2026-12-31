@@ -1,0 +1,5 @@
+- **A push to a branch with an open pull request runs CI once, not twice.** `ci.yml`
+  starts on a pull request and on a push to `main` or `master`.
+  `config/project.json` `ci_pipeline.github_on` holds the events, so a project can choose
+  its own. **A project with another default branch must name it there and in `ci.yml`**,
+  or a push to it runs no CI.

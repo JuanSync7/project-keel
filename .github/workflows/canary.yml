@@ -21,7 +21,7 @@ jobs:
   # The unit tests on both ends of the Pythons keel claims: the floor is
   # pyproject.toml requires-python, the other config/project.json
   # canary.python_newest. The releases between are inferred, not tested, and
-  # ci.yml tests toolchain.python on every push.
+  # ci.yml tests toolchain.python on each pull request.
   python-ends:
     strategy:
       # One end's failure must not hide the other's.

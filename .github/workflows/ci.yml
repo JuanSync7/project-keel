@@ -6,7 +6,13 @@
 # this file as keel's adapter. A later ci_pipeline answer that drops github
 # removes it only while it is what keel rendered; an edited one is kept.
 name: ci
-on: [push, pull_request]
+# A push to a branch with a pull request would run twice, so only the default
+# branch runs on push. Another default branch, or another event, goes here and
+# in config/project.json ci_pipeline.github_on.
+on:
+  push:
+    branches: [main, master]
+  pull_request: {}
 permissions:
   contents: read
 # A newer run makes this workflow's run on the same ref stale.

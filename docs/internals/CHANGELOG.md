@@ -1413,6 +1413,16 @@ version rather than a bare commit:
 - A finding no baseline records says to fix it first, and only then that code which existed before the rule may be recorded with `make gate-baseline` until the expiry date.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 - A commit prints no warning about keel's own `changed_tests.py` and `shell_gate.py`: each says that the write is in the child process it starts, a sentence that ends check_V's *unverified* warning for a module of yours too, if it visibly starts one. The README gives the Node version as a number.
+- **What a project adds owes no row in keel's reference tables.** Your own make target,
+  workflow, script, variable or flag needs no row in `docs/reference/settings.md` or
+  `features.md`, and a setting filled in the shape its row documents passes. A key no
+  row covers and a row that is false still fail. Your README's headings and layout tree
+  are yours, and `data/` in `.gitignore` is accepted.
+- **A push to a branch with an open pull request runs CI once, not twice.** `ci.yml`
+  starts on a pull request and on a push to `main` or `master`.
+  `config/project.json` `ci_pipeline.github_on` holds the events, so a project can choose
+  its own. **A project with another default branch must name it there and in `ci.yml`**,
+  or a push to it runs no CI.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2449,6 +2459,10 @@ version rather than a bare commit:
   back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
   directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
 - The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
+- **A Sphinx `docs/Makefile` passes.** Its catch-all `%:` rule, excused in
+  `make_targets.pattern_rule_exempt` as check_W asks, was then called stale by the reader
+  behind the effect tests, which walks the root Makefile alone. Both now judge an entry
+  only against the makefiles they read.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

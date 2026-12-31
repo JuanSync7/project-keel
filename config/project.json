@@ -547,7 +547,8 @@
       "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md",
       "K-0034-a-project-proves-only-the-targets-it-changed.md",
       "K-0035-a-changed-source-rebuilds-its-derived-files.md",
-      "K-0036-a-service-reads-its-settings-into-a-dataclass.md"
+      "K-0036-a-service-reads-its-settings-into-a-dataclass.md",
+      "K-0038-a-project-owes-no-row-for-what-it-adds.md"
     ]
   },
   "refactor": {
@@ -759,6 +760,7 @@
     "adapters": {"github": ".github/workflows/ci.yml", "gitlab": ".gitlab-ci.yml"},
     "gitlab_image": "ci-image.example.invalid/python{python}-node{node_major}",
     "marker": "# keel-adapter: {adapter}",
+    "github_on": {"push": {"branches": ["main", "master"]}, "pull_request": {}},
     "steps": [
       {"run": "index=$(python scripts/install_sources.py python_index) && pip install -e \".[dev,template]\" ${index:+--index-url \"$index\"}"},
       {"run": "make secrets-install"},
