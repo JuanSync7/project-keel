@@ -1413,6 +1413,14 @@ version rather than a bare commit:
 - A finding no baseline records says to fix it first, and only then that code which existed before the rule may be recorded with `make gate-baseline` until the expiry date.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 - A commit prints no warning about keel's own `changed_tests.py` and `shell_gate.py`: each says that the write is in the child process it starts, a sentence that ends check_V's *unverified* warning for a module of yours too, if it visibly starts one. The README gives the Node version as a number.
+- **Three of keel's own rules no longer stop a project's own code.** In a generated
+  project a file under `src/` may use `re`; its entry block ends with
+  `sys.exit(main())`, which works from a checkout and installed; and a new
+  `src/<package>` needs no `import_layers.order` entry, because it counts as the
+  `src/backend` layer. Outside `src/`, a use of `re` prints the
+  `pattern_allowlist.allowed` entry that allows it. What a baseline records and is
+  still a finding keeps warning after the update. An entry for something these rules
+  now allow under `src/` matches no finding any more; `make gate-baseline` drops it.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2449,6 +2457,11 @@ version rather than a bare commit:
   back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
   directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
 - The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
+- check_J treats every standard-library module as such where Python lists them (3.10
+  and later), so an `ipaddress` or `binascii` error is not called third-party, and
+  its `# practice-ok` waiver counts on any line of the `raise`, where `make fmt` may
+  move it. check_O prints the header lines to paste, with a title made from the path,
+  and refuses the placeholder summary when it is left as it was printed.
 - **An agent run that stops says so in one line.** A gated apply that may have
   left the tree unrestored, or met a busy lock or a journal conflict, ended
   `scripts/doc_review.py`, `scripts/refactor_practice.py` and the executing stop

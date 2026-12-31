@@ -67,6 +67,22 @@ def test_identity_drops_the_line_number_and_refuses_a_line_with_no_file():
     assert tier.identity("src/a.py:3:no space") is None
 
 
+def test_a_reworded_finding_is_still_compared_by_its_recorded_words(tmp_path):
+    root = _project(tmp_path, baseline=_recorded([_A_ID, _A_ID + " more"]))
+    verdict = tier.judge(
+        _CHECK,
+        [_A, _B],
+        str(root),
+        today=_CEILING - _DAY,
+        say=lambda line: line.replace("directly", "by hand"),
+    )
+    assert verdict.warned == [_A.replace("directly", "by hand")]
+    new, stale = verdict.red
+    assert new.startswith(_B.replace("directly", "by hand"))
+    # The entry is shown as the file spells it, so it can be found there.
+    assert _A_ID + " more" in stale and "`make gate-baseline`" in stale
+
+
 def test_in_the_template_every_finding_is_red_and_nothing_warns(tmp_path):
     root = _project(tmp_path, baseline=_recorded([_A_ID]), template=True)
     verdict = tier.judge(_CHECK, [_A], str(root), today=_CEILING - _DAY)

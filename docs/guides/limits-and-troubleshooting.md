@@ -471,7 +471,7 @@ decision in the tree, so a reviewer sees it.
 
 | Waiver | Where it lives | What it switches off |
 |--------|----------------|----------------------|
-| `practice-ok` | a `#` comment that names it: on the flagged Python line, or in `pyproject.toml` on any line of the flagged ruleset entry | one finding on that line of `scripts/check_practices.py`, check_J, check_K (frozen config), check_L (tensor parameters) or check_M (ruleset parity with `config/practices.json`) |
+| `practice-ok` | a `#` comment that names it: on the flagged Python line (for check_J, on any line of the `raise` statement), or in `pyproject.toml` on any line of the flagged ruleset entry | one finding on that line of `scripts/check_practices.py`, check_J, check_K (frozen config), check_L (tensor parameters) or check_M (ruleset parity with `config/practices.json`) |
 | `generic-ok` | a `#` comment that names it, on the flagged line | one answer-key finding of `scripts/check_generic.py` on that line |
 | `unattended_vars` | `config/project.json` `make_targets` | names the variables under which `WRITE_GUARD` refuses a `[write]` target; a name left out lets that caller write |
 | `gate_runner_var` | `config/project.json` `make_targets` | names the variable the gate runner sets so `WRITE_GUARD` refuses a `[write]` target |
@@ -586,7 +586,12 @@ change to a template check upstream as an issue or a pull request.
 Every keel script ends through `scripts/exit_codes.py`: `main` returns a member
 of its `ExitCode` enum and the entry line is `finish(main())`.
 `tests/integration/test_exit_gate.py` fails an exit written anywhere else.
-The one exit it accepts outside the helper is `os._exit` as a call inside the
+In a generated project, code under `src/` ends with `sys.exit(main())` as a
+statement of its `if __name__ == "__main__":` block instead: the package is
+installed without `scripts/`, so `finish` cannot load there. `main` returns the
+status, `python -m <package>` and a `[project.scripts]` entry that names `main`
+both hand it to the shell, and the gate does not judge its value.
+The one other exit it accepts outside the helper is `os._exit` as a call inside the
 child branch of a fork, because a forked child whose `exec` failed must not
 run the parent's cleanup handlers; the `os` documentation says `os._exit`
 "should normally only be used in the child process after a fork()". The gate

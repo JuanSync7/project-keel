@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-12-28
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -190,7 +190,9 @@ Every rule here exists because one of those was found and measured:
   `finish(passthrough(...))` on the entry line. Only an entry point ends the
   process: a module another project module imports raises or returns, and
   never calls `fail` or `finish` outside its entry block, so its caller
-  decides what a failure means.
+  decides what a failure means. In a generated project, code under `src/` ends
+  with `sys.exit(main())` in its entry block instead of `finish`, because the
+  package is installed without `scripts/`.
   (Gated: `tests/integration/test_exit_gate.py`; whether the three parts help
   the reader is review's.)
 - **Imports flow up.** A module imports only from its own layer or a lower
@@ -198,7 +200,9 @@ Every rule here exists because one of those was found and measured:
   submodule only from inside the package. A shared module that reaches up
   into the code that uses it makes every change to the user a change to the
   shared code. (Gated: `tests/integration/test_import_layers_gate.py`, and
-  check_D for `from pkg import _sub`.)
+  check_D for `from pkg import _sub`.) In a generated
+  project a package under `src/` that no entry places counts as the
+  `src/backend` layer.
   A test imports the public names of the package it tests.
   For example, `tests/unit/pkg/test_run.py` uses `from pkg import run`, with
   `pkg/__init__.py` re-exporting `run` from `._sub` and listing it in `__all__`.
@@ -241,10 +245,12 @@ failure so the reader can rerun it by hand.
   `config/project.json` `pattern_allowlist.allowed` records each permitted
   file's reason and exact `sites` count. An additional file or reference
   fails with every site line and the parser/string-operation remedy.
+  In a generated project a file under `src/` with no entry is not judged, and
+  another file's finding ends with the entry to add.
   Tiered finding identities exclude the current and recorded counts, so
   changing a count preserves the grace for remaining baseline entries.
   A reduced count requires lowering `sites`, or deleting the entry at zero;
-  the test's file and site ceilings bound the inventory. Generated projects
+  in the template the test's file and site ceilings bound the inventory. Generated projects
   record only shipped exceptions. Their additional uses go through
   `scripts/expiring_tier.py`; stale counts and malformed policy always fail.
   Dynamic imports and runtime object mutation require review; ambiguous

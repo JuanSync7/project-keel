@@ -2,7 +2,13 @@
 title: Integration — regular expression exceptions only shrink
 kind: tests
 layer: n/a
-summary: Fails new uses of regular expressions: each file that uses `re` is listed in config/project.json `pattern_allowlist` with a reason and an exact count, and the counts may only go down. Parsers and string operations are preferred.
+summary: Fails new uses of regular expressions: each file that uses `re` is listed in config/project.json `pattern_allowlist` with a reason and an exact count. A generated project's own code under `src/` is free to use `re`.
+
+The list exists because keel's checks read source and documents, where a parser is
+right and a pattern is a guess. A product that splits or validates text has no such
+parser, so in a project a file under src/ with no row is not judged
+(docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md). Elsewhere a
+project's finding ends with the row to add, and the ceilings bind keel alone.
 
 An import alone does not count. A flag, an annotation or a function handed on counts
 once, and an ambiguous name is counted to be safe. Dynamic imports are for review. In a
@@ -14,6 +20,7 @@ after self.rx = re, and a global alias bound in another function.
 """
 
 import ast
+import collections
 import sys
 from pathlib import Path
 
@@ -347,13 +354,19 @@ def reference_sites(
     return result
 
 
+# True of keel's own list alone. A project's baseline holds these words, so they
+# stay in the finding and `_judged` leaves them out of what a project reads.
+_SHRINKS = "; the allowlist only shrinks"
+
+
 def _pattern_inventory(root: Path) -> tuple[list[str], list[str]]:
     """Return additional references and stale entries; invalid inputs fail closed."""
     manifest = config_loader.read(str(root))
     allowed = config_loader.resolve(
         manifest, config_loader.rows(_KEY), config_loader.CONFIG_FILE, environ={}
     )[_KEY]
-    if (
+    template = st.is_template(root)
+    if template and (
         len(allowed) > _FILE_CEILING
         or sum(entry["sites"] for entry in allowed.values()) > _SITE_CEILING
     ):
@@ -376,20 +389,48 @@ def _pattern_inventory(root: Path) -> tuple[list[str], list[str]]:
     for path in sorted(set(sites) | set(allowed)):
         lines = sites.get(path, [])
         entry = allowed.get(path)
+        if not (template or entry) and path.startswith("src/"):
+            continue
         ceiling = entry["sites"] if entry else 0
         if len(lines) > ceiling:
             additional.extend(
                 f"{path}:{line}: uses re beyond its recorded count — replace text "
-                "matching with a parser or string operation; the allowlist only shrinks"
+                f"matching with a parser or string operation{_SHRINKS}"
                 for line in lines
             )
         elif len(lines) < ceiling:
             stale.append(
                 f"{path}:{lines[0] if lines else 1}: re count is {len(lines)}, "
-                f"below recorded {ceiling} — lower pattern_allowlist.allowed sites "
-                "and the ceilings, or delete the entry at zero"
+                f"below recorded {ceiling} — lower pattern_allowlist.allowed sites"
+                + (" and the ceilings" if template else "")
+                + ", or delete the entry at zero"
             )
     return additional, stale
+
+
+def _judged(root: Path) -> list[str]:
+    """The red lines over *root*. In a project one line for each red file ends
+    with the row that allows it: apart from the findings, because its count
+    would change the identity a baseline records them by."""
+    additional, stale = _pattern_inventory(root)
+    if st.is_template(root):
+        return expiring_tier.apply("pattern-allowlist", additional, str(root)) + stale
+    red = expiring_tier.apply(
+        "pattern-allowlist",
+        additional,
+        str(root),
+        say=lambda line: line.removesuffix(_SHRINKS),
+    )
+    paths = {line.split(":", 1)[0] for line in red}
+    sites = collections.Counter(line.split(":", 1)[0] for line in additional)
+    rows = [
+        "Where no parser reads the text, allow it: add this row to config/project.json "
+        'pattern_allowlist.allowed, with your reason. "%s": {"reason": "<the text it '
+        'matches, and why no parser reads it>", "sites": %d}' % (path, sites[path])
+        for path in sorted(paths)
+        if path in sites
+    ]
+    return red + stale + rows
 
 
 def test_pattern_policy_is_declared() -> None:
@@ -406,7 +447,5 @@ def test_pattern_policy_is_declared() -> None:
 
 
 def test_references_in_the_tree_match_the_shrinking_allowlist() -> None:
-    additional, stale = _pattern_inventory(_ROOT)
-    red = expiring_tier.apply("pattern-allowlist", additional, str(_ROOT))
-    red.extend(stale)
+    red = _judged(_ROOT)
     assert not red, "\n".join(red)

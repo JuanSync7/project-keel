@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -283,7 +283,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   names the file and what to write.
 - **J. Owned-exception boundary** — in `src`/`models`/`runtimes`/`agents`, no
   `raise` of an exception type imported from a foreign (non-local, non-stdlib)
-  module; wrap it in an owned error or waive with `# practice-ok: <reason>` (§18).
+  module; wrap it in an owned error or waive with `# practice-ok: <reason>` on
+  any line of the statement (§18). Python's own list says which modules are
+  standard; before 3.10 it is `tokens.stdlib_exception_modules`.
 - **K. Frozen-config gate** — a class carrying the declared marker
   (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`)
   must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen),

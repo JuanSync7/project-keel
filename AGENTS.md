@@ -8,7 +8,7 @@ owner: TBD
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-12-29
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -91,7 +91,9 @@ of truth for labeling and the directory taxonomy. Each directory's own
   message part. The one exit it accepts is `os._exit` called inside the
   child branch of a fork; `docs/guides/limits-and-troubleshooting.md` states
   the shape in full (the names `pid` and `os` are resolved by scope), and every
-  form it does not state fails. `make check-exit-codes` holds the exit-code
+  form it does not state fails. In a generated project, code under `src/` ends
+  with `sys.exit(main())` in its entry block instead, because the package is
+  installed without `scripts/`. `make check-exit-codes` holds the exit-code
   table in `docs/guides/limits-and-troubleshooting.md`. A shell script sources `scripts/exit_codes.sh` and ends
   through it: `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT`
   for a failure, `exit_passthrough "$status"` for a wrapped tool's status;
