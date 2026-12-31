@@ -90,26 +90,57 @@ def test_an_empty_valued_key_counts_as_missing():
     assert "title" in missing and "summary" not in missing, errs
 
 
+_TODO = cs._SUMMARY_TO_WRITE
+
+
 @pytest.mark.parametrize(
-    "source, summary",
+    "path, title",
     [
-        ("X = 1\n", None),
-        ('"""Counts the words of a text."""\nX = 1\n', "Counts the words of a text."),
-        ('"""\ntitle: Mine\n"""\nX = 1\n', None),
+        ("src/tally/word_counter.py", "Tally word counter"),
+        ("src/tally/_counter.py", "Tally counter"),
+        ("src/tally/__init__.py", "Tally"),
+        ("src/tally/__main__.py", "Tally entry point"),
     ],
 )
-def test_the_first_message_holds_the_whole_header_to_paste(source, summary):
-    (err,) = _findings({"src/tally/word_counter.py": source})
+def test_a_module_with_no_docstring_is_given_the_whole_header(path, title):
+    (err,) = _findings({path: "X = 1\n"})
     header = err[err.index('"""') :]
-    assert _findings({"src/tally/word_counter.py": header + "\nX = 1\n"}) == []
-    meta = cs._module_meta(header.strip('"'), _POLICY)
-    assert meta["title"] == ("Mine" if "Mine" in source else "Tally word counter")
-    assert summary is None or meta["summary"] == summary
+    assert header == '"""\ntitle: %s\nsummary: %s\n"""' % (title, _TODO)
+    # Pasted and left as it is, the summary still has to be written.
+    (again,) = _findings({path: header + "\nX = 1\n"})
+    assert "lacks explicit summary:" in again
+    assert _findings({path: header.replace(_TODO, "Counts words.") + "\n"}) == []
 
 
-def test_the_header_of_a_package_names_the_package():
-    (err,) = _findings({"src/tally/__init__.py": ""})
-    assert "\ntitle: Tally\n" in err
+@pytest.mark.parametrize(
+    "doc, lines",
+    [
+        (
+            "Counts the words of a text.",
+            ["title: Tally counter", "summary: Counts the words of a text."],
+        ),
+        (
+            "Counts the words of a text\nand prints them.\n\nMore.",
+            [
+                "title: Tally counter",
+                "summary: Counts the words of a text and prints them.",
+            ],
+        ),
+        ("\ntitle: Mine\n", ["summary: " + _TODO]),
+        ("\ntitle:\nsummary: Counts.\n", ["title: Tally counter"]),
+        ("w" * 301, ["title: Tally counter", "summary: " + _TODO]),
+    ],
+)
+def test_an_existing_docstring_is_given_only_the_lines_it_lacks(doc, lines):
+    """A second docstring above the first is an E402, or a SyntaxError before a
+    `from __future__` import."""
+    source = '"""%s"""\nfrom __future__ import annotations\n'
+    (err,) = _findings({"src/tally/counter.py": source % doc})
+    assert err.split("\n")[1:] == lines
+    kept = "\n".join(s for s in doc.split("\n") if s != "title:")
+    pasted = source % ("\n" + "\n".join(lines) + "\n\n" + kept)
+    compile(pasted, "counter.py", "exec")
+    assert len(_findings({"src/tally/counter.py": pasted})) == int(_TODO in pasted)
 
 
 def test_unparseable_module_is_skipped_here():

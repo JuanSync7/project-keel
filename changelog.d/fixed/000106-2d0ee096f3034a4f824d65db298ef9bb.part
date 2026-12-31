@@ -1,4 +1,5 @@
 - check_J treats every standard-library module as such where Python lists them (3.10
   and later), so an `ipaddress` or `binascii` error is not called third-party, and
   its `# practice-ok` waiver counts on any line of the `raise`, where `make fmt` may
-  move it. check_O prints the whole header to paste, with a title made from the path.
+  move it. check_O prints the header lines to paste, with a title made from the path,
+  and refuses the placeholder summary when it is left as it was printed.

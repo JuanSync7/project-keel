@@ -4912,18 +4912,23 @@ def _module_meta(doc, policy):
     return meta
 
 
-def _header_to_paste(relpath, doc, meta):
-    """A whole header for the module at *relpath*: the lines it has, a title made
-    from its path and the first line of the docstring as the summary."""
+_HEADER_KEYS = ("title", "summary")
+# Handed out where no first paragraph can serve; left as it is, it is no summary.
+_SUMMARY_TO_WRITE = "<one or two sentences: what it does and who needs it>"
+
+
+def _header_lines(relpath, doc, missing):
+    """The lines for the *missing* keys of the module at *relpath*: a title made
+    from its path, and the first paragraph of *doc* as the summary."""
     parts = relpath[: -len(".py")].split("/")
-    named = " ".join(p for p in parts[1:] or parts if p != "__init__")
-    prose = [s for s in doc.splitlines()[:1] if ":" not in s]
-    return '"""\ntitle: %s\nsummary: %s\n"""' % (
-        meta.get("title") or named.replace("_", " ").strip().capitalize() or relpath,
-        meta.get("summary")
-        or "".join(prose)
-        or "<one or two sentences: what it does and who needs it>",
-    )
+    names = [p for p in parts[1:] or parts if p != "__init__"]
+    named = " ".join("entry point" if p == "__main__" else p for p in names)
+    prose = " ".join(doc.split("\n\n")[0].split())
+    if not prose or ":" in prose or len(prose) > SUMMARY_MAX:
+        prose = _SUMMARY_TO_WRITE
+    title = " ".join(named.replace("_", " ").split()).capitalize() or relpath
+    lines = {"title": "title: " + title, "summary": "summary: " + prose}
+    return "\n".join(lines[key] for key in missing)
 
 
 def _module_header_findings(files, policy):
@@ -4946,22 +4951,24 @@ def _module_header_findings(files, policy):
             errs.append(
                 "%s: module has no docstring -- build_corpus cannot index it, "
                 "so it is invisible to every corpus query (ADR-K-0008; see "
-                "docs/guides/python-style.md); open the file with:\n%s"
-                % (relpath, _header_to_paste(relpath, "", {}))
+                "docs/guides/python-style.md); open the file with:\n"
+                '"""\n%s\n"""' % (relpath, _header_lines(relpath, "", _HEADER_KEYS))
             )
             continue
         meta = _module_meta(doc, policy)
-        missing = [k for k in ("title", "summary") if not meta.get(k)]
+        missing = [
+            k for k in _HEADER_KEYS if meta.get(k, "") in ("", _SUMMARY_TO_WRITE)
+        ]
         if missing:
             errs.append(
                 "%s: module docstring lacks explicit %s -- the corpus falls "
                 "back to the filename / first prose line and labels the result "
-                "authored (ADR-K-0008; see docs/guides/python-style.md); open the "
-                "docstring with:\n%s"
+                "authored (ADR-K-0008; see docs/guides/python-style.md); inside "
+                "the docstring it has, write:\n%s"
                 % (
                     relpath,
                     " and ".join(m + ":" for m in missing),
-                    _header_to_paste(relpath, doc, meta),
+                    _header_lines(relpath, doc, missing),
                 )
             )
     return errs

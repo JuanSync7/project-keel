@@ -423,3 +423,9 @@ def test_the_default_layer_needs_a_backend_and_a_package(tmp_path):
     root = _project(tmp_path / "flat", dict(_OWN, **{"src/t.py": ""}), order=_OWN_ORDER)
     findings = layer_findings(root)["findings"]
     assert len(findings) == 1 and 'add "src/t.py"' in findings[0], findings
+
+
+def test_a_deep_file_outside_src_gets_no_default_layer(tmp_path):
+    root = _project(tmp_path, dict(_OWN, **{"tools/deep/t.py": ""}), order=_OWN_ORDER)
+    findings = layer_findings(root)["findings"]
+    assert len(findings) == 1 and 'add "tools"' in findings[0], findings

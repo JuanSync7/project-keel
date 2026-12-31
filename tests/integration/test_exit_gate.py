@@ -54,6 +54,7 @@ import io
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -596,16 +597,14 @@ def exit_form_findings(
     allowed = _caught_or_expected(tree, builtins_names) | _child_exit_calls(tree)
     imports = _exit_imports(tree)
     parsers, constructors = _parser_names(tree, imports)
-    fix = "end the process through `finish(main())` (%s)" % et.HELPER
     if packaged:
         allowed |= _packaged_entry_exits(tree, imports)
-        fix = (
-            "return the status from `main` and end with `sys.exit(main())` in the "
-            '`if __name__ == "__main__":` block'
-        )
 
     def finding(node: ast.stmt | ast.expr, what: str) -> None:
-        out.append("%s:%d: %s -- %s" % (relpath, node.lineno, what, fix))
+        out.append(
+            "%s:%d: %s -- end the process through `finish(main())` (%s)"
+            % (relpath, node.lineno, what, et.HELPER)
+        )
 
     for node in cs.nodes(tree):
         if id(node) in allowed:
@@ -2120,6 +2119,26 @@ def shell_findings(root):
     }
 
 
+def _own_fix(root: str) -> Callable[[str], str]:
+    """How a finding of either gate is shown in the tree at *root*. A project
+    installs src/ without the helper, so there the fix after the defect is one
+    that needs no helper. The finding keeps its words for the baseline."""
+    if st.is_template(Path(root)):
+        return str
+
+    def say(line: str) -> str:
+        if not line.startswith("src/"):
+            return line
+        defect = line.split(" -- ", 1)[0].split("; return to ", 1)[0]
+        return (
+            "%s -- use no %s here, which an installed package lacks: raise, or "
+            "return the status to `main`, and end with `sys.exit(main())` in the "
+            '`if __name__ == "__main__":` block' % (defect, et.HELPER)
+        )
+
+    return say
+
+
 def exit_helper_red(python_findings, shell, root):
     """The red lines of the exit gate's first check over *python_findings*
     and *shell* (shell_findings' result) in the tree at *root*. The
@@ -2129,7 +2148,9 @@ def exit_helper_red(python_findings, shell, root):
     held = collections.Counter(shell["held_status"])
     rest = sorted((collections.Counter(shell["findings"]) - held).elements())
     red = expiring_tier.apply("exit-held-status", shell["held_status"], root)
-    return red + expiring_tier.apply("exit-helper", python_findings + rest, root)
+    return red + expiring_tier.apply(
+        "exit-helper", python_findings + rest, root, say=_own_fix(root)
+    )
 
 
 def test_no_process_in_the_tree_ends_outside_the_helper():
@@ -2163,5 +2184,8 @@ def test_every_member_is_named_by_a_row_and_every_row_by_a_member():
 def test_a_shared_module_never_ends_the_process():
     result = library_findings(_ROOT)
     assert result["modules"] > 0, "no shared module was judged -- zero items"
-    red = expiring_tier.apply("exit-shared-module", result["findings"], str(_ROOT))
+    root = str(_ROOT)
+    red = expiring_tier.apply(
+        "exit-shared-module", result["findings"], root, say=_own_fix(root)
+    )
     assert not red, "\n".join(red)

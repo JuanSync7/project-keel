@@ -8,6 +8,7 @@ The gate itself, test_pattern_allowlist_gate.py, ships to projects; its proof st
 the template (ADR K-0033). It also holds the counts keel ships to its own files.
 """
 
+import datetime
 import json
 import sys
 from pathlib import Path
@@ -496,3 +497,21 @@ def test_the_reviewed_ceilings_bind_the_template_alone(tmp_path: Path) -> None:
     )
     with pytest.raises(st.SourceTreeError, match="ceiling"):
         pattern_findings(_project(tmp_path / "template", sources, rows))
+
+
+def test_a_use_an_earlier_keel_recorded_still_only_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(expiring_tier, "run_today", lambda _root: datetime.date.min)
+    root = _project(tmp_path, {"api/mod.py": _USES}, template=False)
+    entry = (
+        "api/mod.py: uses re beyond its recorded count — replace text matching with "
+        "a parser or string operation; the allowlist only shrinks"
+    )
+    (root / "config/gate-baseline.json").write_text(
+        json.dumps({"commit": "v1", "checks": {"pattern-allowlist": [entry] * 2}}),
+        encoding="utf-8",
+    )
+    with pytest.warns(expiring_tier.ExpiringTierWarning) as said:
+        assert _judged(root) == []
+    assert "only shrinks" not in str(said[0].message)

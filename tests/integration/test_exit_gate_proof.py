@@ -11,6 +11,7 @@ scripts.
 
 import ast
 import collections
+import datetime
 import json
 import os
 import shutil
@@ -29,8 +30,10 @@ import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 import exit_code_table as et  # noqa: E402
 import expiring_tier  # noqa: E402
+from expiring_tier_data import CEILING  # noqa: E402
 from test_exit_gate import (  # noqa: E402
     _SH_MAX_DEPTH,
+    _own_fix,
     _sh_name_uses,
     entry_findings,
     exit_form_findings,
@@ -145,6 +148,9 @@ _GUIDE = "docs/guides/limits.md"
 _MAKEFILE = "verify:\n\tpython scripts/tool.py\n"
 
 
+_BASELINE = "config/gate-baseline.json"
+
+
 def _tree(tmp_path, tool=_GOOD, extra=None, *, template=True):
     """A tree with the real helper, one gate script, and a current table: the
     template, or a project generated from it."""
@@ -162,7 +168,11 @@ def _tree(tmp_path, tool=_GOOD, extra=None, *, template=True):
     (root / "Makefile").write_text(_MAKEFILE, encoding="utf-8")
     (root / "config" / "project.json").write_text(
         json.dumps(
-            {et.BLOCK: {et.GUIDE_KEY: _GUIDE, et.TARGET_KEY: "verify"}}, sort_keys=True
+            {
+                et.BLOCK: {et.GUIDE_KEY: _GUIDE, et.TARGET_KEY: "verify"},
+                "expiring_tier": {"baseline": _BASELINE, "expires": CEILING},
+            },
+            sort_keys=True,
         ),
         encoding="utf-8",
     )
@@ -283,10 +293,80 @@ def test_a_project_s_src_ends_with_sys_exit_in_its_entry_block_alone(
 ):
     """An installed package has no scripts/, so `finish` cannot load there."""
     root = _tree(tmp_path, extra={path: source}, template=template)
-    findings = helper_findings(root)["findings"]
+    findings = _red(root)
     assert len(findings) == red, findings
     own = path.startswith("src/") and not template
     assert all(("`sys.exit(main())`" in f) == own for f in findings), findings
+
+
+def _red(root):
+    """The first gate's red Python lines as a reader sees them."""
+    shell = {"findings": [], "held_status": []}
+    return exit_helper_red(helper_findings(root)["findings"], shell, str(root))
+
+
+_HELPED = "from exit_codes import ExitCode, fail, finish, passthrough, report\n"
+_GUARD = "\nif __name__ == '__main__':\n    "
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def main():\n    return 3\n" + _GUARD + "main()\n",
+        "def run():\n    return 3\n" + _GUARD + "run()\n",
+        "import argparse\np = argparse.ArgumentParser()\np.error('no')\n",
+        "from scripts.exit_codes import finish\n",
+        _HELPED + "\ndef main():\n    return ExitCode.OK\n" + _GUARD + "main()\n",
+        _HELPED + "\ndef main():\n    return 3\n" + _GUARD + "finish(main())\n",
+        _HELPED + "\ndef f():\n    finish(ExitCode.OK)\n",
+        _HELPED + "\ndef f():\n    return report(ExitCode.USAGE, '', 'x', 'y')\n",
+        _HELPED + "\ndef f():\n    return report(ExitCode.USAGE, 'x')\n",
+        _HELPED + "\ndef f():\n    return ExitCode.NONE_SUCH\n",
+    ],
+)
+def test_no_message_for_a_project_s_src_names_the_helper_as_the_fix(tmp_path, source):
+    root = _tree(tmp_path, extra={"src/tool/a.py": source}, template=False)
+    red = _red(root)
+    assert red
+    for line in red:
+        fix = line.split(" -- ", 1)[1]
+        assert "sys.exit(main())" in fix and "finish(" not in fix, line
+        assert "return the member" not in fix and "say what failed" not in fix, line
+
+
+def test_the_fix_a_src_entry_block_is_told_turns_it_green(tmp_path):
+    source = "import sys\n\ndef main():\n    return 3\n" + _GUARD
+    root = _tree(tmp_path, extra={"src/a.py": source + "main()\n"}, template=False)
+    assert len(_red(root)) == 1
+    (root / "src/a.py").write_text(source + "sys.exit(main())\n", encoding="utf-8")
+    assert _red(root) == []
+
+
+def test_an_exit_an_earlier_keel_recorded_under_src_still_only_warns(
+    tmp_path, monkeypatch
+):
+    root = _tree(
+        tmp_path, extra={"src/a.py": "import sys\nsys.exit(3)\n"}, template=False
+    )
+    entry = (
+        "src/a.py: `.exit` ends the process here -- end the process through "
+        "`finish(main())` (scripts/exit_codes.py)"
+    )
+    monkeypatch.setattr(expiring_tier, "run_today", lambda _root: datetime.date.min)
+    (root / _BASELINE).write_text(
+        json.dumps({"commit": "v1", "checks": {"exit-helper": [entry]}}),
+        encoding="utf-8",
+    )
+    with pytest.warns(expiring_tier.ExpiringTierWarning, match=r"sys\.exit\(main"):
+        assert _red(root) == []
+
+
+def test_a_shared_src_module_is_told_the_same_fix(tmp_path):
+    line = _own_fix(str(tmp_path))(
+        "src/a.py:3: fail is imported by src/b.py, so it must raise or return, never "
+        "end the process; return to the entry point and let it call finish"
+    )
+    assert "never end the process -- " in line and "call finish" not in line
 
 
 @pytest.mark.parametrize("usage", [1, None])

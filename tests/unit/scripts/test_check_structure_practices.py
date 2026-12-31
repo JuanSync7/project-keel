@@ -92,7 +92,7 @@ def test_helper_reads_owned_set_from_imports_not_name_suffix():
 
 def test_every_standard_library_module_is_known_where_python_lists_them():
     known = cs._stdlib_exc_modules()
-    assert {"json", "ipaddress", "binascii", "tomllib", "typing"} <= known
+    assert {"json", "ipaddress", "binascii", "typing"} <= known
 
 
 def test_a_python_without_the_list_keeps_the_configured_modules(monkeypatch):

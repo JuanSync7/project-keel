@@ -354,6 +354,11 @@ def reference_sites(
     return result
 
 
+# True of keel's own list alone. A project's baseline holds these words, so they
+# stay in the finding and `_judged` leaves them out of what a project reads.
+_SHRINKS = "; the allowlist only shrinks"
+
+
 def _pattern_inventory(root: Path) -> tuple[list[str], list[str]]:
     """Return additional references and stale entries; invalid inputs fail closed."""
     manifest = config_loader.read(str(root))
@@ -390,8 +395,7 @@ def _pattern_inventory(root: Path) -> tuple[list[str], list[str]]:
         if len(lines) > ceiling:
             additional.extend(
                 f"{path}:{line}: uses re beyond its recorded count — replace text "
-                "matching with a parser or string operation"
-                + ("; the allowlist only shrinks" if template else "")
+                f"matching with a parser or string operation{_SHRINKS}"
                 for line in lines
             )
         elif len(lines) < ceiling:
@@ -409,8 +413,15 @@ def _judged(root: Path) -> list[str]:
     with the row that allows it: apart from the findings, because its count
     would change the identity a baseline records them by."""
     additional, stale = _pattern_inventory(root)
-    red = expiring_tier.apply("pattern-allowlist", additional, str(root))
-    paths = {line.split(":", 1)[0] for line in red} if not st.is_template(root) else ()
+    if st.is_template(root):
+        return expiring_tier.apply("pattern-allowlist", additional, str(root)) + stale
+    red = expiring_tier.apply(
+        "pattern-allowlist",
+        additional,
+        str(root),
+        say=lambda line: line.removesuffix(_SHRINKS),
+    )
+    paths = {line.split(":", 1)[0] for line in red}
     sites = collections.Counter(line.split(":", 1)[0] for line in additional)
     rows = [
         "Where no parser reads the text, allow it: add this row to config/project.json "

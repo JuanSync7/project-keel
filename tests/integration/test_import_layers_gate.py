@@ -84,8 +84,9 @@ def layer_findings(root):
     default = None if st.is_template(root) else placement(_DEFAULT_LAYER, order)
     for relpath in files:
         where = placement(relpath, order)
-        if where is None and default and relpath.count("/") > 1:
-            where = (default[0], None) if relpath.startswith("src/") else None
+        packaged = relpath.startswith("src/") and relpath.count("/") > 1
+        if where is None and default and packaged:
+            where = (default[0], None)
         if where is None:
             findings.append(
                 "%s:1: no prefix in config/project.json import_layers.order holds "
