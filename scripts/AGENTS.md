@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside scripts/.
 id: scripts-agent
 created: 2026-06-17
-updated: 2026-12-29
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -23,8 +23,9 @@ These rules are **local and authoritative** for this directory. They inherit fro
   The exception is a module here that another module outside `tests/`
   imports. That set is derived, never listed here:
   `tests/integration/test_reference_drift.py` `derived_features` reads it from
-  the import graph and fails until `docs/reference/features.md` has a row for
-  each member (the `Shared script modules` section; the CONVENTIONS §2 note).
+  the import graph, and in the template it fails until `docs/reference/features.md`
+  has a row for each member (the `Shared script modules` section; the CONVENTIONS §2
+  note).
   Each shared module keeps its own rule:
   - `child_env.py` is imported from `models/`, `agents/`, `mcp/` and `evals/`
     as `scripts.child_env` because it must run under the 3.6 hook

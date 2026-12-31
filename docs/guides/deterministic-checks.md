@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -283,7 +283,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   names the file and what to write.
 - **J. Owned-exception boundary** — in `src`/`models`/`runtimes`/`agents`, no
   `raise` of an exception type imported from a foreign (non-local, non-stdlib)
-  module; wrap it in an owned error or waive with `# practice-ok: <reason>` (§18).
+  module; wrap it in an owned error or waive with `# practice-ok: <reason>` on
+  any line of the statement (§18). Python's own list says which modules are
+  standard; before 3.10 it is `tokens.stdlib_exception_modules`.
 - **K. Frozen-config gate** — a class carrying the declared marker
   (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`)
   must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen),
@@ -1017,7 +1019,9 @@ letter, make target, checker script, copier job, gate test, scripts module
 another module outside `tests/` imports, agent, MCP server, model and
 runtime adapter, workflow and skill the tree declares, each make target's row
 carries the effect label its help opens with, and every row's Limits cell is
-non-empty.
+non-empty. In a generated project both documents describe what keel shipped: a
+feature, variable or flag the project added owes no row, a setting's row covers
+what the project puts inside it, and a row that is false still fails.
 
 **Run.** `python scripts/jobs/review_docs.py [--json] [--strict] [--today YYYY-MM-DD]`
 · `make advise`
@@ -2069,6 +2073,13 @@ adapters are written by hand, not generated.
 through `tests/ci_adapters.py`, and fails an adapter that drops, adds,
 reorders or changes a step or its env, and an empty list.
 
+`ci_pipeline.github_on` holds the events the GitHub workflow starts on, as its
+`on:` maps them: every push and every pull request. A project that wants other events
+writes them in the key and in `ci.yml`. By default a push to a branch with an open pull
+request runs CI twice. `{"push": {"branches": ["main"]}, "pull_request": {}}` runs it
+once, at two costs: a push to a default branch it does not name gets no run, and
+neither does a pull request with a merge conflict.
+
 The GitHub parity judge requires workflow permissions of exactly
 `contents: read` and rejects job permission overrides.
 It requires the concurrency group `${{ github.workflow }}-${{ github.ref }}`
@@ -2379,11 +2390,11 @@ new script with its own make target.
    automatically (copier ships the real `scripts/` tree — see
    [ADR-K-0004](../adr/keel/K-0004-project-templating-copier.md)).
 4. Document it in this file.
-5. If the check reads a new setting (a JSON key, an environment variable, a
+5. In keel itself, if the check reads a new setting (a JSON key, an environment variable, a
    make variable or a command-line flag), add its row to
    `docs/reference/settings.md` in the same change;
    `tests/integration/test_reference_drift.py` fails until the row exists.
-6. Add the check's row, and its make target's row, with their limits to
+6. In keel itself, add the check's row, and its make target's row, with their limits to
    `docs/reference/features.md` in the same change; the same test fails until
    both exist.
 
@@ -2672,8 +2683,8 @@ fence-aware Markdown reader in `scripts/check_structure.py`; fenced examples
 and HTML comments supply no headings. A pass over zero documents held to a contract
 fails. Missing headings and reversed required headings name the file and repair.
 A nested tuple in a row is a group whose headings take either order, so an ADR
-may put `Alternatives considered` before `Consequences`. The `readme` row names only
-headings any project needs, because a generated project rewrites its README.
+may put `Alternatives considered` before `Consequences`. The `readme` row is owed by
+the template's README and its twin, because a generated project rewrites its README.
 
 `adr.template_contract_from`, read through `scripts/config_loader.py`, exempts
 only template-space K- ADRs numbered below 5. A project-space ADR is judged

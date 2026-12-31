@@ -471,7 +471,7 @@ decision in the tree, so a reviewer sees it.
 
 | Waiver | Where it lives | What it switches off |
 |--------|----------------|----------------------|
-| `practice-ok` | a `#` comment that names it: on the flagged Python line, or in `pyproject.toml` on any line of the flagged ruleset entry | one finding on that line of `scripts/check_practices.py`, check_J, check_K (frozen config), check_L (tensor parameters) or check_M (ruleset parity with `config/practices.json`) |
+| `practice-ok` | a `#` comment that names it: on the flagged Python line (for check_J, on any line of the `raise` statement), or in `pyproject.toml` on any line of the flagged ruleset entry | one finding on that line of `scripts/check_practices.py`, check_J, check_K (frozen config), check_L (tensor parameters) or check_M (ruleset parity with `config/practices.json`) |
 | `generic-ok` | a `#` comment that names it, on the flagged line | one answer-key finding of `scripts/check_generic.py` on that line |
 | `unattended_vars` | `config/project.json` `make_targets` | names the variables under which `WRITE_GUARD` refuses a `[write]` target; a name left out lets that caller write |
 | `gate_runner_var` | `config/project.json` `make_targets` | names the variable the gate runner sets so `WRITE_GUARD` refuses a `[write]` target |
@@ -586,7 +586,12 @@ change to a template check upstream as an issue or a pull request.
 Every keel script ends through `scripts/exit_codes.py`: `main` returns a member
 of its `ExitCode` enum and the entry line is `finish(main())`.
 `tests/integration/test_exit_gate.py` fails an exit written anywhere else.
-The one exit it accepts outside the helper is `os._exit` as a call inside the
+In a generated project, code under `src/` ends with `sys.exit(main())` as a
+statement of its `if __name__ == "__main__":` block instead: the package is
+installed without `scripts/`, so `finish` cannot load there. `main` returns the
+status, `python -m <package>` and a `[project.scripts]` entry that names `main`
+both hand it to the shell, and the gate does not judge its value.
+The one other exit it accepts outside the helper is `os._exit` as a call inside the
 child branch of a fork, because a forked child whose `exec` failed must not
 run the parent's cleanup handlers; the `os` documentation says `os._exit`
 "should normally only be used in the child process after a fork()". The gate
@@ -1077,7 +1082,7 @@ nesting or a registry without a `practices` list of objects.
 A deeply nested model reply or a nonzero corpus query raises `WalkRefused`,
 which that script reports at exit 2 (`USAGE`). An unreadable query, baseline or
 apply report, or a missing or mistyped consumed field, raises
-`ToolReportUnreadable`, reported at exit 1 (`FAILED`). A rollback failure or
+`ToolReportUnreadable`, reported at exit 1 (`FAILED`), as every stop below is. A rollback failure or
 unexplained missing `applied` verdict stops with the chunk and a warning that the tree may
 be unrestored; inspect the tree and retained journal before retrying.
 An ordinary refusal after the startup journal check that leaves no edit in the tree carries `applied: false`;
@@ -1459,6 +1464,7 @@ for the evidence about the browser runner's settings.
 | an agent CLI with `--execute` refuses with exit 2 saying `the saved run resumes on model` or `the saved run has N model call(s) left` | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run names another model (no `--model` is the registry default) or a bound below the calls the snapshot has left; a resume takes its work from the snapshot, so it would run past what this run approves | rerun with the `--model` the message names, or approve the calls left, or remove the snapshot file it names to start afresh |
 | an agent CLI with `--execute` refuses with exit 2 saying `the saved run was made for another request` and naming a field (`practice`, `practice definition`, `gate`, `root`, `max_nodes`, `max_chunks` or `execute`), or `records no request identity`; the index enforcer's `execute` and `fix_gaps` are judged before that, and refuse with `the saved run was started with` (`models.RunNotApproved`) instead | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run asks for something else than the run that made it; a resume takes its state from the snapshot, so it would continue the old request under the new one's name. A snapshot written before snapshots recorded their request has no identity and is refused the same way; `practice definition` differs when `config/practices.json` holds other text for the practice than when the run began | rerun with the value the message names for that field, or remove the snapshot file it names to start afresh |
 | an agent CLI with `--execute` refuses with exit 2 saying `another run is working from this checkpoint` | a run of the same agent on the same root has not ended; two at once would make the same edits and pay for the same model calls. The lock is the empty `.lock` file beside the snapshot under `wiki/.runtime/`, and the kernel drops it when the run ends or dies, so the file being there does not by itself mean a run holds it | wait for the other run to end, or stop it, then run again; a run that crashed is resumed at once |
+| an agent CLI with `--execute` refuses with exit 2 saying `the saved run cannot be read` | the snapshot the message names, under `wiki/.runtime/`, is damaged, lacks its state, cursor or trace, or belongs to another user; the file is kept | remove the snapshot file it names to start afresh, or run as the user who owns it |
 | an agent CLI or Stop hook with `--execute` fails with exit 1 saying `the run was stopped at its approved N model call(s)` | the run's work needed more model calls than its bound (`--max-chunks`, `--max-nodes`, or one call for triage); every call is counted, and the call past the bound is never made | rerun to resume a saved run where it stopped; if the work needs more calls, raise the flag within `agents.max_model_calls` |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error naming `agents.max_model_calls` | the server holds each question to config/project.json `agents.max_model_calls`, read at start; the shipped `0` approves no call | set the key to 1 or more and restart the server; the count is per question, and `agents.max_session_model_calls` caps what a client asking many questions spends |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error `SessionCapReached` naming `agents.max_session_model_calls` | the server process has made N of the model calls config/project.json `agents.max_session_model_calls` approves over its lifetime, and the next question may make `agents.max_model_calls` more, which would pass it; the shipped `0` admits no question | set the key to the total the server may spend and restart it; a restart starts the count at 0, so the total bounds one process, not a day |

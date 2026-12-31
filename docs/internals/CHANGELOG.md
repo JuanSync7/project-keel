@@ -709,6 +709,12 @@ version rather than a bare commit:
   A GET `/ready` route in your own `project_api.py` replaces it. One you wrote in `app.py`
   is matched after keel's: move it to `project_api.py`, or
   `tests/unit/api/test_rest_app.py` names the pair.
+- **A container image of the REST service.** With `containers` chosen, a project gets
+  `containers/Dockerfile`, its ignore file and a test that needs no Docker. The
+  image runs `serve.py` as a user that is not root, on the configured Python and port,
+  and its health check asks `/health`. Only four folders and `pyproject.toml` can enter
+  the build, and the showcase's `/api/*` stays out because it answers without a token. A
+  project with its own `containers/Dockerfile` meets a conflict there on update: `docs/guides/generate-and-upgrade.md`, "Optional surfaces", says what to do.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -868,7 +874,7 @@ version rather than a bare commit:
   names a shutdown owner, scripts/resource_limits.py `shutdown_owner`, that
   takes the first SIGTERM or SIGINT, writes `<server>: stopping on <signal>`,
   lets the calls in flight finish for `transports.serve.shutdown_grace_seconds`
-  (10), and exits 0; a second signal sends SIGKILL to the session of
+  (8), and exits 0; a second signal sends SIGKILL to the session of
   every `run_bounded` child still running, which a signal to the server never
   reaches, then ends the process by that signal (128 plus its number in a
   shell). An MCP server
@@ -1410,19 +1416,32 @@ version rather than a bare commit:
   the update leaves a conflict in `check_structure.py`: take keel's side and make
   your edit in `spawn_flow.py`. An edit to a function `check_structure.py` still
   defines stays there.
+- **The default shutdown grace is 8 seconds.** With 10, a plain `docker stop`, which
+  kills after 10, killed a REST server that still held an async or a streaming request.
+  `copier update` brings the 8 into config/project.json
+  `transports.serve.shutdown_grace_seconds` when you never edited that line, and asks you
+  to resolve a conflict when you did. To keep 10, write it back, and stop the server with
+  more time than that: `docker stop -t 15`.
 - A finding no baseline records says to fix it first, and only then that code which existed before the rule may be recorded with `make gate-baseline` until the expiry date.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 - A commit prints no warning about keel's own `changed_tests.py` and `shell_gate.py`: each says that the write is in the child process it starts, a sentence that ends check_V's *unverified* warning for a module of yours too, if it visibly starts one. The README gives the Node version as a number.
-- **The first change needs one page.** `CONTRIBUTING.md` opens with what a new
-  package needs: the module docstring, `__all__` and the commit subject, ready
-  to paste. The README sends a first reader there, and
-  `CONVENTIONS.md` is the reference. A generated README asks for your product
-  in its first line. `make new-test` creates the test before the module exists;
-  the package directory must exist.
-- **"Adopting keel" is a procedure.** The generate guide lists what to move into
-  keel's copy of each file both repositories have, names
-  `commit_subject.adoption_boundary` for the subjects of older commits, and says
-  how to back out.
+- **Three of keel's own rules no longer stop a project's own code.** In a generated
+  project a file under `src/` may use `re`; its entry block ends with
+  `sys.exit(main())`, which works from a checkout and installed; and a new
+  `src/<package>` needs no `import_layers.order` entry, because it counts as the
+  `src/backend` layer. Outside `src/`, a use of `re` prints the
+  `pattern_allowlist.allowed` entry that allows it. What a baseline records and is
+  still a finding keeps warning after the update. An entry for something these rules
+  now allow under `src/` matches no finding any more; `make gate-baseline` drops it.
+- **What a project adds owes no row in keel's reference tables.** Your own make target,
+  workflow, script, variable or flag needs no row in `docs/reference/settings.md` or
+  `features.md`, and a setting filled in the shape its row documents passes. A key no
+  row covers and a row that is false still fail. Your README's headings and layout tree
+  are yours, and `data/` in `.gitignore` is accepted.
+- **A project can choose when its CI starts.** `config/project.json`
+  `ci_pipeline.github_on` holds the events of `ci.yml`'s `on:`; change both. The default is
+  still every push and every pull request. The settings reference shows the form that runs a
+  push to a branch with an open pull request once, and its two costs.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2458,17 +2477,42 @@ version rather than a bare commit:
   build an earlier run made, which a stash or a part-staged commit (`git add -p`) brings
   back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
   directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
+- **A stop signal while the REST server starts now stops it.** One that arrived while
+  `api/rest_fastapi/project_api.py` was imported was noted and then forgotten: the server
+  started, served on, and was killed when the platform lost patience. So did one in the
+  moment before uvicorn takes the signals. The import now ends at once, uvicorn is told
+  before it starts, and `serve.py` exits 0.
 - The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
-- **A conflict message speaks of an update only when one left the conflict.**
-  A script that meets a hunk in `config/project.json` during a merge, a rebase
-  or a cherry-pick says to go on with the merge. For a document, `make check`
-  names `scripts/jobs/resolve_stamp_conflicts.py`, which keeps the later
-  `updated:` date. `copier update` ends by counting the files that still hold
-  a conflict.
-- **`make run-api` stops at once where its packages are missing** and names
-  `make setup`, instead of a traceback and a server that waits. A port in use
-  names `transports.rest.port`, and `make test-ship` in a project names
-  `make test`.
+- **`/health` answers while every worker thread is blocked.** It was a plain `def`, so it
+  waited for one of the 40 threads that plain `def` routes share: a hung database failed
+  the probe, and a platform that acts on it restarted a server that was alive. A
+  `/health` you changed in `app.py` needs the same `async def`.
+- check_J treats every standard-library module as such where Python lists them (3.10
+  and later), so an `ipaddress` or `binascii` error is not called third-party, and
+  its `# practice-ok` waiver counts on any line of the `raise`, where `make fmt` may
+  move it. check_O prints the header lines to paste, with a title made from the path,
+  and refuses the placeholder summary when it is left as it was printed.
+- **A Sphinx `docs/Makefile` passes.** Its catch-all `%:` rule, excused in
+  `make_targets.pattern_rule_exempt` as check_W asks, was then called stale by the reader
+  behind the effect tests, which walks the root Makefile alone. Both now judge an entry
+  only against the makefiles they read.
+- **An agent run that stops says so in one line.** A gated apply that may have
+  left the tree unrestored, or met a busy lock or a journal conflict, ended
+  `scripts/doc_review.py`, `scripts/refactor_practice.py` and the executing stop
+  hook in a traceback.
+  Both stops raise `ToolReportUnreadable`, still a `RuntimeError`, so each
+  command ends at exit 1 naming the chunk, the cause and what to inspect.
+- **A saved run that cannot be read is refused by name.** A damaged snapshot, or
+  one another user owns, ended the next agent run in a traceback that named no
+  file. `FileCheckpointer.load` raises `ResumeRefused` naming the snapshot and
+  its remedy, and the commands end at exit 2; the file is kept. A caller of
+  `load` that catches `JSONDecodeError` or `PermissionError` must catch
+  `ResumeRefused` instead.
+- **The showcase export no longer slows with the square of a file.** Every
+  section scanned its whole document again and every symbol parsed its whole
+  module again. Within one reading a document is scanned once and a module
+  parsed once, and a node's neighbours are found without indexing the corpus
+  again for every node.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

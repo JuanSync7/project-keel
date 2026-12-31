@@ -141,29 +141,7 @@ def is_edited(head_bytes, template_bytes):
 
 
 def _git(root, *args):
-    """git's stdout (bytes) at *root*, read-only and with filters off. Raises
-    GuardError on any failure, naming the command."""
-    try:
-        argv = review_docs.git_argv(root, "--literal-pathspecs", *args)
-        env = child_env.build_child_env()
-    except (review_docs.GitConfigError, child_env.ChildEnvError) as e:
-        raise GuardError("git %s: %s" % (args[0], e)) from e
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=root,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-        )
-    except OSError as e:
-        raise GuardError("git %s: %s" % (args[0], e)) from e
-    if proc.returncode != 0:
-        raise GuardError(
-            "git %s: %s"
-            % (" ".join(args), os.fsdecode(proc.stderr).strip() or "failed")
-        )
-    return proc.stdout
+    return review_docs.git_bytes(root, args, GuardError)
 
 
 def _z(out):
@@ -741,7 +719,7 @@ def _walk_files(full, rel):
     return sorted(entries, key=lambda e: e[1]), dirs, errors
 
 
-def _prune_reason(rel, ref, keel, why):
+def _prune_reason(rel, ref, why):
     """Why a file under a pruned path stays: absent from the template, a
     render that cannot be judged, or differing bytes."""
     if why == "absent":
@@ -847,7 +825,7 @@ def _judge_prune_one(
     keel, why = _keel_render(src, template, rel, answers)
     mode_reason = _mode_reason(template, rel, heads.get(rel))
     if keel is None or is_edited(data, keel) or mode_reason:
-        reason = _prune_reason(rel, ref, keel, why)
+        reason = _prune_reason(rel, ref, why)
         if mode_reason:
             reason = "%s; it stays until you remove it (`git rm %s`)" % (
                 mode_reason,

@@ -20,7 +20,6 @@ from ._checkpoint import (
     check_result_saved,
     initial_context,
     save_boundary,
-    save_step_done,
 )
 from ._identity import check_resume, stamp
 from .contracts import (
@@ -40,8 +39,8 @@ __all__ = ["InProcessRuntime"]
 _GATED = (WRITES, MODEL_CALL)
 _MAX_STEPS = ("runtimes", "max_steps")
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_UNSET = object()
-_INTERNAL = ("_interrupt", "_execute", "_trace")
+UNSET = object()
+INTERNAL = ("_interrupt", "_execute", "_trace")
 
 
 def configured_max_steps(root=None, *, max_steps=None):
@@ -67,17 +66,169 @@ def configured_max_steps(root=None, *, max_steps=None):
     return values[_MAX_STEPS]
 
 
-def _public(state):
+def public(state):
     """Return state without engine-internal keys (e.g. the interrupt hook)."""
-    return {k: v for k, v in state.items() if k not in _INTERNAL}
+    return {k: v for k, v in state.items() if k not in INTERNAL}
 
 
-def _rows(trace):
-    return [[t.step, t.effect, t.ran, t.skipped_reason] for t in trace]
+class EngineRun:
+    """One run as every engine does it: where it starts, the answer a resume
+    carries, what a step leaves behind, and how the run pauses or ends. An
+    engine decides only how the step bodies are run."""
 
+    def __init__(
+        self,
+        plan,
+        state,
+        *,
+        execute,
+        checkpointer,
+        run_key,
+        resume,
+        on_event,
+        identity,
+    ):
+        """Start *plan* from *state*, or from the snapshot under *run_key* when
+        *resume* is given. A resume whose *identity* differs from the one the
+        snapshot records is a ResumeRefused before any step."""
+        if checkpointer is not None:
+            # A rejected key must not be discovered after a step has spent.
+            checkpointer.where(run_key)
+        self.plan = plan
+        self.execute = execute
+        self.resumed = resume is not UNSET
+        self.trace = []
+        self._store = stamp(checkpointer, identity)
+        self._key = run_key
+        self._on_event = on_event
+        self._answer = resume
+        self._answer_waits = False
+        self.visits = 0
+        step_done = False
+        if self.resumed:
+            snap = self._saved(identity)
+            self.state = dict(snap["state"])
+            self.trace = [TraceEntry(*row) for row in snap["trace"]]
+            self.cursor = snap["cursor"]
+            self._answer_waits = snap.get("paused_step") == self.cursor
+            if self._answer_waits and self.skips(plan.step(self.cursor)):
+                raise RuntimeError(
+                    "paused step %r requires execute=True to resume" % self.cursor
+                )
+            step_done = snap.get("step_done", False)
+        else:
+            self.state = dict(state or {})
+            self.cursor = plan.entry
+        for key in INTERNAL:
+            if key in self.state:
+                raise ValueError("reserved state key %r; use a different key" % key)
+        self._initial = {} if self._store is None else initial_context(self.state)
+        if step_done:
+            # Routing may fail repeatedly; completed effects must not replay.
+            plan.step(self.cursor)
+            self.cursor = plan.next_from(self.cursor, self.state)
+            if self.cursor != END:
+                self._store.save(run_key, self._snapshot(self.state))
 
-def _objs(rows):
-    return [TraceEntry(*r) for r in rows]
+    def _saved(self, identity):
+        """The snapshot this run resumes, once *identity* may resume it."""
+        if self._store is None:
+            raise RuntimeError("resume requires a checkpointer")
+        snap = self._store.load(self._key)
+        if snap is None:
+            raise RuntimeError("no checkpoint to resume for run_key %r" % self._key)
+        where = self._store.where(self._key)
+        check_resume(snap, identity, where)
+        check_result_saved(snap, where, self.plan.name)
+        return snap
+
+    def _snapshot(self, state, **more):
+        rows = [[t.step, t.effect, t.ran, t.skipped_reason] for t in self.trace]
+        return {"cursor": self.cursor, "state": dict(state), "trace": rows, **more}
+
+    @property
+    def ended(self):
+        """Whether the cursor ends the run: at END, or where no step is named."""
+        return not self.cursor or self.cursor == END
+
+    def interrupt(self, payload):
+        """The hook a step asks for input through: the resume's answer, once."""
+        if self._answer_waits:
+            self._answer_waits = False
+            return self._answer
+        raise Pause(payload)
+
+    def skips(self, step):
+        """Whether a dry run leaves *step*'s body out."""
+        return step.effect in _GATED and not self.execute
+
+    def visit(self, max_steps):
+        """Count a visit to a step before its effects, up to *max_steps*."""
+        if self.visits >= max_steps:
+            raise RuntimeError(
+                "plan %r exceeded %d steps (cyclic plan with no exit?); "
+                "raise config/project.json `runtimes.max_steps` if the plan "
+                "is meant to run longer" % (self.plan.name, max_steps)
+            )
+        self.visits += 1
+
+    def leave(self, step, state, *, ran):
+        """Record and stream the visit to *step* that left *state*, choose its
+        successor once and save the boundary. Every step is saved, though only a
+        writes or model-call one needs it: a resume then skips cheap steps too."""
+        reason = "" if ran else "dry-run"
+        self.state = state
+        self.trace.append(
+            TraceEntry(step.name, step.effect, ran=ran, skipped_reason=reason)
+        )
+        if self._on_event is not None:
+            self._on_event(
+                {
+                    "step": step.name,
+                    "effect": step.effect,
+                    "ran": ran,
+                    "skipped_reason": reason,
+                }
+            )
+        # A conditional approval that was not asked cannot answer another
+        # step (including another visit to the same step through a cycle).
+        self._answer_waits = False
+        self.cursor = step.name
+        try:
+            self.cursor = self.plan.next_from(step.name, state)
+        except BaseException as routing_error:
+            self._save_boundary(step, error=routing_error, step_done=True)
+            raise
+        if self.cursor != END:
+            self._save_boundary(step)
+
+    def _save_boundary(self, step, *, error=None, **more):
+        if self._store is not None:
+            save_boundary(
+                self._store,
+                self._key,
+                step,
+                self._snapshot(self.state, **more),
+                self._initial,
+                executed=self.execute,
+                prior_in_run=self.resumed or self.visits > 1,
+                error=error,
+            )
+
+    def pause(self, step, state, payload):
+        """Keep the run at *step*, which asked for input with *payload*."""
+        self.cursor = step.name
+        if self._store is not None:
+            self._store.save(self._key, self._snapshot(state, paused_step=step.name))
+        return RunResult(
+            state=state, trace=tuple(self.trace), status=PAUSED, interrupt=payload
+        )
+
+    def complete(self):
+        """Drop the snapshot of a run that reached its end."""
+        if self._store is not None:
+            self._store.clear(self._key)
+        return RunResult(state=self.state, trace=tuple(self.trace), status=COMPLETED)
 
 
 def _run_step(step, state, interrupt_hook):
@@ -87,7 +238,7 @@ def _run_step(step, state, interrupt_hook):
         return step.run(state)
     items = list(step.fan_out(state))
     # Selection's reserved-key writes must not enter body state or copying.
-    for key in _INTERNAL:
+    for key in INTERNAL:
         state.pop(key, None)
     bodies = []
     for index, item in enumerate(items):
@@ -129,158 +280,36 @@ class InProcessRuntime(Runtime):
         execute=False,
         checkpointer=None,
         run_key="run",
-        resume=_UNSET,
+        resume=UNSET,
         on_event=None,
         identity=None,
     ):
         """Execute (or resume) the plan; return final state, trace, and status.
         A resume continues only the request its snapshot records: *identity*
         must equal it, else ResumeRefused before any step."""
-        if checkpointer is not None:
-            # A rejected key must not be discovered after a step has spent.
-            checkpointer.where(run_key)
-        checkpointer = stamp(checkpointer, identity)
-        resume_box = {"has": False, "value": resume}
-        step_done = False
-        if resume is not _UNSET:
-            if checkpointer is None:
-                raise RuntimeError("resume requires a checkpointer")
-            snap = checkpointer.load(run_key)
-            if snap is None:
-                raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
-            check_resume(snap, identity, checkpointer.where(run_key))
-            check_result_saved(snap, checkpointer.where(run_key), plan.name)
-            st = dict(snap["state"])
-            trace = _objs(snap["trace"])
-            current = snap["cursor"]
-            resume_box["has"] = snap.get("paused_step") == current
-            if (
-                resume_box["has"]
-                and plan.step(current).effect in _GATED
-                and not execute
-            ):
-                raise RuntimeError(
-                    "paused step %r requires execute=True to resume" % current
-                )
-            step_done = snap.get("step_done", False)
-        else:
-            st = dict(state or {})
-            trace = []
-            current = plan.entry
-
-        for key in _INTERNAL:
-            if key in st:
-                raise ValueError("reserved state key %r; use a different key" % key)
-
-        fallback_state = initial_context(st) if checkpointer is not None else {}
-
-        if step_done:
-            # Routing may fail repeatedly; completed effects must not replay.
-            plan.step(current)
-            current = plan.next_from(current, st)
-            if current != END:
-                checkpointer.save(
-                    run_key,
-                    {"cursor": current, "state": _public(st), "trace": _rows(trace)},
-                )
-
-        def _interrupt(payload):
-            if resume_box["has"]:
-                resume_box["has"] = False
-                return resume_box["value"]
-            raise Pause(payload)
-
-        steps = 0
-        while current and current != END:
-            if steps >= self.max_steps:
-                raise RuntimeError(
-                    "plan %r exceeded %d steps (cyclic plan with no exit?); "
-                    "raise config/project.json `runtimes.max_steps` if the plan "
-                    "is meant to run longer" % (plan.name, self.max_steps)
-                )
-            step = plan.step(current)
-            if step.effect in _GATED and not execute:
-                trace.append(
-                    TraceEntry(
-                        step.name, step.effect, ran=False, skipped_reason="dry-run"
-                    )
-                )
-                self._emit(
-                    on_event, step.name, step.effect, ran=False, reason="dry-run"
-                )
-            else:
-                # Each step owns a public bag; clearing it cannot erase the
-                # hook needed by the next step or change engine controls.
-                local = _public(st)
-                local["_interrupt"] = _interrupt
-                try:
-                    update = _run_step(step, local, _interrupt)
-                except Pause as p:
-                    if checkpointer is not None:
-                        checkpointer.save(
-                            run_key,
-                            {
-                                "cursor": current,
-                                "paused_step": current,
-                                "state": _public(local),
-                                "trace": _rows(trace),
-                            },
-                        )
-                    return RunResult(
-                        state=_public(local),
-                        trace=tuple(trace),
-                        status=PAUSED,
-                        interrupt=p.payload,
-                    )
-                if update:
-                    local.update(update)
-                st = _public(local)
-                trace.append(
-                    TraceEntry(step.name, step.effect, ran=True, skipped_reason="")
-                )
-                self._emit(on_event, step.name, step.effect, ran=True, reason="")
-            # A conditional approval that was not asked cannot answer another
-            # step (including another visit to the same step through a cycle).
-            resume_box["has"] = False
+        run = EngineRun(
+            plan,
+            state,
+            execute=execute,
+            checkpointer=checkpointer,
+            run_key=run_key,
+            resume=resume,
+            on_event=on_event,
+            identity=identity,
+        )
+        while not run.ended:
+            run.visit(self.max_steps)
+            step = plan.step(run.cursor)
+            if run.skips(step):
+                run.leave(step, run.state, ran=False)
+                continue
+            # Each step owns a public bag; clearing it cannot erase the
+            # hook needed by the next step or change engine controls.
+            local = {**run.state, "_interrupt": run.interrupt}
             try:
-                successor = plan.next_from(current, st)
-            except BaseException as routing_error:
-                if checkpointer is not None:
-                    save_step_done(
-                        checkpointer,
-                        run_key,
-                        step,
-                        _public(st),
-                        _rows(trace),
-                        routing_error,
-                        fallback_state,
-                        executed=execute,
-                        prior_in_run=resume is not _UNSET or steps > 0,
-                    )
-                raise
-            current = successor
-            # Durability commit point: snapshot after every step. The effect
-            # taxonomy means we only strictly need this after writes/model-call
-            # steps; snapshotting after read-only steps too is a harmless, simpler
-            # over-approximation (a resume just skips re-running cheap steps).
-            if checkpointer is not None and current != END:
-                save_boundary(
-                    checkpointer,
-                    run_key,
-                    step,
-                    {"cursor": current, "state": _public(st), "trace": _rows(trace)},
-                    fallback_state,
-                    executed=execute,
-                    prior_in_run=resume is not _UNSET or steps > 0,
-                )
-            steps += 1
-        if checkpointer is not None:
-            checkpointer.clear(run_key)
-        return RunResult(state=_public(st), trace=tuple(trace), status=COMPLETED)
-
-    @staticmethod
-    def _emit(on_event, name, effect, ran, reason):
-        if on_event is not None:
-            on_event(
-                {"step": name, "effect": effect, "ran": ran, "skipped_reason": reason}
-            )
+                update = _run_step(step, local, run.interrupt)
+            except Pause as p:
+                return run.pause(step, public(local), p.payload)
+            local.update(update or {})
+            run.leave(step, public(local), ran=True)
+        return run.complete()

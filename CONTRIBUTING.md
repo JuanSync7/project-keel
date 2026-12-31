@@ -53,8 +53,9 @@ it, not the whole file first. The loops behind the steps are
    are both a test's expected value and hardcoded in `src/`, and fails nothing.
    Genuine data belongs in a `*_data.py` registry; annotate an intentional
    literal `# generic-ok: <reason>`.
-7. New setting (a JSON key, copier question, make variable, environment
-   variable or command-line flag) → add its row to
+7. In keel itself only (a generated project owes no row for what it adds): new
+   setting (a JSON key, copier question, make variable, environment variable or
+   command-line flag) → add its row to
    `docs/reference/settings.md` in the same change;
    `tests/integration/test_reference_drift.py` fails until it has one.
    A new feature of a derived shape (a check letter, make target, checker

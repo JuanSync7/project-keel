@@ -1634,6 +1634,12 @@ KEYS = tuple(
                 "the pipeline and adapter policy tests/ci_adapters.py validates",
             ),
             _row(
+                ("ci_pipeline", "github_on"),
+                "object",
+                {"push": {}, "pull_request": {}},
+                "the events the GitHub adapter starts on, as its `on:` maps them",
+            ),
+            _row(
                 ("config_reads", "allowed"),
                 "object",
                 NONE,
@@ -2833,7 +2839,7 @@ KEYS = tuple(
             _row(
                 ("transports", "serve", "shutdown_grace_seconds"),
                 "number",
-                10,
+                8,
                 "the seconds a REST or gRPC server gives the calls in flight to "
                 "finish after a stop signal before it ends them",
                 accepts=(

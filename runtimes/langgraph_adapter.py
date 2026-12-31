@@ -12,31 +12,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, TypedDict
 
-from ._checkpoint import (
-    check_result_saved,
-    initial_context,
-    save_boundary,
-    save_step_done,
-)
-from ._identity import check_resume, stamp
-from ._inprocess import configured_max_steps
-from .contracts import (
-    COMPLETED,
-    END,
-    MODEL_CALL,
-    PAUSED,
-    WRITES,
-    Pause,
-    RunResult,
-    Runtime,
-    TraceEntry,
-)
+from ._inprocess import INTERNAL, UNSET, EngineRun, configured_max_steps, public
+from .contracts import END, WRITES, Pause, Runtime
 
 __all__ = ["LangGraphRuntime"]
-
-_GATED = (WRITES, MODEL_CALL)
-_UNSET = object()
-_INTERNAL = ("_interrupt", "_execute", "_trace")
 
 
 def _concat(old, new):
@@ -59,7 +38,11 @@ class _PlanState(TypedDict):
 
 
 class _PauseSignal(Exception):
-    """Internal: abort a LangGraph invoke when a step pauses (details in holder)."""
+    """Internal: abort a LangGraph invoke when a step pauses."""
+
+    def __init__(self, step, state, payload):
+        super().__init__("paused")
+        self.paused = (step, state, payload)
 
 
 @dataclass(frozen=True)
@@ -67,15 +50,6 @@ class _ItemError:
     """Carry a raised item error without confusing it with a returned value."""
 
     error: Exception
-
-
-def _public(bag):
-    return {k: v for k, v in bag.items() if k not in _INTERNAL}
-
-
-def _emit(on_event, name, effect, ran, reason):
-    if on_event is not None:
-        on_event({"step": name, "effect": effect, "ran": ran, "skipped_reason": reason})
 
 
 # A graph a step body runs inherits the outer call's recursion limit, so a small
@@ -111,17 +85,6 @@ class LangGraphRuntime(Runtime):
         """Cap Plan steps per invocation, using the reference engine's config."""
         self.max_steps = configured_max_steps(root, max_steps=max_steps)
 
-    def _count_step(self, plan, holder):
-        """Count a Plan visit before its effects, independently of helper nodes."""
-        steps = holder.get("steps", 0)
-        if steps >= self.max_steps:
-            raise RuntimeError(
-                "plan %r exceeded %d steps (cyclic plan with no exit?); "
-                "raise config/project.json `runtimes.max_steps` if the plan "
-                "is meant to run longer" % (plan.name, self.max_steps)
-            )
-        holder["steps"] = steps + 1
-
     def run(
         self,
         plan,
@@ -130,7 +93,7 @@ class LangGraphRuntime(Runtime):
         execute=False,
         checkpointer=None,
         run_key="run",
-        resume=_UNSET,
+        resume=UNSET,
         on_event=None,
         identity=None,
     ):
@@ -139,58 +102,18 @@ class LangGraphRuntime(Runtime):
         must equal it, else ResumeRefused before any step."""
         from langgraph.graph import StateGraph
 
-        if checkpointer is not None:
-            # A rejected key must not be discovered after a step has spent.
-            checkpointer.where(run_key)
-        checkpointer = stamp(checkpointer, identity)
-        resume_box = {"has": False, "value": resume}
-        step_done = False
-        if resume is not _UNSET:
-            if checkpointer is None:
-                raise RuntimeError("resume requires a checkpointer")
-            snap = checkpointer.load(run_key)
-            if snap is None:
-                raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
-            check_resume(snap, identity, checkpointer.where(run_key))
-            check_result_saved(snap, checkpointer.where(run_key), plan.name)
-            bag0 = dict(snap["state"])
-            trace0 = [list(r) for r in snap["trace"]]
-            entry = snap["cursor"]
-            resume_box["has"] = snap.get("paused_step") == entry
-            if resume_box["has"] and plan.step(entry).effect in _GATED and not execute:
-                raise RuntimeError(
-                    "paused step %r requires execute=True to resume" % entry
-                )
-            step_done = snap.get("step_done", False)
-        else:
-            bag0 = dict(state or {})
-            trace0 = []
-            entry = plan.entry
-        for key in _INTERNAL:
-            if key in bag0:
-                raise ValueError("reserved state key %r; use a different key" % key)
-        fallback_state = initial_context(bag0) if checkpointer is not None else {}
-
-        if step_done:
-            # A completed effect is durable even if choosing its successor fails.
-            plan.step(entry)
-            entry = plan.next_from(entry, bag0)
-            if entry != END:
-                checkpointer.save(
-                    run_key, {"cursor": entry, "state": bag0, "trace": trace0}
-                )
-        if _ends(entry):
-            if checkpointer is not None:
-                checkpointer.clear(run_key)
-            return RunResult(
-                state=bag0,
-                trace=tuple(TraceEntry(*r) for r in trace0),
-                status=COMPLETED,
-            )
-        bag0["_trace"] = trace0
-        bag0["_execute"] = execute
-
-        holder = {"resumed": resume is not _UNSET}
+        engine_run = EngineRun(
+            plan,
+            state,
+            execute=execute,
+            checkpointer=checkpointer,
+            run_key=run_key,
+            resume=resume,
+            on_event=on_event,
+            identity=identity,
+        )
+        if engine_run.ended:
+            return engine_run.complete()
         builder = StateGraph(_PlanState)
         # User names remain in state, traces and checkpoints; graph identifiers
         # occupy their own namespace so library syntax and helper nodes cannot
@@ -200,33 +123,10 @@ class LangGraphRuntime(Runtime):
         node_names = {name: "_step_%d" % i for i, name in enumerate(steps)}
         for step in steps.values():
             if step.fan_out is None:
-                builder.add_node(
-                    node_names[step.name],
-                    self._node(
-                        plan,
-                        step,
-                        checkpointer,
-                        run_key,
-                        on_event,
-                        resume_box,
-                        holder,
-                        fallback_state,
-                    ),
-                )
+                builder.add_node(node_names[step.name], self._node(engine_run, step))
             else:
-                self._add_fan_out(
-                    builder,
-                    plan,
-                    step,
-                    node_names[step.name],
-                    checkpointer,
-                    run_key,
-                    on_event,
-                    resume_box,
-                    holder,
-                    fallback_state,
-                )
-        builder.set_entry_point(node_names[entry])
+                self._add_fan_out(builder, engine_run, step, node_names[step.name])
+        builder.set_entry_point(node_names[engine_run.cursor])
         _wire(builder, plan, node_names)
         graph = builder.compile()
 
@@ -238,187 +138,74 @@ class LangGraphRuntime(Runtime):
             config = {
                 "recursion_limit": max(3 * self.max_steps + 2, _NESTED_GRAPH_STEPS)
             }
-            if resume is not _UNSET:
+            if engine_run.resumed:
                 config["max_concurrency"] = 1
-            final = graph.invoke({"bag": bag0, "collect": []}, config=config)
-        except Exception:
-            if not holder.get("paused"):
-                raise
-            if checkpointer is not None:
-                checkpointer.save(
-                    run_key,
-                    {
-                        "cursor": holder["cursor"],
-                        "paused_step": holder["cursor"],
-                        "state": holder["state"],
-                        "trace": holder["trace"],
-                    },
-                )
-            return RunResult(
-                state=holder["state"],
-                trace=tuple(TraceEntry(*r) for r in holder["trace"]),
-                status=PAUSED,
-                interrupt=holder["payload"],
-            )
+            graph.invoke({"bag": engine_run.state, "collect": []}, config=config)
+        except _PauseSignal as signal:
+            return engine_run.pause(*signal.paused)
+        return engine_run.complete()
 
-        bag = final["bag"]
-        if checkpointer is not None:
-            checkpointer.clear(run_key)
-        return RunResult(
-            state=_public(bag),
-            trace=tuple(TraceEntry(*r) for r in bag.get("_trace", [])),
-            status=COMPLETED,
-        )
-
-    def _node(
-        self,
-        plan,
-        step,
-        checkpointer,
-        run_key,
-        on_event,
-        resume_box,
-        holder,
-        fallback_state,
-    ):
+    def _node(self, run, step):
         """Wrap a normal Step as a LangGraph node (dry-run guard, HIL, checkpoint)."""
 
-        def _interrupt(payload):
-            if resume_box["has"]:
-                resume_box["has"] = False
-                return resume_box["value"]
-            raise Pause(payload)
-
         def node(state):
-            self._count_step(plan, holder)
-            bag = state["bag"]
-            execute = bag.get("_execute", False)
-            trace = list(bag.get("_trace", []))
-            if step.effect in _GATED and not execute:
-                resume_box["has"] = False
-                _emit(on_event, step.name, step.effect, ran=False, reason="dry-run")
-                new = {
-                    **bag,
-                    "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
-                }
-                nxt = _checkpoint_after(
-                    checkpointer,
-                    run_key,
-                    plan,
-                    step.name,
-                    new,
-                    new["_trace"],
-                    fallback_state,
-                    prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
-                )
-                return {"bag": new, "next_step": nxt}
-            local = _public(bag)
-            local["_interrupt"] = _interrupt
+            run.visit(self.max_steps)
+            if run.skips(step):
+                return _left(run, step, state["bag"], ran=False)
+            local = {**state["bag"], "_interrupt": run.interrupt}
             try:
-                update = step.run(local) or {}
+                update = step.run(local)
             except Pause as p:
-                holder.update(
-                    paused=True,
-                    payload=p.payload,
-                    cursor=step.name,
-                    state=_public(local),
-                    trace=trace,
-                )
-                raise _PauseSignal from p
-            new = _public(local)
-            new.update(update)
-            new.pop("_interrupt", None)
-            new["_execute"] = execute
-            new["_trace"] = trace + [[step.name, step.effect, True, ""]]
-            resume_box["has"] = False
-            _emit(on_event, step.name, step.effect, ran=True, reason="")
-            nxt = _checkpoint_after(
-                checkpointer,
-                run_key,
-                plan,
-                step.name,
-                new,
-                new["_trace"],
-                fallback_state,
-                prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
-            )
-            return {"bag": new, "next_step": nxt}
+                raise _PauseSignal(step, public(local), p.payload) from p
+            local.update(update or {})
+            return _left(run, step, public(local), ran=True)
 
         return node
 
-    def _add_fan_out(
-        self,
-        builder,
-        plan,
-        step,
-        node_name,
-        checkpointer,
-        run_key,
-        on_event,
-        resume_box,
-        holder,
-        fallback_state,
-    ):
+    def _add_fan_out(self, builder, run, step, node_name):
         """Compile a fan-out Step into dispatch -> worker (Send) -> gather nodes."""
         from langgraph.types import Send
 
         worker_name = node_name + "__worker"
         gather_name = node_name + "__gather"
 
-        def _interrupt(payload):
-            if resume_box["has"]:
-                resume_box["has"] = False
-                return resume_box["value"]
-            raise Pause(payload)
-
         def dispatch(state):
-            self._count_step(plan, holder)
+            run.visit(self.max_steps)
             # A visit owns its results even when it dispatches no workers.
-            bag = state["bag"]
-            if step.effect in _GATED and not bag.get("_execute", False):
-                return {"bag": bag, "collect": None, "items": []}
-            local = _public(bag)
-            local["_interrupt"] = _interrupt
+            if run.skips(step):
+                return {"bag": state["bag"], "collect": None, "items": []}
+            local = {**state["bag"], "_interrupt": run.interrupt}
             try:
                 items = list(step.fan_out(local))
             except Pause as p:
-                holder.update(
-                    paused=True,
-                    payload=p.payload,
-                    cursor=step.name,
-                    state=_public(local),
-                    trace=list(bag.get("_trace", [])),
-                )
-                raise _PauseSignal from p
+                raise _PauseSignal(step, public(local), p.payload) from p
             # Preserve the bag object's identity for an item that aliases the
             # items-function state; workers deepcopy state and item together.
-            for key in _INTERNAL:
+            for key in INTERNAL:
                 local.pop(key, None)
-            local["_execute"] = bag.get("_execute", False)
-            local["_trace"] = list(bag.get("_trace", []))
             return {"bag": local, "collect": None, "items": items}
 
+        def body(bag, index, item):
+            memo = {}
+            own = deepcopy(bag, memo)
+            own["item"] = deepcopy(item, memo)
+            own["index"] = index
+            return own
+
         def route(state):
-            bag = state["bag"]
             items = state["items"]
             if not items:
                 return gather_name
             if step.effect == WRITES:
                 # A pause or error must stop later bodies before they write.
-                return [Send(worker_name, {"bag": bag, "items": items})]
-            sends = []
-            for index, item in enumerate(items):
-                memo = {}
-                payload = deepcopy(bag, memo)
-                payload.pop("_execute", None)
-                payload.pop("_trace", None)
-                payload["item"] = deepcopy(item, memo)
-                payload["index"] = index
-                sends.append(Send(worker_name, {"bag": payload}))
-            return sends
+                return [Send(worker_name, {"bag": state["bag"], "items": items})]
+            return [
+                Send(worker_name, {"bag": body(state["bag"], index, item)})
+                for index, item in enumerate(items)
+            ]
 
         def run_item(bag):
-            bag["_interrupt"] = _interrupt
+            bag["_interrupt"] = run.interrupt
             try:
                 return step.run(bag)
             except Exception as error:  # noqa: BLE001 -- gather replays the first pause or error in item order
@@ -427,84 +214,34 @@ class LangGraphRuntime(Runtime):
         def worker(state):
             if step.effect != WRITES:
                 bag = state["bag"]
-                return {"collect": [[step.name, bag["index"], run_item(bag)]]}
-            results = []
-            bodies = []
-            for index, item in enumerate(state["items"]):
-                memo = {}
-                bag = deepcopy(state["bag"], memo)
-                bag.pop("_execute", None)
-                bag.pop("_trace", None)
-                bag["item"] = deepcopy(item, memo)
-                bag["index"] = index
-                bodies.append(bag)
+                return {"collect": [[bag["index"], run_item(bag)]]}
             # Validate every copy before a body can spend or write externally.
+            bodies = [
+                body(state["bag"], index, item)
+                for index, item in enumerate(state["items"])
+            ]
+            results = []
             for index, bag in enumerate(bodies):
                 result = run_item(bag)
-                results.append([step.name, index, result])
+                results.append([index, result])
                 if isinstance(result, _ItemError):
                     break
             return {"collect": results}
 
         def gather(state):
             bag = state["bag"]
-            execute = bag.get("_execute", False)
-            trace = list(bag.get("_trace", []))
-            if step.effect in _GATED and not execute:
-                resume_box["has"] = False
-                _emit(on_event, step.name, step.effect, ran=False, reason="dry-run")
-                new = {
-                    **bag,
-                    "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
-                }
-                nxt = _checkpoint_after(
-                    checkpointer,
-                    run_key,
-                    plan,
-                    step.name,
-                    new,
-                    new["_trace"],
-                    fallback_state,
-                    prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
-                )
-                return {"bag": new, "next_step": nxt}
-            mine = [
-                (idx, res)
-                for (nm, idx, res) in state.get("collect", [])
-                if nm == step.name
-            ]
-            mine.sort(key=lambda pair: pair[0])
-            for _, result in mine:
-                if not isinstance(result, _ItemError):
-                    continue
-                error = result.error
-                if isinstance(error, Pause):
-                    holder.update(
-                        paused=True,
-                        payload=error.payload,
-                        cursor=step.name,
-                        state=_public(bag),
-                        trace=trace,
-                    )
-                    raise _PauseSignal from error
-                raise error
-            update = {step.name: [res for _, res in mine]}
-            new = dict(bag)
-            new.update(update)
-            new["_trace"] = trace + [[step.name, step.effect, True, ""]]
-            resume_box["has"] = False
-            _emit(on_event, step.name, step.effect, ran=True, reason="")
-            nxt = _checkpoint_after(
-                checkpointer,
-                run_key,
-                plan,
-                step.name,
-                new,
-                new["_trace"],
-                fallback_state,
-                prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
-            )
-            return {"bag": new, "next_step": nxt}
+            if run.skips(step):
+                return _left(run, step, bag, ran=False)
+            mine = sorted(state.get("collect", []), key=lambda pair: pair[0])
+            results = [result for _, result in mine]
+            for result in results:
+                if isinstance(result, _ItemError):
+                    if isinstance(result.error, Pause):
+                        raise _PauseSignal(
+                            step, public(bag), result.error.payload
+                        ) from result.error
+                    raise result.error
+            return _left(run, step, public({**bag, step.name: results}), ran=True)
 
         builder.add_node(node_name, dispatch)
         builder.add_node(worker_name, worker)
@@ -517,38 +254,10 @@ class LangGraphRuntime(Runtime):
         # re-homes the plan edges whose src == step.name onto the gather node).
 
 
-def _checkpoint_after(
-    checkpointer, run_key, plan, name, bag, new_trace, initial_state, *, prior_in_run
-):
-    """Route once and save the boundary through the completed-effect fallback."""
-    post = _public(bag)
-    try:
-        nxt = plan.next_from(name, post)
-    except BaseException as routing_error:
-        if checkpointer is not None:
-            save_step_done(
-                checkpointer,
-                run_key,
-                plan.step(name),
-                post,
-                new_trace,
-                routing_error,
-                initial_state,
-                executed=bag.get("_execute", False),
-                prior_in_run=prior_in_run,
-            )
-        raise
-    if checkpointer is not None and nxt != END:
-        save_boundary(
-            checkpointer,
-            run_key,
-            plan.step(name),
-            {"cursor": nxt, "state": post, "trace": new_trace},
-            initial_state,
-            executed=bag.get("_execute", False),
-            prior_in_run=prior_in_run,
-        )
-    return nxt
+def _left(run, step, bag, *, ran):
+    """Leave *step*, and the graph state the next node starts from."""
+    run.leave(step, bag, ran=ran)
+    return {"bag": bag, "next_step": run.cursor}
 
 
 def _ends(name):

@@ -1812,6 +1812,9 @@ def test_a_pattern_exemption_belongs_to_its_makefile(repo, monkeypatch, nested):
     bodies = (_OK, _PATTERN) if nested else (_PATTERN, _OK)
     policy = _policy(pattern_rule_exempt={name: {"reason": "reviewed", "count": 1}})
     assert _nested(repo, monkeypatch, *bodies, policy) == []
+    # The effect sweep's reader accepts the entry check_W accepts.
+    _effects, diagnostics = cs.target_effects(str(repo))
+    assert diagnostics == []
 
 
 @pytest.mark.parametrize("nested", [False, True])

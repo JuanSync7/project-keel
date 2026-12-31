@@ -181,20 +181,19 @@ def _landed_files(
             field(name, kind)
     recovered_paths = field("recovered", list, str)
     if res.get("journal_conflict") or res.get("lock_busy"):
-        raise RuntimeError(
-            "apply_refactor journal conflict or lock busy: %s"
-            % res.get(
-                "error", "inspect the configured journal and lock before retrying"
-            )
+        raise tool_reports.ToolReportUnreadable(
+            "apply_refactor stopped at a journal conflict or lock busy",
+            "chunk %s: %s" % (chunk_id, res.get("error", "no cause reported")),
+            "inspect the configured journal and lock, then rerun",
         )
     # Missing verdicts include failed restores: no later chunk is safe.
     if "applied" not in res or (
         isinstance(res.get("error"), str) and res["error"].startswith("RollbackError:")
     ):
-        raise RuntimeError(
-            "apply_refactor stopped on chunk %s: tree may be unrestored; "
-            "inspect the tree and retained journal before retrying: %s"
-            % (chunk_id, res.get("error", "missing applied verdict"))
+        raise tool_reports.ToolReportUnreadable(
+            "apply_refactor stopped on chunk %s: tree may be unrestored" % chunk_id,
+            res.get("error", "missing applied verdict"),
+            "inspect the tree and retained journal, then rerun",
         )
     landed = field("applied", bool)
     for recovered in recovered_paths:

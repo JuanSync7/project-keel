@@ -1,0 +1,4 @@
+- **`/health` answers while every worker thread is blocked.** It was a plain `def`, so it
+  waited for one of the 40 threads that plain `def` routes share: a hung database failed
+  the probe, and a platform that acts on it restarted a server that was alive. A
+  `/health` you changed in `app.py` needs the same `async def`.

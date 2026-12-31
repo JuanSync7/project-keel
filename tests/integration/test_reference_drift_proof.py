@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 import test_reference_drift as gate  # noqa: E402
 from test_doc_drift import (  # noqa: E402
     _TWIN_SUFFIX,
@@ -39,25 +40,31 @@ from test_doc_drift_proof import _TEMPLATE_ONLY, _span_names  # noqa: E402
 from test_reference_drift import (  # noqa: E402
     _ALWAYS,
     _CHOICES_KEY,
+    _CLI_HEADING,
     _COLUMNS,
     _DEFAULT_KEY,
+    _DYNAMIC,
+    _ENV_HEADING,
     _FEATURE_KEY,
+    _GATE_TEST_GROUP,
     _JINJA_EXPR,
     _JSON_SUFFIX,
     _LIST_ELEMENT,
     _MAINTAINERS,
     _MAKE_HEADING,
     _MAKE_KEY,
+    _SHARED_GROUP,
     _SHIPS_CLAUSE,
+    _SHIPS_FORMS,
     _SIZE_UNITS,
     _WHEN,
     _WILDCARD,
     _all_rows,
-    _assert_ships_twin,
     _choice_values,
     _compiled,
     _covers,
     _default_span,
+    _expected_default,
     _feature_rows,
     _first_span,
     _is_bool,
@@ -66,8 +73,13 @@ from test_reference_drift import (  # noqa: E402
     _names,
     _ships,
     answers_valid,
+    cli_findings,
+    cli_flags,
+    cli_readers,
     complete_answers,
     copier_questions,
+    env_findings,
+    env_readers,
     env_unjudged,
     feature_findings,
     gate_tests,
@@ -75,12 +87,15 @@ from test_reference_drift import (  # noqa: E402
     json_heading_findings,
     json_key_paths,
     json_row_findings,
+    make_findings,
+    make_variables,
     row_covers,
     row_segments,
     section_rows,
     shared_script_modules,
     ships_claim,
     ships_findings,
+    ships_for_paths,
     ships_value_findings,
     size_unit_findings,
 )
@@ -845,3 +860,341 @@ def test_settings_generic_site_count_drift_is_red(tmp_path, sites):
     assert len(found) == 2, found
     assert "scripts/child.py:2:" in found[0]
     assert "scripts/child.py:3:" in found[1]
+
+
+def ships_grammar_findings(doc, rows, questions):
+    """Each Ships cell is `always`, `keel maintainers only` or a `when` clause
+    `ships_claim` reads (`when <question>[=<value>]`, `!=<value>`, or `is
+    [not] <value>`, two joined by ` and `); where copier.yml is readable (*questions* not None) the
+    question is one it asks and the value one it offers."""
+    findings = []
+    for row in rows:
+        cell = _ships(row)
+        if cell in (_ALWAYS, _MAINTAINERS):
+            continue
+        clauses = cell.replace("`", "").strip().split(" and ")
+        clauses[1:] = [_WHEN + clause for clause in clauses[1:]]
+        if not all(_SHIPS_CLAUSE.match(clause) for clause in clauses):
+            findings.append(
+                "%s: row `%s` says Ships %r; write always, %s, %s"
+                % (doc, row["key"], row["Ships"], _MAINTAINERS, _SHIPS_FORMS)
+            )
+        elif questions is not None:
+            claim = ships_claim(cell, questions)
+            if isinstance(claim, str):
+                findings.append(
+                    "%s: row `%s` says Ships %r: %s"
+                    % (doc, row["key"], row["Ships"], claim)
+                )
+    return findings
+
+
+def test_every_gate_test_and_shared_script_module_has_a_row(features, derived):
+    doc, _text = features
+    readers, labels, counts = derived
+    rows, _ = _feature_rows(features)
+    groups = {_GATE_TEST_GROUP: gate_tests(_ROOT)}
+    groups[_SHARED_GROUP] = shared_script_modules(_ROOT)
+    base = len(feature_findings(doc, rows, readers, labels, exhaustive=True))
+    for group, members in sorted(groups.items()):
+        assert members, "no %s derived from the tree -- zero items" % group
+        assert counts.get(group) == len(members), (group, counts.get(group))
+        assert members <= set(readers), sorted(members - set(readers))
+        # Twin: a member whose row is dropped is exactly one more finding.
+        victim = sorted(members)[0]
+        dropped = [r for r in rows if r["key"] != victim]
+        assert len(dropped) == len(rows) - 1, "%s has no row to drop" % victim
+        found = feature_findings(doc, dropped, readers, labels, exhaustive=True)
+        assert len(found) == base + 1, found
+
+
+def test_every_ships_cell_is_well_formed(features):
+    doc, _text = features
+    rows, findings = _feature_rows(features)
+    questions = copier_questions(_ROOT)
+    findings += ships_grammar_findings(doc, rows, questions)
+    assert not findings, "\n".join(findings)
+    victim = rows[0]["key"]
+    broken = [dict(r, Ships="sometimes") if r["key"] == victim else r for r in rows]
+    said = ships_grammar_findings(doc, broken, questions)
+    assert len(said) == 1
+    # The finding names every form the reader takes, so the fix it asks for
+    # is one the reader accepts.
+    for form in ("[=<value>]", "!=<value>", "is [not] <value>"):
+        assert form in said[0], said
+    if questions is not None:
+        unasked = sorted(questions)[0] + "_unasked"
+        assert unasked not in questions
+        wrong = [
+            dict(r, Ships=_WHEN + unasked) if r["key"] == victim else r for r in rows
+        ]
+        assert len(ships_grammar_findings(doc, wrong, questions)) == 1
+        # Twin: a value the question does not offer.
+        offered = next(
+            n for n, spec in sorted(questions.items()) if _choice_values(spec)
+        )
+        unoffered = "%s-unoffered" % _choice_values(questions[offered])[0]
+        wrong = [
+            dict(r, Ships="%s%s=%s" % (_WHEN, offered, unoffered))
+            if r["key"] == victim
+            else r
+            for r in rows
+        ]
+        assert len(ships_grammar_findings(doc, wrong, questions)) == 1
+
+
+def test_a_drifted_make_variable_row_is_one_finding(settings, sections):
+    doc, _text = settings
+    assigned, referenced = make_variables(_ROOT)
+    rows, _ = section_rows(doc, sections, _MAKE_HEADING)
+    victim = sorted(referenced - set(assigned))[0]
+    dropped = [r for r in rows if r["key"] != victim]
+    assert len(make_findings(doc, dropped, assigned, referenced, exhaustive=True)) == 1
+    unknown = "%s_UNSET" % victim
+    assert unknown not in set(assigned) | referenced
+    extra = dict(
+        next(r for r in rows if r["key"] == victim), key=unknown, Ships=_ALWAYS
+    )
+    assert (
+        len(make_findings(doc, [*rows, extra], assigned, referenced, exhaustive=True))
+        == 1
+    )
+    soft = sorted(n for n, ops in assigned.items() if any(op == "?=" for op, _ in ops))[
+        0
+    ]
+    broken = [dict(r, Default="`changed`") if r["key"] == soft else r for r in rows]
+    assert len(make_findings(doc, broken, assigned, referenced, exhaustive=True)) == 1
+
+
+def _assert_ships_twin(doc, heading, rows, readers, inventory):
+    """Twin: the first row whose readers do not all ship, claimed always."""
+    questions = copier_questions(_ROOT)
+    conditions = inventory["exclude_conditions"]
+    victim = next(
+        r
+        for r in rows
+        if r["key"] in readers
+        and ships_for_paths(readers[r["key"]], conditions, questions)[0] != _ALWAYS
+    )
+    flipped = [dict(r, Ships=_ALWAYS) if r is victim else r for r in rows]
+    found = ships_findings(doc, heading, flipped, readers, conditions, questions)
+    assert len(found) == 1, found
+
+
+def test_a_drifted_environment_row_is_one_finding(
+    settings, sections, inventory, manifest
+):
+    doc, _text = settings
+    readers = env_readers(_ROOT, manifest)
+    rows, _ = section_rows(doc, sections, _ENV_HEADING)
+    victim = sorted(readers)[0]
+    dropped = [r for r in rows if r["key"] != victim]
+    assert len(env_findings(doc, dropped, readers, exhaustive=True)) == 1
+    # Twin: a row no reader names is a finding until its Type says `dynamic`.
+    unread = "%s_UNREAD" % victim
+    assert unread not in readers
+    extra = dict(
+        next(r for r in rows if r["key"] == victim),
+        key=unread,
+        Type="string",
+        Ships=_ALWAYS,
+    )
+    assert len(env_findings(doc, [*rows, extra], readers, exhaustive=True)) == 1
+    extra["Type"] = "string; %s" % _DYNAMIC
+    assert env_findings(doc, [*rows, extra], readers, exhaustive=True) == []
+    _assert_ships_twin(doc, _ENV_HEADING, rows, readers, inventory)
+
+
+def test_a_drifted_flag_row_is_one_finding(settings, sections, inventory):
+    doc, _text = settings
+    flags, _ = cli_flags(_ROOT)
+    rows, _ = section_rows(doc, sections, _CLI_HEADING)
+    victim = sorted(flags)[0]
+    dropped = [r for r in rows if r["key"] != victim]
+    assert len(cli_findings(doc, dropped, flags, exhaustive=True)) == 1
+    _assert_ships_twin(doc, _CLI_HEADING, rows, cli_readers(flags), inventory)
+    unknown = "%s-undeclared" % victim
+    assert unknown not in flags
+    extra = dict(
+        next(r for r in rows if r["key"] == victim), key=unknown, Ships=_ALWAYS
+    )
+    assert len(cli_findings(doc, [*rows, extra], flags, exhaustive=True)) == 1
+    computed = sorted(k for k, v in flags.items() if _expected_default(v) == "")[0]
+    blank = [dict(r, Default="—") if r["key"] == computed else r for r in rows]
+    assert len(cli_findings(doc, blank, flags, exhaustive=True)) == 1
+    bare = sorted(k for k, v in flags.items() if v is None)[0]
+    claimed = [dict(r, Default="`x`") if r["key"] == bare else r for r in rows]
+    assert len(cli_findings(doc, claimed, flags, exhaustive=True)) == 1
+    literal = sorted(k for k, v in flags.items() if _expected_default(v))[0]
+    broken = [dict(r, Default="`changed`") if r["key"] == literal else r for r in rows]
+    assert len(cli_findings(doc, broken, flags, exhaustive=True)) == 1
+
+
+# What each setting that ships empty may hold, in the shape its own row in
+# docs/reference/settings.md documents.
+_REASON = "a reason"
+_FILLED = {
+    "config/project.json": {
+        "canary.answer_sets.default": {"showcase": False},
+        "changelog_fragments.categories": ["added"],
+        "child_env.credentialed_values": {"HTTPS_PROXY": _REASON},
+        "ci_pipeline.github_on.pull_request": {"branches": ["main"]},
+        "ci_pipeline.github_on.push": {"branches": ["main"]},
+        "defence_record.exempt": {"docs/design/old.md": _REASON},
+        "dependency_audit.accepted": {
+            "react-vite": {
+                "GHSA-2222-3333-4444": {
+                    "package": "left-pad",
+                    "reason": _REASON,
+                    "review_by": "2027-01-31",
+                }
+            }
+        },
+        "derived_files": {
+            "totals": {
+                "build": ["scripts/totals.py"],
+                "outputs": ["docs/totals.txt"],
+                "check": ["scripts/totals.py --check"],
+            }
+        },
+        "document_kinds.extra": {"runbook": {"homes": ["ops"], "statuses": ["draft"]}},
+        "document_kinds.extra_homes": {"spec": ["ops"]},
+        "e2e.apps": {
+            "admin": {
+                "dir": "api/admin",
+                "app": "serve:app",
+                "factory": False,
+                "kind": "fastapi-openapi",
+            }
+        },
+        "e2e.exempt": {"rest GET /health": _REASON},
+        "e2e.server.env": {"SHOP_REGION": "eu"},
+        "e2e.server.secret_env": ["SHOP_TOKEN"],
+        "evals.live.model_options": {"model": "gpt-4o-mini"},
+        "format_owners.reasons": {"exit-codes": _REASON},
+        "launcher.credentials": {"sim": {"model_adapter": None, "names": ["SIM_KEY"]}},
+        "launcher.local_only": {"sim": _REASON},
+        "make_targets.effect_proof_timeouts": {"trace": 60},
+        "make_targets.empty_test_selections": {"smoke": _REASON},
+        "make_targets.pattern_rule_exempt": {
+            "docs/Makefile:%": {"reason": _REASON, "count": 1}
+        },
+        "make_targets.write_shape_exempt": {"publish-docs": _REASON},
+        "make_targets.write_shapes": ["-ship"],
+        "models.allowed_hosts.openai-compatible": ["models.example.com"],
+        "models.options": {"claude-code-headless": {"model": "claude-opus-4-8"}},
+        "reference_fragments.sets": [
+            {"output": "docs/a.md", "head": "docs/a.d/head.part", "folder": "docs/a.d"}
+        ],
+        "secrets.scanner.exclusions": {"tests/fake.txt": {"generic-api-key": _REASON}},
+        "shell.excluded_paths": {"ops/vendor": _REASON},
+        "status_transitions.exempt": {"docs-old": _REASON},
+        "structure.excluded_trees": {"ops/vendor": _REASON},
+        "structure.extra_toplevel": ["hardware"],
+        "test_quality.realness.exempt": {"tests/unit/test_a.py::test_a": _REASON},
+        "tests.isolation.exempt.network": {"tests/unit/test_a.py::test_a": _REASON},
+        "tests.isolation.exempt.stores": {"tests/unit/test_a.py::test_a": _REASON},
+        "tests.isolation.exempt.writes": {"tests/unit/test_a.py::test_a": _REASON},
+        "tests.isolation.stores": ["var/store"],
+        "tests.ship_set": ["tests/unit/test_a.py"],
+        "traceability.gaps": {"REQ-0001": _REASON},
+        "transports.rest.cors_origins": ["https://shop.example.com"],
+    },
+    "config/practices.json": {},
+}
+
+
+def _put(data, key, value):
+    *parents, last = key.split(".")
+    for parent in parents:
+        data = data[parent]
+    data[last] = value
+
+
+def _empty_keys(data):
+    """The dotted key of every empty object and list in *data*."""
+    found = set()
+
+    def walk(node, prefix):
+        if isinstance(node, dict):
+            items = [(k, v) for k, v in node.items() if k != "_comment"]
+            if not items:
+                found.add(".".join(prefix))
+            for key, value in items:
+                walk(value, (*prefix, key))
+        elif node == []:
+            found.add(".".join(prefix))
+
+    walk(data, ())
+    return found
+
+
+def test_every_setting_that_ships_empty_may_be_filled_as_documented(settings, sections):
+    """A project that uses a setting the way its row says owes no further row.
+    The table above is held to the empty settings, so a new one needs its shape."""
+    doc, _text = settings
+    questions = copier_questions(_ROOT)
+    rendered = _render_manifest(complete_answers(questions, {}), _twin_source())
+    sources = {
+        "config/project.json": rendered,
+        "config/practices.json": json.loads(
+            (_ROOT / "config" / "practices.json").read_text(encoding="utf-8")
+        ),
+    }
+    for heading, source in sources.items():
+        assert set(_FILLED[heading]) == _empty_keys(source), heading
+        rows, errs = section_rows(doc, sections, heading)
+        assert not errs, errs
+        for key, value in _FILLED[heading].items():
+            _put(source, key, value)
+        config_loader.resolve(source, _loader_rows(_FILLED[heading]), heading)
+        paths = json_key_paths(source)
+        assert json_row_findings(doc, heading, rows, paths, exhaustive=False) == []
+        # A misspelt key at the top, and one beside the rows of a block's fields.
+        for typo in (("no_such_block", "key"), ("layers", "app", "pth")):
+            found = json_row_findings(
+                doc, heading, rows, paths | {typo}, exhaustive=False
+            )
+            assert len(found) == 1 and ".".join(typo) in found[0], found
+
+
+def _loader_rows(keys):
+    return config_loader.rows(
+        *(k.path for k in config_loader.KEYS if ".".join(k.path) in keys)
+    )
+
+
+def test_what_a_project_adds_owes_no_row(
+    settings, sections, manifest, features, derived
+):
+    """The template owes a row for each variable, flag and feature; a project's
+    own are its own, and a row that is false is still a finding there."""
+    doc, _text = settings
+    assigned, referenced = make_variables(_ROOT)
+    readers, flags = env_readers(_ROOT, manifest), cli_flags(_ROOT)[0]
+    rows = {
+        h: section_rows(doc, sections, h)[0]
+        for h in (_MAKE_HEADING, _ENV_HEADING, _CLI_HEADING)
+    }
+    catalogue, _ = _feature_rows(features)
+    found = {
+        owed: [
+            make_findings(
+                doc, rows[_MAKE_HEADING], assigned, referenced | {"STOCK_FILE"}, owed
+            ),
+            env_findings(
+                doc, rows[_ENV_HEADING], {**readers, "SHOP_REGION": {"x.yml"}}, owed
+            ),
+            cli_findings(doc, rows[_CLI_HEADING], {**flags, "x.py --shop": None}, owed),
+            feature_findings(
+                features[0],
+                catalogue,
+                {**derived[0], "make stock": ["Makefile"]},
+                {**derived[1], "make stock": "[read]"},
+                owed,
+            ),
+        ]
+        for owed in (True, False)
+    }
+    assert [len(f) for f in found[True]] == [1, 1, 1, 1], found[True]
+    assert found[False] == [[], [], [], []]

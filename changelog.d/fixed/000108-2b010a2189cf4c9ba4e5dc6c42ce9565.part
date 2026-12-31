@@ -1,0 +1,5 @@
+- **The showcase export no longer slows with the square of a file.** Every
+  section scanned its whole document again and every symbol parsed its whole
+  module again. Within one reading a document is scanned once and a module
+  parsed once, and a node's neighbours are found without indexing the corpus
+  again for every node.

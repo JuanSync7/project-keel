@@ -5,6 +5,7 @@ layer: backend
 summary: Tests the code behind the showcase site through its public functions, with an in-memory corpus. Two tests read real documents: the checks and the features it shows must match their catalogues.
 """
 
+import ast
 import json
 import os
 import re
@@ -271,6 +272,88 @@ def test_symbol_uses_last_definition_docstring(tmp_path, definition, documented)
         **_RULES,
     )
     assert model.markdown("run") == ("implementation" if documented else "second stub")
+
+
+@pytest.mark.parametrize("fields", [{}, {"title": None}])
+def test_a_symbol_with_no_name_shows_no_docstring(tmp_path, fields):
+    """The module's own docstring is another node's."""
+    (tmp_path / "m.py").write_text('"""\nvisibility: internal\n"""\n', "utf-8")
+    node = {"node_id": "s", "kind": "symbol", "path": "m.py", "visibility": "internal"}
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus={"leave_out": [], "nodes": [{**node, **fields}]},
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+        **_RULES,
+    )
+    assert model.markdown("s") == ""
+
+
+def test_one_reading_works_a_file_out_once_for_all_its_nodes(tmp_path):
+    """The export asks for every section of a document and every symbol of a
+    module inside one reading: a scan or a parse for each one made its cost grow
+    with the square of the file."""
+    front = "---\nvisibility: internal\n---\n"
+    parts = ["## part %d\n\nbody %d\n" % (n, n) for n in range(5)]
+    (tmp_path / "README.md").write_text(front + "".join(parts), "utf-8")
+    (tmp_path / "m.py").write_text(
+        '"""\ntitle: m\nsummary: s\nvisibility: internal\n"""\n'
+        + "".join('def f%d():\n    """doc %d"""\n' % (n, n) for n in range(5)),
+        "utf-8",
+    )
+    sections = {
+        "README.md#%d" % n: ("section", "README.md", 1 + 3 * n) for n in range(5)
+    }
+    symbols = {"f%d" % n: ("symbol", "m.py", 0) for n in range(5)}
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus={
+            "leave_out": [],
+            "nodes": [
+                {
+                    "node_id": node,
+                    "kind": kind,
+                    "path": path,
+                    "anchor": node,
+                    "lineno": line,
+                    "visibility": "internal",
+                }
+                for node, (kind, path, line) in {**sections, **symbols}.items()
+            ],
+        },
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+        **_RULES,
+    )
+    worked: list[str] = []
+    indexed: list[int] = []
+
+    def count(frame: FrameType, event: str, _arg: object) -> None:
+        if event == "call":
+            if frame.f_code.co_name == "_index":
+                indexed.append(len(frame.f_locals["corpus"]["nodes"]))
+            code = frame.f_code
+            if code.co_name == "parse" and code.co_filename == ast.__file__:
+                worked.append("parse")
+            if frame.f_locals.get("heading_levels") is not None:
+                worked.append("scan")
+
+    with model.reading():
+        # Judging m.py parses it too, for the level its header states.
+        assert model.markdown("f0") == "doc 0"
+        previous = sys.getprofile()
+        sys.setprofile(count)
+        try:
+            texts = [model.markdown(node) for node in [*sections, *symbols]]
+            assert all(model.node(node) for node in sections)
+        finally:
+            sys.setprofile(previous)
+    assert texts == [part.strip() for part in parts] + ["doc %d" % n for n in range(5)]
+    assert worked == ["scan"]
+    # A node with no neighbour is looked up among itself, not the whole corpus.
+    assert indexed == [1] * len(sections)
 
 
 @pytest.mark.parametrize("accessor", ["features", "principles", "llms_index"])

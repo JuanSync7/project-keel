@@ -22,13 +22,15 @@ from runtimes import (  # noqa: E402
     READ_ONLY,
     WRITES,
     Edge,
+    MemoryCheckpointer,
     Pause,
     Plan,
     Step,
+    TraceEntry,
     get_runtime,
     interrupt,
 )
-from runtimes.langgraph_adapter import _concat  # noqa: E402
+from runtimes.langgraph_adapter import UNSET, EngineRun, _concat  # noqa: E402
 
 import optional_deps  # noqa: E402
 
@@ -39,6 +41,38 @@ pytestmark = pytest.mark.unit
 # This test must therefore hold on a default install too.
 
 _PAYLOAD = {"q": "approve?", "gaps": ["g1"]}
+_SEED = TraceEntry("seed", READ_ONLY, ran=True, skipped_reason="")
+
+
+def _engine_run(step: Step, *, execute: bool = True, **answer: Any) -> Any:
+    """A real run of the one *step*, resumed from its pause to be given
+    ``resume=`` as the answer when that is passed."""
+    plan = Plan("fan", step.name, (step,), (Edge(step.name, END),))
+    kept: dict[str, Any] = {
+        "execute": execute,
+        "checkpointer": MemoryCheckpointer(),
+        "run_key": "run",
+        "on_event": None,
+        "identity": {},
+    }
+    run = EngineRun(plan, {}, resume=UNSET, **kept)
+    if answer:
+        run.pause(step, {}, None)
+        run = EngineRun(plan, {}, **kept, **answer)
+    return run
+
+
+def _paused(raised: Any, run: Any) -> dict[str, Any]:
+    """What the signal *raised* hands the caller of the paused *run*."""
+    result = run.pause(*raised.value.paused)
+    assert result.status == "paused"
+    return {
+        "visits": run.visits,
+        "payload": result.interrupt,
+        "cursor": run.cursor,
+        "state": result.state,
+        "trace": list(result.trace),
+    }
 
 
 @pytest.mark.parametrize("fan_out", [False, True], ids=["ordinary", "fan-out"])
@@ -142,34 +176,31 @@ def test_a_small_plan_cap_does_not_limit_a_graph_a_step_runs() -> None:
     assert result.state["n"] == visits
 
 
-def _fire_pause_node() -> tuple[Exception, dict[str, Any]]:
+def _fire_pause_node() -> tuple[Any, Any]:
     """Drive the adapter's node wrapper through a human-in-the-loop pause.
 
-    Returns ``(raised, holder)``. The pause -> internal-signal conversion is the
-    one `raise` inside an `except` clause in this adapter, and it is unreachable
-    from `Runtime.run` (the signal is always swallowed into a PAUSED RunResult),
-    so the wrapper is driven directly — via the *public* runtime object.
+    Returns ``(raised, run)``. The pause -> internal-signal conversion is
+    unreachable from `Runtime.run` (the signal is always swallowed into a PAUSED
+    RunResult), so the wrapper is driven directly, from the *public* runtime
+    object.
     """
-    holder: dict[str, Any] = {}
     step = Step(
         name="ask", effect=READ_ONLY, run=lambda state: interrupt(state, _PAYLOAD)
     )
-    node = cast(Any, get_runtime("langgraph"))._node(
-        None, step, None, "run", None, {"has": False, "value": None}, holder, {}
-    )
+    run = _engine_run(step)
+    node = cast(Any, get_runtime("langgraph"))._node(run, step)
     with pytest.raises(Exception) as excinfo:  # noqa: PT011 - signal type is private
-        node({"bag": {"_execute": True}})
-    return excinfo.value, holder
+        node({"bag": {}})
+    return excinfo, run
 
 
 def test_the_pause_signal_keeps_the_pause_as_its_explicit_cause() -> None:
     """`raise ... from p`: the Pause that triggered the abort stays attached.
 
-    Without it the signal escaping (holder never set — the bug path this
-    diagnostic exists for) reaches the operator stripped of the step that
+    Without it a signal that escapes reaches the operator stripped of the step that
     paused, which is exactly what the `exception-chaining` practice forbids.
     """
-    raised, _ = _fire_pause_node()
+    raised = _fire_pause_node()[0].value
     assert isinstance(raised.__cause__, Pause), (
         "the adapter's pause signal dropped its cause: __cause__=%r "
         "(exception-chaining is a gate-tier practice; use `raise ... from p`)"
@@ -180,10 +211,9 @@ def test_the_pause_signal_keeps_the_pause_as_its_explicit_cause() -> None:
 
 def test_the_pause_signal_still_hands_the_pause_to_the_caller() -> None:
     """Non-regression: chaining must not disturb the PAUSED hand-off."""
-    _, holder = _fire_pause_node()
-    assert holder["paused"] is True
-    assert holder["payload"] == _PAYLOAD
-    assert holder["cursor"] == "ask"
+    told = _paused(*_fire_pause_node())
+    assert told["payload"] == _PAYLOAD
+    assert told["cursor"] == "ask"
 
 
 @pytest.fixture
@@ -209,27 +239,12 @@ def fan_nodes(monkeypatch: pytest.MonkeyPatch) -> Any:
         add_edge=lambda *args: None,
     )
 
-    def compile_step(
-        step: Step,
-        resume_box: dict[str, Any] | None = None,
-        holder: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        plan = Plan("fan", step.name, (step,), (Edge(step.name, END),))
-        cast(Any, get_runtime("langgraph"))._add_fan_out(
-            builder,
-            plan,
-            step,
-            "_step_0",
-            None,
-            "run",
-            None,
-            {"has": False, "value": None} if resume_box is None else resume_box,
-            {} if holder is None else holder,
-            {},
-        )
+    def compile_step(step: Step, **options: Any) -> tuple[dict[str, Any], Any]:
+        run = _engine_run(step, **options)
+        cast(Any, get_runtime("langgraph"))._add_fan_out(builder, run, step, "_step_0")
         for suffix in ("", "__worker", "__gather"):
             nodes[step.name + suffix] = nodes["_step_0" + suffix]
-        return nodes
+        return nodes, run
 
     return compile_step
 
@@ -237,7 +252,7 @@ def fan_nodes(monkeypatch: pytest.MonkeyPatch) -> Any:
 def test_fan_out_visits_keep_only_their_own_results(fan_nodes: Any) -> None:
     concat = cast(Callable[[Any, Any], list[Any]], _concat)
     step = Step("map", READ_ONLY, lambda state: state["item"], fan_out=lambda state: [])
-    nodes = fan_nodes(step)
+    nodes, _ = fan_nodes(step)
     state: dict[str, Any] = {"bag": {}, "collect": []}
     for items in ([{"old": True}], [], [None, {}, {"new": True}]):
         dispatch = nodes["map"](state)
@@ -255,8 +270,8 @@ def test_only_writes_items_share_one_worker(fan_nodes: Any) -> None:
     sent = {}
     for effect in (WRITES, MODEL_CALL):
         step = Step("map", effect, lambda state: None, fan_out=lambda state: [7, 8, 9])
-        nodes = fan_nodes(step)
-        sent[effect] = nodes["route"]({"bag": {"_execute": True}, "collect": []})
+        nodes, _ = fan_nodes(step)
+        sent[effect] = nodes["route"]({"bag": {}, "collect": []})
     assert [state["items"] for _, state in sent[WRITES]] == [[7, 8, 9]]
     assert [state["bag"]["item"] for _, state in sent[MODEL_CALL]] == [7, 8, 9]
 
@@ -268,9 +283,9 @@ def test_fan_out_worker_has_a_runtime_interrupt_hook(fan_nodes: Any) -> None:
         lambda state: {"approved": interrupt(state, _PAYLOAD)},
         fan_out=lambda state: ["item"],
     )
-    nodes = fan_nodes(step)
+    nodes, _ = fan_nodes(step)
     update = nodes["ask__worker"]({"bag": {"item": "item", "index": 0}})
-    paused = update["collect"][0][2].error
+    paused = update["collect"][0][1].error
     assert isinstance(paused, Pause)
     assert paused.payload == _PAYLOAD
 
@@ -279,8 +294,6 @@ def test_fan_out_worker_has_a_runtime_interrupt_hook(fan_nodes: Any) -> None:
 def test_fan_out_items_have_the_same_pause_and_resume_hook(
     fan_nodes: Any, effect: str
 ) -> None:
-    holder: dict[str, Any] = {}
-    resume_box: dict[str, Any] = {"has": False, "value": None}
     answers: list[Any] = []
     calls: list[int] = []
 
@@ -292,26 +305,25 @@ def test_fan_out_items_have_the_same_pause_and_resume_hook(
         calls.append(state["index"])
         return {"item": state["item"]}
 
-    nodes = fan_nodes(
-        Step("map", effect, body, fan_out=items), resume_box=resume_box, holder=holder
-    )
-    bag = {"_execute": True, "kept": True, "_trace": [["seed", READ_ONLY, True, ""]]}
+    step = Step("map", effect, body, fan_out=items)
+    nodes, run = fan_nodes(step)
+    run.trace.append(_SEED)
+    bag = {"kept": True}
     with pytest.raises(Exception) as raised:  # noqa: PT011 -- signal type is private
         nodes["route"]({"bag": bag})
     assert isinstance(raised.value.__cause__, Pause)
     assert raised.value.__cause__.payload == _PAYLOAD
-    assert holder == {
-        "steps": 1,
-        "paused": True,
+    assert _paused(raised, run) == {
+        "visits": 1,
         "payload": _PAYLOAD,
         "cursor": "map",
         "state": {"kept": True},
-        "trace": [["seed", READ_ONLY, True, ""]],
+        "trace": [_SEED],
     }
     assert "_interrupt" not in bag
     assert answers == calls == []
 
-    resume_box.update(has=True, value=False)
+    nodes, run = fan_nodes(step, resume=False)
     sends = nodes["route"]({"bag": bag})
     collected = []
     for _, state in sends:
@@ -320,7 +332,8 @@ def test_fan_out_items_have_the_same_pause_and_resume_hook(
     assert result["bag"]["map"] == [{"item": "b"}, {"item": "a"}]
     assert answers == [False]
     assert calls == [0, 1]
-    assert resume_box["has"] is False
+    with pytest.raises(Pause):
+        run.interrupt("asked again")
     assert "_interrupt" not in bag
 
 
@@ -328,7 +341,6 @@ def test_fan_out_items_have_the_same_pause_and_resume_hook(
 def test_fan_out_items_answer_is_not_reused_for_another_interrupt(
     fan_nodes: Any, second_pause: str
 ) -> None:
-    holder: dict[str, Any] = {}
     answers: list[Any] = []
 
     def items(state: dict[str, Any]) -> list[str]:
@@ -343,7 +355,7 @@ def test_fan_out_items_answer_is_not_reused_for_another_interrupt(
         lambda state: interrupt(state, {"where": "body"}),
         fan_out=items,
     )
-    nodes = fan_nodes(step, resume_box={"has": True, "value": None}, holder=holder)
+    nodes, run = fan_nodes(step, resume=None)
     state: dict[str, Any] = {"bag": {"kept": True}}
     with pytest.raises(Exception) as raised:  # noqa: PT011 -- signal type is private
         sends = nodes["route"](state)
@@ -351,10 +363,13 @@ def test_fan_out_items_answer_is_not_reused_for_another_interrupt(
         nodes["map__gather"](state)
     assert isinstance(raised.value.__cause__, Pause)
     assert raised.value.__cause__.payload == {"where": second_pause}
-    assert holder["payload"] == {"where": second_pause}
-    assert holder["cursor"] == "map"
-    assert holder["state"] == {"kept": True}
-    assert holder["trace"] == []
+    assert _paused(raised, run) == {
+        "visits": 1,
+        "payload": {"where": second_pause},
+        "cursor": "map",
+        "state": {"kept": True},
+        "trace": [],
+    }
     assert answers == [None]
 
 
@@ -363,7 +378,6 @@ def test_fan_out_items_answer_is_not_reused_for_another_interrupt(
 def test_items_publish_a_copy_without_changing_the_engine_bag(
     fan_nodes: Any, effect: str, outcome: str
 ) -> None:
-    holder: dict[str, Any] = {}
     error = ValueError("selection failed")
 
     def items(state: dict[str, Any]) -> list[int]:
@@ -374,10 +388,10 @@ def test_items_publish_a_copy_without_changing_the_engine_bag(
             raise error
         return [1, 2]
 
-    nodes = fan_nodes(
-        Step("map", effect, lambda state: state["prep"], fan_out=items), holder=holder
+    nodes, run = fan_nodes(
+        Step("map", effect, lambda state: state["prep"], fan_out=items)
     )
-    bag: dict[str, Any] = {"_execute": True}
+    bag: dict[str, Any] = {}
     state: dict[str, Any] = {"bag": bag}
     if outcome == "complete":
         sends = nodes["route"](state)
@@ -386,26 +400,25 @@ def test_items_publish_a_copy_without_changing_the_engine_bag(
             row for _, sent in sends for row in nodes["map__worker"](sent)["collect"]
         ]
         assert nodes["map__gather"](state)["bag"]["map"] == [10, 10]
-        assert state["bag"] == {"_execute": True, "_trace": [], "prep": 10}
-        assert holder == {"steps": 1}
+        assert state["bag"] == {"prep": 10}
     elif outcome == "error":
         with pytest.raises(ValueError, match="selection failed") as raised:
             nodes["route"](state)
         assert raised.value is error
-        assert holder == {"steps": 1}
+        assert run.trace == []
     else:
         with pytest.raises(Exception) as paused:  # noqa: PT011 -- signal type is private
             nodes["route"](state)
         assert isinstance(paused.value.__cause__, Pause)
-        assert holder == {
-            "steps": 1,
-            "paused": True,
+        assert _paused(paused, run) == {
+            "visits": 1,
             "payload": {"prep": 10},
             "cursor": "map",
             "state": {"prep": 10},
             "trace": [],
         }
-    assert bag == {"_execute": True}
+    assert bag == {}
+    assert run.visits == 1
 
 
 @pytest.mark.parametrize("effect", [MODEL_CALL, WRITES])
@@ -420,38 +433,36 @@ def test_fan_out_dry_run_does_not_evaluate_interrupting_items(
         return ["a"]
 
     step = Step("map", effect, lambda state: calls.append("body"), fan_out=items)
-    nodes = fan_nodes(step)
+    nodes, run = fan_nodes(step, execute=False)
     state: dict[str, Any] = {"bag": {}, "collect": []}
     assert nodes["route"](state) == "_step_0__gather"
-    assert nodes["map__gather"](state)["bag"]["_trace"] == [
-        ["map", effect, False, "dry-run"]
-    ]
+    assert nodes["map__gather"](state) == {"bag": {}, "next_step": END}
+    assert run.trace == [TraceEntry("map", effect, ran=False, skipped_reason="dry-run")]
     assert calls == []
 
 
 def test_fan_out_gather_pauses_at_the_first_item_without_committing(
     fan_nodes: Any,
 ) -> None:
-    holder: dict[str, Any] = {}
     step = Step(
         "ask",
         READ_ONLY,
         lambda state: interrupt(state, {"index": state["index"]}),
         fan_out=lambda state: [],
     )
-    nodes = fan_nodes(step, holder=holder)
-    first = nodes["ask__worker"]({"bag": {"index": 0}})["collect"][0][2]
-    last = nodes["ask__worker"]({"bag": {"index": 2}})["collect"][0][2]
+    nodes, run = fan_nodes(step)
+    first = nodes["ask__worker"]({"bag": {"index": 0}})["collect"][0][1]
+    last = nodes["ask__worker"]({"bag": {"index": 2}})["collect"][0][1]
     with pytest.raises(Exception) as raised:  # noqa: PT011 -- signal type is private
         nodes["ask__gather"](
             {
-                "bag": {"kept": True, "_trace": []},
-                "collect": [["ask", 2, last], ["ask", 1, {}], ["ask", 0, first]],
+                "bag": {"kept": True},
+                "collect": [[2, last], [1, {}], [0, first]],
             }
         )
     assert raised.value.__cause__ is first.error
-    assert holder == {
-        "paused": True,
+    assert _paused(raised, run) == {
+        "visits": 0,
         "payload": {"index": 0},
         "cursor": "ask",
         "state": {"kept": True},
@@ -466,12 +477,12 @@ def test_fan_out_resume_consumes_one_answer_in_item_order(fan_nodes: Any) -> Non
         lambda state: {"approved": interrupt(state, {"index": state["index"]})},
         fan_out=lambda state: ["a", "b"],
     )
-    nodes = fan_nodes(step, resume_box={"has": True, "value": False})
+    nodes, _ = fan_nodes(step, resume=False)
     first = nodes["ask__worker"]({"bag": {"item": "a", "index": 0}})
     second = nodes["ask__worker"]({"bag": {"item": "b", "index": 1}})
-    assert first["collect"][0][2] == {"approved": False}
-    assert isinstance(second["collect"][0][2].error, Pause)
-    assert second["collect"][0][2].error.payload == {"index": 1}
+    assert first["collect"][0][1] == {"approved": False}
+    assert isinstance(second["collect"][0][1].error, Pause)
+    assert second["collect"][0][1].error.payload == {"index": 1}
 
 
 @pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
@@ -491,9 +502,8 @@ def test_fan_out_keeps_returned_exceptions_as_values(
 
     items = [value, {"later": True}]
     step = Step("map", effect, body, fan_out=lambda state: items)
-    holder: dict[str, Any] = {}
-    nodes = fan_nodes(step, holder=holder)
-    bag = {"_execute": True}
+    nodes, run = fan_nodes(step)
+    bag: dict[str, Any] = {}
     if effect == WRITES:
         collected = nodes["map__worker"]({"bag": bag, "items": items})["collect"]
     else:
@@ -510,7 +520,7 @@ def test_fan_out_keeps_returned_exceptions_as_values(
     assert returned[0].args == value.args
     assert result["bag"]["map"][1] == items[1]
     assert calls == [0, 1]
-    assert holder == {}
+    assert run.ended
 
 
 @pytest.mark.parametrize(
@@ -526,7 +536,6 @@ def test_writes_worker_runs_items_in_order_and_stops_at_the_first_failure(
     items = ["c", "a", "b"]
     calls: list[tuple[int, str]] = []
     error = ValueError("item failed")
-    holder: dict[str, Any] = {}
 
     def body(state: dict[str, Any]) -> dict[str, Any]:
         calls.append((state["index"], state["item"]))
@@ -537,31 +546,29 @@ def test_writes_worker_runs_items_in_order_and_stops_at_the_first_failure(
                 raise error
         return {"item": state["item"]}
 
-    nodes = fan_nodes(
-        Step("map", WRITES, body, fan_out=lambda state: items), holder=holder
-    )
+    nodes, run = fan_nodes(Step("map", WRITES, body, fan_out=lambda state: items))
     state: dict[str, Any] = {
-        "bag": {"_execute": True, "kept": True},
+        "bag": {"kept": True},
         "items": items,
     }
     state.update(nodes["map__worker"](state))
     assert calls == list(enumerate(items))[: stop_index + 1]
-    assert [row[1] for row in state["collect"]] == list(range(stop_index + 1))
+    assert [row[0] for row in state["collect"]] == list(range(stop_index + 1))
     if outcome == "complete":
         result = nodes["map__gather"](state)
         assert result["bag"]["map"] == [{"item": item} for item in items]
-        assert holder == {}
+        assert run.ended
     elif outcome == "error":
         with pytest.raises(ValueError, match="item failed") as raised:
             nodes["map__gather"](state)
         assert raised.value is error
-        assert holder == {}
+        assert run.trace == [] and not run.ended
     else:
         with pytest.raises(Exception) as paused:  # noqa: PT011 -- signal type is private
             nodes["map__gather"](state)
         assert isinstance(paused.value.__cause__, Pause)
-        assert holder == {
-            "paused": True,
+        assert _paused(paused, run) == {
+            "visits": 0,
             "payload": _PAYLOAD,
             "cursor": "map",
             "state": {"kept": True},

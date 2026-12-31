@@ -14,8 +14,8 @@ from typing import Any, Dict
 
 __all__ = ["DOCUMENT_KINDS"]
 
-# The readme row names what any project's root README needs, never a section
-# about keel itself: a generated project rewrites its README.
+# The readme row is owed by the template's README and its twin; what a generated
+# project's README says is the project's.
 _GENERAL = ("draft", "stable", "deprecated", "template")
 
 DOCUMENT_KINDS: Dict[str, Dict[str, Any]] = {

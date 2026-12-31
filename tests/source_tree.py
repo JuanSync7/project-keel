@@ -30,6 +30,7 @@ if _SCRIPTS not in sys.path:
 import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+import expiring_tier  # noqa: E402
 
 _OWN_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -45,6 +46,12 @@ _REASON_SEPARATORS = ("—", "--", ":")
 
 class SourceTreeError(AssertionError):
     """The gate cannot judge: nothing to walk, or a file it cannot parse."""
+
+
+def is_template(root):
+    """True in keel's own checkout, which holds copier.yml; False in a project
+    generated from it."""
+    return os.path.isfile(os.path.join(str(root), expiring_tier.TEMPLATE_MARK))
 
 
 def python_files(root):
