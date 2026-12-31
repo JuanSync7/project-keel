@@ -3,20 +3,20 @@ schema: keel-doc/1
 title: "ADR-K-0036: a service reads its settings into a dataclass"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, settings, secrets, environment, startup]
 summary: "A project's own service declares its settings and secrets as the fields of one dataclass. backend.util.read_settings fills it from the environment, one variable for each field, and names every missing or wrong variable at once without a value. The default is in the field, so no settings file is parsed. scripts/config_loader.py stays the reader of keel's own keys."
 id: docs-adr-0036-a-service-reads-its-settings-into-a-dataclass
 created: 2026-12-29
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0036: a service reads its settings into a dataclass
 
-**Status:** proposed 2026-12-29. It edits no other ADR: it says where the scope of
+**Status:** accepted 2026-12-31 by the maintainer. It edits no other ADR: it says where the scope of
 [ADR-K-0022](K-0022-one-config-loader.md) ends.
 
 ## Context
