@@ -184,6 +184,7 @@ _exclude:
   - "tests/integration/test_live_server_launcher.py"
   - "tests/integration/test_local_recipe_guards.py"
   - "tests/integration/test_makefile_copy.py"
+  - "tests/integration/test_model_call_deadline.py"
   - "tests/integration/test_practice_refactor.py"
   - "tests/integration/test_preflight.py"
   - "tests/integration/test_refactor_doers.py"
