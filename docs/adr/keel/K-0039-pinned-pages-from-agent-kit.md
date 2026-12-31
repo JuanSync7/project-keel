@@ -47,7 +47,7 @@ on the owner's other repositories.
   not the row keel holds or agent-kit has no such version; one such item does not hide
   another. A newer version is a warning, and so is a source that is down or silent for
   300 seconds. `.github/workflows/pinned-pages.yml` runs it on each pull request that
-  changed `.agents/`, the lock or `scripts/agent_kit.py`, and weekly.
+  changed `.agents/`, the lock, the script, a module it imports or the workflow, and weekly.
   `make agent-kit` with no item does the same by hand.
 - **Every walk of the source tree leaves out a copy that is as its lock row records.**
   `scripts/changed_cache.py` `left_out_trees`, the one reader ADR-K-0030 names, adds each
@@ -92,3 +92,8 @@ on the owner's other repositories.
 - A new version of the tool is taken by hand: the file and both constants in one commit.
 - `make agent-kit` runs third-party code with the child environment's allowlist. The
   code is reviewed when its hash changes, not sandboxed.
+- A pull request can change the script, the modules it imports and the workflow that judge
+  it. Such a diff runs the comparison, but as the pull request wrote it, so a person must
+  read that diff.
+- An unreachable source only warns. A page and its lock row edited together could so be
+  merged during an outage, and the weekly run finds them.

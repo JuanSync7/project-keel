@@ -448,5 +448,7 @@ def test_every_page_the_agent_rules_name_is_a_pinned_one():
         item["id"]: {"%s/%s" % (item["into"], name) for name in item["files"]}
         for item in items
     }
+    # Both of those open pages of `agent`, so it needs no row but must be here.
+    assert {*named, "agent"} <= set(pages), sorted(pages)
     for name, page in named.items():
         assert page.endswith("/SKILL.md") and page in pages[name], page

@@ -23,8 +23,13 @@ jobs:
       # The paths are asked here and not in a `paths:` filter: GitHub reads only the
       # first 300 files of a pull request for one, and a run it skips never reports.
       - run: |
+          # The pages, the lock, this file, and the script with each module it imports:
+          # tests/integration/test_canary_wiring.py derives the last.
+          judged=".agents .agent-kit-lock.json .github/workflows/pinned-pages.yml
+            scripts/agent_kit.py scripts/child_env.py scripts/config_loader.py
+            scripts/exit_codes.py scripts/git_tree.py scripts/module_identity.py"
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet HEAD^1 HEAD -- .agents .agent-kit-lock.json scripts/agent_kit.py; then
+            git diff --quiet HEAD^1 HEAD -- $judged; then
             echo "no pinned page changed"
             exit 0
           fi

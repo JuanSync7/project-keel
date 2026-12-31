@@ -36,6 +36,7 @@ from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
+import script_copy  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -254,6 +255,17 @@ def test_the_unit_tests_run_weekly_on_the_oldest_and_the_newest_python():
     assert ends[0] <= middle <= ends[1] and ends[0] < ends[1], (ends, middle)
 
 
+def test_a_pull_request_that_changes_what_compares_the_pages_is_compared():
+    """The list in the workflow is each module the script loads, the pages, the lock
+    and the workflow itself."""
+    text = (_WORKFLOWS / "pinned-pages.yml").read_text(encoding="utf-8")
+    listed = text.partition('judged="')[2].partition('"')[0].split()
+    loaded = script_copy.imports_closure(str(_ROOT), ["scripts/agent_kit.py"])
+    assert len(loaded) > 1, loaded
+    own = ".github/workflows/pinned-pages.yml"
+    assert sorted(listed) == sorted([".agents", ".agent-kit-lock.json", own, *loaded])
+
+
 @pytest.mark.parametrize(
     "event, changed, status, green, said",
     [
@@ -262,6 +274,7 @@ def test_the_unit_tests_run_weekly_on_the_oldest_and_the_newest_python():
         ("pull_request", ".agents/skills/x/SKILL.md", 1, False, "compared"),
         ("pull_request", ".agent-kit-lock.json", 2, False, "compared"),
         ("pull_request", "scripts/agent_kit.py", 5, True, "::warning::agent-kit"),
+        ("pull_request", "scripts/git_tree.py", 1, False, "compared"),
         ("schedule", "README.md", 1, False, "compared"),
         ("schedule", "README.md", 4, True, "::warning::a page"),
     ],
