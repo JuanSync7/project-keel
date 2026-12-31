@@ -2839,7 +2839,7 @@ KEYS = tuple(
             _row(
                 ("transports", "serve", "shutdown_grace_seconds"),
                 "number",
-                10,
+                8,
                 "the seconds a REST or gRPC server gives the calls in flight to "
                 "finish after a stop signal before it ends them",
                 accepts=(

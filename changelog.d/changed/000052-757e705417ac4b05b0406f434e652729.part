@@ -1,0 +1,6 @@
+- **The default shutdown grace is 8 seconds.** With 10, a plain `docker stop`, which
+  kills after 10, killed a REST server that still held an async or a streaming request.
+  `copier update` brings the 8 into config/project.json
+  `transports.serve.shutdown_grace_seconds` when you never edited that line, and asks you
+  to resolve a conflict when you did. To keep 10, write it back, and stop the server with
+  more time than that: `docker stop -t 15`.

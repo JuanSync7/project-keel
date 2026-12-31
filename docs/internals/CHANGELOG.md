@@ -709,6 +709,12 @@ version rather than a bare commit:
   A GET `/ready` route in your own `project_api.py` replaces it. One you wrote in `app.py`
   is matched after keel's: move it to `project_api.py`, or
   `tests/unit/api/test_rest_app.py` names the pair.
+- **A container image of the REST service.** With `containers` chosen, a project gets
+  `containers/Dockerfile`, its ignore file and a test that needs no Docker. The
+  image runs `serve.py` as a user that is not root, on the configured Python and port,
+  and its health check asks `/health`. Only four folders and `pyproject.toml` can enter
+  the build, and the showcase's `/api/*` stays out because it answers without a token. A
+  project with its own `containers/Dockerfile` meets a conflict there on update: `docs/guides/generate-and-upgrade.md`, "Optional surfaces", says what to do.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -868,7 +874,7 @@ version rather than a bare commit:
   names a shutdown owner, scripts/resource_limits.py `shutdown_owner`, that
   takes the first SIGTERM or SIGINT, writes `<server>: stopping on <signal>`,
   lets the calls in flight finish for `transports.serve.shutdown_grace_seconds`
-  (10), and exits 0; a second signal sends SIGKILL to the session of
+  (8), and exits 0; a second signal sends SIGKILL to the session of
   every `run_bounded` child still running, which a signal to the server never
   reaches, then ends the process by that signal (128 plus its number in a
   shell). An MCP server
@@ -1410,6 +1416,12 @@ version rather than a bare commit:
   the update leaves a conflict in `check_structure.py`: take keel's side and make
   your edit in `spawn_flow.py`. An edit to a function `check_structure.py` still
   defines stays there.
+- **The default shutdown grace is 8 seconds.** With 10, a plain `docker stop`, which
+  kills after 10, killed a REST server that still held an async or a streaming request.
+  `copier update` brings the 8 into config/project.json
+  `transports.serve.shutdown_grace_seconds` when you never edited that line, and asks you
+  to resolve a conflict when you did. To keep 10, write it back, and stop the server with
+  more time than that: `docker stop -t 15`.
 - A finding no baseline records says to fix it first, and only then that code which existed before the rule may be recorded with `make gate-baseline` until the expiry date.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
 - A commit prints no warning about keel's own `changed_tests.py` and `shell_gate.py`: each says that the write is in the child process it starts, a sentence that ends check_V's *unverified* warning for a module of yours too, if it visibly starts one. The README gives the Node version as a number.
@@ -2465,7 +2477,16 @@ version rather than a bare commit:
   build an earlier run made, which a stash or a part-staged commit (`git add -p`) brings
   back: each file's newest 1,000 built lines are kept in `keel-refresh.json` in the git
   directory. A line you wrote still stops the rebuild (`docs/adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md`).
+- **A stop signal while the REST server starts now stops it.** One that arrived while
+  `api/rest_fastapi/project_api.py` was imported was noted and then forgotten: the server
+  started, served on, and was killed when the platform lost patience. So did one in the
+  moment before uvicorn takes the signals. The import now ends at once, uvicorn is told
+  before it starts, and `serve.py` exits 0.
 - The example of your own routes in `api/rest_fastapi/README.md` passes the gates as pasted: it has its module header, and shows the end-to-end scenario and the test settings a new route needs.
+- **`/health` answers while every worker thread is blocked.** It was a plain `def`, so it
+  waited for one of the 40 threads that plain `def` routes share: a hung database failed
+  the probe, and a platform that acts on it restarted a server that was alive. A
+  `/health` you changed in `app.py` needs the same `async def`.
 - check_J treats every standard-library module as such where Python lists them (3.10
   and later), so an `ipaddress` or `binascii` error is not called third-party, and
   its `# practice-ok` waiver counts on any line of the `raise`, where `make fmt` may
