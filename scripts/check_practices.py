@@ -15,6 +15,7 @@ that is not on or deferred is CONFIG too.
 
 import argparse
 import ast
+import contextlib
 import io
 import json
 import os
@@ -24,7 +25,6 @@ import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-import changed_cache  # noqa: E402
 import check_structure  # noqa: E402
 import config_loader  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
@@ -33,18 +33,6 @@ from exit_codes import ExitCode, finish, report  # noqa: E402
 # and tests/ are intentionally excluded - speaking a framework's dialect there is
 # correct, and test code is not a boundary.
 SCAN_ROOTS = ["src", "agents"]
-
-IGNORE_DIRS = {
-    ".git",
-    "node_modules",
-    ".venv",
-    "__pycache__",
-    "dist",
-    "build",
-    ".mypy_cache",
-    ".ruff_cache",
-    ".pytest_cache",
-}
 
 _PRAGMA_RE = re.compile(r"^#\s*practice-ok\b\s*:?\s*(.*)$")
 _HOTPATH_MARKER = "hot-path"
@@ -84,23 +72,17 @@ def rel_path(path, root):
 
 
 def py_files(base, root):
-    out = []
-    # The trees the checkout declares left out (changed_cache.left_out_trees),
-    # asked once per walk, as check_structure's walk leaves them out.
-    left_out = changed_cache.left_out_trees(root).dirs
-    if os.path.realpath(base) in left_out:
-        return out
-    for dirpath, dirnames, filenames in os.walk(base):
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if d not in IGNORE_DIRS
-            and not d.startswith(".")
-            and os.path.realpath(os.path.join(dirpath, d)) not in left_out
-        ]
-        # Stays INSIDE the walk loop: hoisting it out would drop the prune above.
-        out.extend(os.path.join(dirpath, fn) for fn in filenames if fn.endswith(".py"))
-    return out
+    """Every Python file of the checkout *root* that the gate's walk reaches
+    under *base*. Raises ConfigError for a manifest it cannot read, which the
+    walk alone would take as one that leaves nothing out."""
+    with contextlib.suppress(config_loader.ConfigAbsent):  # noqa: DROP002 -- a root with no manifest declares nothing to leave out
+        config_loader.read(root)
+    return [
+        os.path.join(dirpath, name)
+        for dirpath, _dirnames, filenames in check_structure.walk(base, root)
+        for name in filenames
+        if name.endswith(".py")
+    ]
 
 
 def _comment_lines(text, needle):

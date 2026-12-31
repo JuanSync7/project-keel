@@ -2703,6 +2703,11 @@ version rather than a bare commit:
   which CommonMark 0.31.2 does not, so a heading below such a line inside a
   paragraph was dropped from the page. The two scans name each other and a test
   compares their tags, their lines and where an unclosed fence opens.
+- **The two advisory scanners walk what the gate walks.** `make advise`
+  (`scripts/check_generic.py`, `scripts/check_practices.py`) kept a skip list of
+  its own, shorter than `check_structure.py`'s, so it read files under build and
+  cache directories the gate leaves out. Both take the gate's walk. A folder whose
+  name starts with a dot is skipped only when that walk skips it.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

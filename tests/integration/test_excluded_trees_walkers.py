@@ -721,9 +721,9 @@ _INVENTORY = {
         "looks for conflict markers in a destination it just generated",
     ),
     "scripts/check_practices.py": (
-        (("py_files", "os.walk(base)"),),
+        (("py_files", "check_structure.walk(base, root)"),),
         "reader",
-        "py_files asks left_out_trees once and skips what it names",
+        "py_files is check_structure.walk, for both advisors",
     ),
     "scripts/check_structure.py": (
         (

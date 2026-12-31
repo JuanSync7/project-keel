@@ -132,23 +132,12 @@ def _is_data_module(path):
     return "data" in parts or "fixtures" in parts
 
 
-def _suppressed(node, value, pragma):
+def _suppressed(node, pragma):
     """True if a `# generic-ok` pragma sits anywhere on the literal's line span.
 
-    A multiline string's AST lineno differs by interpreter (3.6 reports the
-    closing line, 3.8+ the opening line), and the trailing pragma can only live
-    on the closing line — so match the whole span, not a single line."""
-    if not pragma:
-        return False
-    line = getattr(node, "lineno", 0)
-    end = getattr(node, "end_lineno", None)
-    if end is not None:  # 3.8+: real end line
-        lo, hi = line, end
-    elif isinstance(value, str):  # 3.6: lineno is the closing line
-        lo, hi = line - value.count("\n"), line
-    else:
-        lo, hi = line, line
-    return any(ln in pragma for ln in range(lo, hi + 1))
+    A multiline string opens on one line and its trailing pragma can only live
+    on the closing one, so the whole span counts."""
+    return any(ln in pragma for ln in range(node.lineno, node.end_lineno + 1))
 
 
 def _docstring_ids(tree):
@@ -409,7 +398,7 @@ def collect_src(base, *, counts=None):
             if id(node) in skip_ids:
                 continue
             line = getattr(node, "lineno", 0)
-            occ.setdefault(val, []).append((rel, line, _suppressed(node, val, pragma)))
+            occ.setdefault(val, []).append((rel, line, _suppressed(node, pragma)))
     return occ, empty_pragmas
 
 

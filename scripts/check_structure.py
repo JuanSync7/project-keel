@@ -536,12 +536,13 @@ def _tree_of(text, filename="<unknown>"):
     return _RUN_MEMO[slot]
 
 
-def walk(root):
-    """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
+def walk(root, checkout=None):
+    """os.walk of *root*, a directory of *checkout* (worked out from *root* when
+    None), that never enters an IGNORE_DIRS directory nor one of
     the directories the checkout leaves out (changed_cache.left_out_trees: the
     loop cache, and each structure.excluded_trees entry git ignores and does
     not track). Git is asked once per run, never once per directory."""
-    left_out = _left_out_dirs(_checkout_of(root))
+    left_out = _left_out_dirs(_checkout_of(root) if checkout is None else checkout)
     if os.path.realpath(root) in left_out:
         return
     names = {os.path.basename(path) for path in left_out}

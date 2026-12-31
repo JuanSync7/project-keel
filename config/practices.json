@@ -110,7 +110,7 @@
         },
         "scripts": {
           "errors": 3241,
-          "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe five (check_structure/check_generic/check_practices/check_python_version/generate_aad_schema), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
+          "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe scripts (check_structure, check_practices, check_python_version and what they import), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
         },
         "runtimes": {
           "errors": 94,
