@@ -82,7 +82,7 @@ def test_the_script_when_table_names_every_script_entry_and_only_those():
     guide, _target = et.load_policy(str(_ROOT))
     scripts = [
         path
-        for path in st.own_python_files(_ROOT)
+        for path in st.python_files(_ROOT)
         if not path.startswith("tests/") and et.entry_blocks(st.parse(_ROOT, path))
     ]
     findings = script_table_findings(

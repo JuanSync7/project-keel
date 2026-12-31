@@ -518,7 +518,7 @@ CHECKS: tuple[Check, ...] = (
         interpreter=">=3.10",
         command="make check-agent-kit",
         when="When a page copied from agent-kit changes; in CI",
-        purpose="Each file copied from agent-kit is the released one, judged "
+        purpose="Each file copied from agent-kit is as the lock records, judged "
         "with no network; with no page pinned it is a stated pass.",
     ),
     Check(

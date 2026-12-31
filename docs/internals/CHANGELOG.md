@@ -719,7 +719,8 @@ version rather than a bare commit:
   playbook from the public repository `JuanSync7/agent-kit` into `.agents/skills/`, and
   `make verify` fails a copy that was edited, with no network. A project starts with
   none. keel pins three for its own work, and the root `AGENTS.md` says which page to
-  open for which request (ADR K-0039, proposed; `docs/guides/agent-kit.md`).
+  open for which request. It says
+  nothing to a project that pins none (ADR K-0039, proposed).
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

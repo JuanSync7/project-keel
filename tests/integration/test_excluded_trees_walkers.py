@@ -706,9 +706,13 @@ _INVENTORY = {
         "lists the named fragment folders it assembles, which hold change entries, not code",
     ),
     "scripts/agent_kit.py": (
-        (("_findings", "(Path(root) / SKILLS).glob('*/' + tool['STAMP'])"),),
+        (
+            ("_clear_caches", "path.parent.iterdir()"),
+            ("_findings", "(Path(root) / SKILLS).glob('*/' + tool['STAMP'])"),
+            ("_under", "os.walk(str(folder))"),
+        ),
         "not-source",
-        "lists the stamp files of the pages copied from agent-kit",
+        "lists the pages copied from agent-kit: their stamps, links and bytecode",
     ),
     "scripts/audit_project.py": (
         (

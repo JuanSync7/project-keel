@@ -4,7 +4,8 @@ summary: Decides which folders every walk of the source tree leaves out: the tes
 
 A refused folder stays visible to every walk and is reported with the reason. When
 git cannot answer, nothing is left out; only a place with no repository at all is
-spared the refusal. `cache_path` is stricter, because scripts/changed_tests.py
+spared the refusal. A page pinned from agent-kit is left out too, while it is as
+its lock records. `cache_path` is stricter, because scripts/changed_tests.py
 writes there. 3.6-safe, because the evidence writer imports it.
 """
 
@@ -14,6 +15,7 @@ import collections
 import ntpath
 import os
 
+import agent_kit
 import child_env
 import config_loader
 import git_tree
@@ -186,7 +188,18 @@ def _judged_by_git(root, shaped, *, on_unverified=None):
 
 def left_out_trees(root, manifest=None, *, on_unverified=None):
     """The one answer to which directories a walk of the checkout *root* leaves
-    out: LeftOut(dirs, refused).
+    out: LeftOut(dirs, refused). dirs holds what `declared_trees` accepts and each
+    folder scripts/agent_kit.py `intact_folders` names, a page pinned from agent-kit
+    and unchanged since. Git tracks those, so a gate that lists what a commit
+    carries, such as the committed-secret gate, still reads them."""
+    declared = declared_trees(root, manifest, on_unverified=on_unverified)
+    pinned = agent_kit.intact_folders(root)
+    return LeftOut(tuple(sorted({*declared.dirs, *pinned})), declared.refused)
+
+
+def declared_trees(root, manifest=None, *, on_unverified=None):
+    """The directories the manifest of *root* declares left out: LeftOut(dirs,
+    refused).
 
     dirs holds the absolute confined paths, sorted: the declared tests.cache_dir
     and every structure.excluded_trees entry that passed. Both get one

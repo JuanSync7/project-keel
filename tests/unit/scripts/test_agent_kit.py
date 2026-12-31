@@ -7,7 +7,9 @@ summary: Tests the command that copies a page from agent-kit and the gate that f
 It also holds keel's own pins: every page `AGENTS.md` sends a reader to is one of them.
 """
 
+import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +22,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import agent_kit  # noqa: E402
+import changed_cache  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
@@ -145,24 +148,112 @@ def test_the_gate_fails_on_a_copy_that_is_not_the_released_one(
     assert said in capsys.readouterr().err
 
 
-def test_a_style_gate_leaves_out_only_what_the_lock_records(pinned):
-    recorded = frozenset([_PAGE])
-    assert agent_kit.pinned_files(pinned) == recorded
+def _left_out(root):
+    return changed_cache.left_out_trees(str(root)).dirs
+
+
+def test_every_walk_leaves_out_a_copy_only_while_it_is_the_recorded_one(pinned):
+    folder = str(pinned / _PAGE.rsplit("/", 1)[0])
+    assert _left_out(pinned) == (folder,)
+    assert source_tree.python_files(pinned) == []
+    _bytecode(pinned)
+    assert _left_out(pinned) == (folder,)
     _add(pinned)
-    assert agent_kit.pinned_files(pinned) == recorded
-    assert source_tree.own_python_files(pinned) == [
-        agent_kit.SKILLS + "/probe/extra.py"
-    ]
+    assert _left_out(pinned) == ()
+    assert source_tree.python_files(pinned) == [agent_kit.SKILLS + "/probe/extra.py"]
+
+
+def test_a_row_outside_the_skills_folder_leaves_nothing_out(pinned):
+    (pinned / "src").mkdir()
+    shutil.move(str(pinned / agent_kit.SKILLS / "probe"), str(pinned / "src" / "probe"))
     lock = json.loads((pinned / _LOCK).read_text(encoding="utf-8"))
     lock["items"][0]["into"] = "src/probe"
     (pinned / _LOCK).write_text(json.dumps(lock), encoding="utf-8")
-    assert agent_kit.pinned_files(pinned) == frozenset()
+    assert agent_kit.main(["--check"], root=pinned) == ExitCode.OK
+    assert _left_out(pinned) == ()
+
+
+def _bytecode(root):
+    folder = root / agent_kit.SKILLS / "probe" / "__pycache__"
+    folder.mkdir(exist_ok=True)
+    (folder / "a.cpython-313.pyc").write_bytes(b"")
+    return folder
+
+
+def test_bytecode_of_a_page_is_no_finding_and_only_it_is_cleared(pinned):
+    folder = _bytecode(pinned)
+    assert agent_kit.main(["--check"], root=pinned) == ExitCode.OK
+    assert folder.is_dir(), "the check writes nothing"
+    assert agent_kit.main(["probe@1.0.0"], root=pinned) == 0
+    assert not folder.exists()
+    _bytecode(pinned)
+    (folder / "note.txt").write_text("mine", encoding="utf-8")
+    assert agent_kit.main(["--check"], root=pinned) == ExitCode.FAILED
+    assert agent_kit.main(["probe@1.0.0"], root=pinned) == ExitCode.FAILED
+    assert (folder / "note.txt").is_file()
+
+
+@pytest.mark.parametrize("where", ["probe/link", "probe/__pycache__", "probe", ""])
+def test_a_symbolic_link_at_or_under_a_copy_is_refused(pinned, capsys, where):
+    path = pinned / agent_kit.SKILLS / where
+    away = pinned / "away"
+    if path.exists():
+        path.rename(away)
+    else:
+        away.mkdir()
+        (away / "a.pyc").write_bytes(b"")
+    path.symlink_to(away)
+    for argv in (["--check"], ["probe@1.0.0"], []):
+        assert agent_kit.main(argv, root=pinned) == ExitCode.FAILED
+        assert "is a symbolic link" in capsys.readouterr().err
+    assert _left_out(pinned) == ()
+    assert list(away.iterdir()), "nothing behind the link was removed"
+
+
+def _forge(root, **row):
+    """Edit the page and its lock row together."""
+    _edit(root)
+    lock = json.loads((root / _LOCK).read_text(encoding="utf-8"))
+    digest = hashlib.sha256((root / _PAGE).read_bytes()).hexdigest()
+    lock["items"][0]["files"]["SKILL.md"]["sha256"] = digest
+    lock["items"][0].update(row)
+    (root / _LOCK).write_text(json.dumps(lock), encoding="utf-8")
+
+
+def test_only_the_comparison_with_the_source_finds_an_edited_lock(pinned, capsys):
+    _forge(pinned)
+    assert agent_kit.main(["--check"], root=pinned) == ExitCode.OK
+    assert agent_kit.main([], root=pinned) == ExitCode.FAILED
+    assert "probe@1.0.0" in capsys.readouterr().err
+
+
+def test_a_source_that_never_answers_is_an_unknown_not_a_failure(
+    pinned, monkeypatch, tmp_path, capfd
+):
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    slow = folder / "git"
+    slow.write_text(
+        "#!%s\nimport sys, time\nif 'clone' in sys.argv: time.sleep(60)\nsys.exit(1)\n"
+        % sys.executable,
+        encoding="utf-8",
+    )
+    slow.chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:%s" % (folder, os.environ["PATH"]))
+    monkeypatch.setattr(agent_kit, "FETCH_SECONDS", 1)
+    assert agent_kit.main([], root=pinned) == 5
+    assert "no answer in 1 seconds" in capfd.readouterr().out
+
+
+def test_nothing_pinned_is_nothing_to_compare(project, capsys):
+    assert agent_kit.main([], root=project) == ExitCode.OK
+    assert "no pinned item" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("name", [_LOCK, agent_kit.TOOL])
-def test_no_file_is_left_out_when_the_lock_or_the_tool_is_damaged(pinned, name):
+def test_no_folder_is_left_out_when_the_lock_or_the_tool_is_damaged(pinned, name):
     (pinned / name).write_text("{", encoding="utf-8")
-    assert agent_kit.pinned_files(pinned) == frozenset()
+    assert _left_out(pinned) == ()
 
 
 def test_the_gate_needs_neither_the_source_nor_a_child(pinned, source, monkeypatch):
@@ -198,10 +289,22 @@ def test_an_edited_tool_never_runs(project, capsys, argv):
     assert agent_kit.main(argv, root=project) == ExitCode.FAILED
 
 
+def test_the_licence_notices_are_beside_the_tool():
+    for name, words in (("LICENSE", "MIT License"), ("LICENSE-docs", "CC BY 4.0")):
+        text = (_ROOT / ".agents" / name).read_text(encoding="utf-8")
+        assert words in text and "Copyright (c)" in text, name
+
+
 def test_every_page_the_agent_rules_name_is_a_pinned_one():
-    spans = (_ROOT / "AGENTS.md").read_text(encoding="utf-8").split("`")[1::2]
-    named = {span for span in spans if span.startswith(agent_kit.SKILLS + "/")}
-    assert named, "AGENTS.md names no pinned page -- zero items"
+    """The rules name a page by id, so a project that pins none gets no dead path."""
+    text = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    rules = text.partition("## Open the pinned page")[2].partition("\n\n")[0]
+    spans = rules.split("`")[1::2]
+    assert spans[:2] == [_LOCK, agent_kit.SKILLS + "/<id>/SKILL.md"]
+    named = set(spans[2:])
+    assert named == {"coding", "review"}
+    assert (_ROOT / _LOCK).is_file(), "keel lost %s: restore it with git" % _LOCK
     items = json.loads((_ROOT / _LOCK).read_text(encoding="utf-8"))["items"]
     pages = {"%s/%s" % (item["into"], name) for item in items for name in item["files"]}
-    assert named <= pages, sorted(named - pages)
+    wanted = {"%s/%s/SKILL.md" % (agent_kit.SKILLS, name) for name in named}
+    assert wanted <= pages, sorted(wanted - pages)

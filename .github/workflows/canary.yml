@@ -64,8 +64,9 @@ jobs:
       - if: failure()
         run: docker logs image
 
-  # The pages pinned from agent-kit. `make verify` judges the copies offline; this
-  # asks the source. A newer version, or a source that is down, warns and no more.
+  # The pages pinned from agent-kit. `make verify` compares the copies with the lock;
+  # this copies each again from agent-kit and compares, so an edited lock fails too. A
+  # newer version, or a source that is down or hangs, warns and no more.
   pinned-pages:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -74,7 +75,7 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           code=0
-          python3 scripts/agent_kit.py || code=$?
+          python3 -B scripts/agent_kit.py || code=$?
           case $code in
             4) echo "::warning::a page pinned from agent-kit has a newer version: docs/guides/agent-kit.md" ;;
             5) echo "::warning::agent-kit could not be reached, so newer versions are unknown" ;;

@@ -23,21 +23,27 @@ Read **`CONVENTIONS.md`** before doing structural work; it is the source
 of truth for labeling and the directory taxonomy. Each directory's own
 `AGENTS.md` adds local rules that override these where more specific.
 
-## Open the page for the work first
-Before the first edit or review, a small one too, open the page that matches the
-request and follow it:
+## Open the pinned page for the work first
+This applies when `.agent-kit-lock.json` exists; without it, no page is pinned, so go to
+"Always". Before the first edit or review, a small one too, open
+`.agents/skills/<id>/SKILL.md` for the id that matches the request, when the lock lists
+it, and follow it: `coding` to write or change code, `review` to review a change someone
+else wrote.
 
-| The request is to | Open first |
-|---|---|
-| write or change code | `.agents/skills/coding/SKILL.md` |
-| review a change someone else wrote | `.agents/skills/review/SKILL.md` |
+They are copies from the public repository `JuanSync7/agent-kit`
+(`docs/guides/agent-kit.md`); never edit one. This file wins where they differ. They
+are written for a harness this repository does not have, so read them this way:
 
-They are pinned copies from the public repository `JuanSync7/agent-kit`. Never edit
-one: `make check-agent-kit` fails it. Where a page and this file differ, this file
-wins: the exit codes and the gate are keel's. A page that speaks of a node, a packet
-or a ledger means the request, and your final message is the hand-over. A generated
-project carries the pages it took with `make agent-kit`; with no page there, start at
-the rules below. `docs/guides/agent-kit.md` is the guide.
+- The request is the packet, the node contract and the goal; your final message is the
+  hand-over. Write no `work/` folder and no `handover.json`, `findings.json`,
+  `reads.json` or `question.md`: `make check` refuses the folder. Put the findings,
+  what you read and what you did not verify in the message, and ask a question there.
+- Run no page's `checks/run_all.py`: the harness makes its inputs. The smallest
+  sufficient `make` target is the loop. `make verify` is the gate, and its own exit
+  status is the gate record.
+- End a program through `scripts/exit_codes.py`, not the page's `kernel/exits.py`.
+- Review a change even when its author is a model of your own family, and say so in the
+  message.
 
 ## Always
 - **State new features vendor-agnostically.** When you propose or add a

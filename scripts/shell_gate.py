@@ -37,7 +37,9 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 import git_tree  # noqa: E402
 from child_env import ChildEnvError, build_child_env  # noqa: E402
 from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
@@ -239,7 +241,10 @@ def classify(root, cfg):
     found = {SCRIPT: [], TEST: []}
     excluded = sorted(cfg["excluded_paths"])
     used = set()
+    left_out = changed_cache.left_out_trees(root).dirs
     for rel in git_tree.candidate_files(root):
+        if corpus_level.is_left_out(root, rel, left_out):
+            continue
         if rel == HELPER_SH:
             # Generated and judged by `make check-exit-codes`, so turning shell
             # on needs no exclusion entry for it.

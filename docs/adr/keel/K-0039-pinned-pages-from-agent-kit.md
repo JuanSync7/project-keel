@@ -1,12 +1,12 @@
 ---
 schema: keel-doc/1
-title: "ADR-K-0039: keel pins three agent-kit pages, checks them offline, and three style gates skip what the lock records"
+title: "ADR-K-0039: keel pins three agent-kit pages, checks them offline, and every walk leaves out an unchanged copy"
 kind: adr
 layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, playbooks, agents, third-party, template]
-summary: "keel pins the agent-kit items agent, coding and review in .agents/skills, copied and judged by agent-kit's own tool, which is kept in the tree with a checked sha256. make verify fails an edited copy with no network; the weekly canary warns of a newer version. Three gates about style skip a file the lock records. A generated project gets the tool, the two make targets and no page."
+summary: "keel pins the agent-kit items agent, coding and review in .agents/skills, copied and judged by agent-kit's own tool, which is kept in the tree with a checked sha256. make verify fails a copy that differs from its lock row, with no network; the weekly canary compares with agent-kit itself and warns of a newer version. Every walk of the source tree leaves out a copy that is as its row records. A generated project gets the tool, the two make targets and no page."
 id: docs-adr-0039-pinned-pages-from-agent-kit
 created: 2026-12-31
 updated: 2026-12-31
@@ -14,7 +14,7 @@ visibility: internal
 canonical: true
 ---
 
-# ADR-K-0039: keel pins three agent-kit pages, checks them offline, and three style gates skip what the lock records
+# ADR-K-0039: keel pins three agent-kit pages, checks them offline, and every walk leaves out an unchanged copy
 
 **Status:** proposed 2026-12-31. It answers the two points
 [ADR-K-0032](K-0032-playbooks-come-from-agent-kit-not-the-vault.md) left open until
@@ -31,39 +31,54 @@ on the owner's other repositories.
 ## Decision
 
 - **Three items are pinned: `coding`, `review`, and `agent`, which both of them open.**
-  They lie in `.agents/skills/<id>/`. A table in the root `AGENTS.md` names the page for
-  each kind of request, and `tests/unit/scripts/test_agent_kit.py` fails a named page
-  that is not pinned. keel's own rules win where the two differ.
+  They lie in `.agents/skills/<id>/`. The root `AGENTS.md` names the page for each kind of
+  request and says which steps of a page do not apply here, and `tests/unit/scripts/test_agent_kit.py` fails when a page it
+  names is not pinned here. keel's own rules win where the two differ.
 - **agent-kit's tool is the only copier and the only lock reader.** It is kept as
   `.agents/agent-kit-sync`. `scripts/agent_kit.py` runs it only when its sha256 is the
   recorded one, and calls its functions for the offline check.
-- **The gate judges the copies and nothing else.** `make check-agent-kit`, in
-  `check-all`, fails a file that was edited, lost or added, and a copy whose lock row is
-  gone. It starts no process and needs no network.
-- **News is a warning.** `make agent-kit` with no item asks for newer versions. The
-  weekly canary does the same: a newer version or an unreachable source is a warning, a
-  changed copy or a moved tag is a failure.
-- **Three gates skip a file the lock records.** The exit gate, the import-layer gate and
-  the swallowed-error gate say how keel writes its own code, and nobody may edit a copy to
-  meet them. They read `tests/source_tree.py` `own_python_files`, which leaves out exactly
-  the paths `scripts/agent_kit.py` `pinned_files` takes from the lock. A file the lock
-  does not record is judged, in the same folder too; a row that points outside
-  `.agents/skills/` excuses nothing; a damaged lock or tool excuses nothing. These were
-  the three that failed when every gate test ran with the copies in place. The gates that look
-  for harm, such as the committed-secret gate, read the copies like any other file.
+- **The gate compares the copies with the lock, offline.** `make check-agent-kit`, in
+  `check-all`, fails a file that was edited, lost or added, a symbolic link at or under a
+  copy, and a copy whose lock row is gone. It starts no process and needs no network.
+  It trusts the lock: a copy and its row edited together pass it.
+- **The weekly canary trusts nothing here.** It fetches agent-kit once, copies each pinned
+  item again into an empty folder, and fails when the new lock row is not the row keel
+  holds. A newer version, or a source that is down or silent for 300 seconds, is a
+  warning. `make agent-kit` with no item does the same by hand.
+- **Every walk of the source tree leaves out a copy that is as its lock row records.**
+  `scripts/changed_cache.py` `left_out_trees`, the one reader ADR-K-0030 names, adds each
+  such folder to the declared trees. A copy with any finding, a folder the lock does not
+  name, and a row that points outside `.agents/skills/` are judged like any other file, so
+  a file dropped in by hand is never hidden. ADR-K-0030 refuses a tree git tracks; this is
+  the one exception, and its record is the lock. The shell gate and check_M list files from
+  git and ask the same reader. The committed-secret gate and the secret scanner do not:
+  they read the copies.
 - **A generated project gets no page.** It gets the tool, the script and the two targets,
-  and takes what it wants. The minimal project stays under its size limit.
-- **Feedback is an issue on agent-kit** that names the item and its version. A page is
-  never edited here, and the fix comes back as a release.
+  and takes what it wants. `AGENTS.md` ships as keel has it: its section on pinned pages
+  applies only when the lock exists, and names a page by id, so no path in it is dead. The
+  minimal project stays under its size limit.
+- **Feedback is an issue on agent-kit.** It names the item, its version and the rule id.
+  This amends ADR-K-0032, which said a correction "travels as a file" for the vault to
+  review: agent-kit now has a release and an issue form, and an adopter has no vault. A
+  page is never edited here, and the fix comes back as a release.
+- **agent-kit's licence notices ship beside its tool**, in keel and in a project:
+  `.agents/LICENSE` (MIT, the tool and the code) and `.agents/LICENSE-docs` (CC BY 4.0, the
+  prose).
 
 ## Alternatives considered
 
 - **Fetch the tool at each check.** The gate would need the network, and an outage would
   turn it red.
-- **Skip `.agents/` by its name.** A file dropped in there by hand would escape the three
-  gates. ADR-K-0029 rejected a folder name for the same reason.
+- **Skip `.agents/` by its name.** A file dropped in there by hand would escape every
+  gate. ADR-K-0029 rejected a folder name for the same reason.
+- **A skip in each gate that fails.** With all 31 items of agent-kit 1.0.0 pinned in a
+  generated project, check_A, check_F, the shell gate and four gate tests failed, each on
+  a different item. The next item would have found the next gate.
+- **An `AGENTS.md` twin without that section.** `copier update` could not then carry the
+  rules file a project edited under its old name: that step cannot render a twin that
+  includes another file.
 - **Pin the whole rule package.** It is 50 files, a third of them about posts and prose.
-- **Ship the pages to every project.** 33 files for a reader who may use other rules.
+- **Ship the pages to every project.** A project may use other rules, and its size limit is near.
 
 ## Consequences
 

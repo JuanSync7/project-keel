@@ -489,7 +489,7 @@ exit-codes: check-python ## [tree] Regenerate the exit-code table in the limits 
 	$(PY) scripts/exit_code_table.py --shell
 child-env-copy: check-python ## [tree] Write the packaged copy of the child-environment helper under the directory config/project.json packaged_child_env.path declares, so make check-child-env-copy is green after it
 	$(PY) scripts/child_env_copy.py
-agent-kit: check-python ## [tree,read] Copy ITEM=<id>@<version> from the public repository agent-kit; with no ITEM, ask it for newer versions (exit 4 when there is one)
+agent-kit: check-python ## [tree,read] Copy ITEM=<id>@<version> from the public repository agent-kit; with no ITEM, compare the copies with it and fail when one differs or a newer version is out
 	$(PY) scripts/agent_kit.py $(if $(ITEM),"$(ITEM)")
 exit-codes-sh: check-python ## [tree] Regenerate the shell helper scripts/exit_codes.sh from scripts/exit_codes.py
 	$(PY) scripts/exit_code_table.py --shell
