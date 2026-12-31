@@ -559,12 +559,16 @@ def test_a_child_time_limit_that_is_no_positive_integer_is_refused_by_key(
 def test_the_supervisors_environment_refusal_is_the_one_entries_report(
     tmp_path, monkeypatch
 ):
+    refused = sys.modules["scripts.child_env"].ChildEnvError
+    refusal = refused("refused input")
+
     def refuse(*args, **kwargs):
-        raise ts.spawn_env.ChildEnvError("refused input")
+        raise refusal
 
     monkeypatch.setattr(ts.resource_limits, "run_bounded", refuse)
-    with pytest.raises(ts.child_env.ChildEnvError, match="refused input"):
+    with pytest.raises(sys.modules["child_env"].ChildEnvError) as caught:
         ts._child(["git"], str(tmp_path), None, "git clone of the template checkout")
+    assert caught.value is refusal
 
 
 def _committed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

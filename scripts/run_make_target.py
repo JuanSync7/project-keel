@@ -64,9 +64,7 @@ from git_tree import (
 )
 
 # The one process-session supervisor (KEEL-PROC-1), shared with models'
-# bounded CLI child. It imports scripts.child_env, a second module object
-# beside the bare `child_env` above, so its ChildEnvError is a second class.
-from scripts import child_env as spawn_env
+# bounded CLI child.
 from scripts import resource_limits
 
 # A make target is a plain token — reject anything that could be a shell
@@ -840,7 +838,7 @@ def run_target(
             "process in its session was ended (SIGTERM, then SIGKILL after %d s)\n"
             % (partial, target, timeout, grace),
         )
-    except (OSError, child_env.ChildEnvError, spawn_env.ChildEnvError) as exc:
+    except (OSError, child_env.ChildEnvError) as exc:
         code, output = (
             None,
             "run_make_target: `make %s` did not complete: %s\n"

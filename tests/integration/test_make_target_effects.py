@@ -45,10 +45,9 @@ import config_loader  # noqa: E402
 import record_shipped_targets as shipped  # noqa: E402
 import run_make_target as rmt  # noqa: E402
 
-# The module make's environment is built by (scripts/resource_limits.py
-# start_child imports it as scripts.child_env, a second module object beside
-# the bare `child_env`), so the cross-check and every patch reach that build.
-child_env = rmt.spawn_env
+# The module make's environment is built by, so the cross-check and every patch
+# reach that build.
+child_env = rmt.child_env
 
 pytestmark = [
     pytest.mark.integration,

@@ -1195,11 +1195,7 @@ def _refusal_json(
         and state.settled
         and not isinstance(
             error,
-            (
-                config_loader.ConfigError,
-                run_make_target.child_env.ChildEnvError,
-                run_make_target.spawn_env.ChildEnvError,
-            ),
+            (config_loader.ConfigError, run_make_target.child_env.ChildEnvError),
         )
     ):
         result["applied"] = False
@@ -1381,10 +1377,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "restore each named file from the retained journal or version control "
             "and inspect the tree before running another refactor",
         )
-    except (
-        run_make_target.child_env.ChildEnvError,
-        run_make_target.spawn_env.ChildEnvError,
-    ) as exc:
+    except run_make_target.child_env.ChildEnvError as exc:
         if args.json:
             _refusal_json(exc, recovered)
         env_status: int = report(
