@@ -32,7 +32,7 @@ from scripts.child_env import build_child_env  # noqa: E402
 
 import optional_deps  # noqa: E402
 from live_server import live_server  # noqa: E402
-from script_copy import copy_with_imports  # noqa: E402
+from script_copy import copy_transport  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -355,12 +355,7 @@ def test_a_refused_body_limit_is_config_before_the_server_starts(
     tmp_path, value, reload
 ):
     optional_deps.importorskip("uvicorn", extra="transport")
-    # serve.py loads the second by path, which the helper does not follow.
-    copy_with_imports(
-        tmp_path, _ROOT, ["api/rest_fastapi/serve.py", "scripts/import_paths.py"]
-    )
-    # Without it `backend` is whichever checkout this environment installed.
-    (tmp_path / "src").symlink_to(_ROOT / "src")
+    copy_transport(tmp_path, _ROOT)
     (tmp_path / "config").mkdir(exist_ok=True)
     (tmp_path / config_loader.CONFIG_FILE).write_text(
         '{"name": "x", "transports": {"rest": {"max_request_bytes": %s}}}' % value,
