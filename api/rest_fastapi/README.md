@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -123,5 +123,8 @@ ready_checks = [greeting_is_set]  # GET /ready runs each
 - A catch-all route here takes every GET below its mount in `app.py`, not `/health`
   or `/ready`.
 - Import a second file beside this one as `api.rest_fastapi.<name>`.
+- A stop cuts off a plain `def` route that still runs after the grace. `serve.py` serves
+  outside the main thread for that, so a startup that calls `signal.signal` raises. A
+  blocking call inside an `async def`, or under `asyncio.to_thread`, still holds the stop.
 - Serve the app through `serve.py`: started as `app:app` from this directory, it
   takes the name of the `src/app` package.

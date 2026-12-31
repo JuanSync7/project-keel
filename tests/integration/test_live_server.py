@@ -291,7 +291,7 @@ def test_a_service_that_needs_a_secret_starts_and_answers_its_caller(tmp_path):
 
 # In place of uvicorn: imports the app serve.py names and runs its startup.
 _STUB_UVICORN = """
-import importlib, sys
+import asyncio, importlib, sys
 from fastapi.testclient import TestClient
 
 def run(app, **_options):
@@ -299,6 +299,22 @@ def run(app, **_options):
     module, _, name = app.partition(":")
     with TestClient(getattr(importlib.import_module(module), name)) as client:
         sys.stdout.write(client.get("/greeting").text)
+
+def Config(app, **_options):
+    return app
+
+class Server:
+    started = False
+
+    def __init__(self, app):
+        self.app = app
+
+    def run(self):
+        asyncio.run(self.serve())
+
+    async def serve(self, sockets=None):
+        run(self.app)
+        self.started = True
 """
 
 

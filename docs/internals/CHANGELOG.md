@@ -2444,6 +2444,12 @@ version rather than a bare commit:
   waited for one of the 40 threads that plain `def` routes share: a hung database failed
   the probe, and a platform that acts on it restarted a server that was alive. A
   `/health` you changed in `app.py` needs the same `async def`.
+- **A blocked route no longer holds the REST server past its grace.** `serve.py` said
+  exit 0, and Python then waited for the plain `def` route that still ran, so a platform
+  killed the process. The server runs in a daemon thread, and what the grace did not
+  finish is cut off. A startup of yours that calls `signal.signal` now raises, because
+  only the main thread may, and a second stop signal ends the process at once. A blocking
+  call inside an `async def`, or under `asyncio.to_thread`, still holds it.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
