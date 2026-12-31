@@ -210,20 +210,20 @@ def test_a_server_outlives_the_thread_that_started_it():
         context.__exit__(None, None, None)
 
 
-def test_the_rest_server_exits_zero_on_sigterm():
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_the_rest_server_exits_zero_on_sigterm(workers):
     optional_deps.importorskip("uvicorn", extra="transport")
     optional_deps.importorskip("fastapi", extra="transport")
     config = live_server.load_server_config(str(_ROOT))
     host = config["host"]
     port = live_server.free_port(host)
     serve = Path(live_server.rest_dir(str(_ROOT))) / "serve.py"
+    extra = {**live_server.server_env(str(_ROOT)), "WEB_CONCURRENCY": workers}
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
             [sys.executable, str(serve), "--host", host, "--port", str(port)],
             cwd=str(_ROOT),
-            env=build_child_env(
-                root=str(_ROOT), extra=live_server.server_env(str(_ROOT))
-            ),
+            env=build_child_env(root=str(_ROOT), extra=extra),
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -239,8 +239,9 @@ def test_the_rest_server_exits_zero_on_sigterm():
             _end_group(proc)
         output = _read(log)
     assert code == 0, output
-    assert "REST server: stopping on SIGTERM" in output
+    assert "REST server: stopping on SIGTERM" in output or workers == "2"
     assert "memory cap: 4096 MiB of address space" in output
+    assert ("Started parent process" in output) is (workers == "2"), output
 
 
 @contextmanager

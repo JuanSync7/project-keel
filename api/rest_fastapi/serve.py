@@ -117,6 +117,8 @@ def main(argv=None):
     app = "api.rest_fastapi.app:app"
     options = {"host": args.host, "port": args.port, "timeout_graceful_shutdown": grace}
     server = uvicorn.Server(uvicorn.Config(app, **options))
+    # uvicorn reads WEB_CONCURRENCY; only its own supervisor starts the workers.
+    supervised = args.reload or server.config.workers > 1
 
     def stop(_signum):
         server.should_exit = True  # it sees this from its first moment on
@@ -150,11 +152,11 @@ def main(argv=None):
         if owner.signum is not None:
             return ExitCode.OK  # the project does not start for a stop
         try:
-            if args.reload:
-                uvicorn.run(app, app_dir=_ROOT, reload=True, **options)
+            if supervised:
+                uvicorn.run(app, app_dir=_ROOT, reload=args.reload, **options)
             else:
                 server.run()
-            failed = not (args.reload or server.started)
+            failed = not (supervised or server.started)
         except SystemExit:  # noqa: DROP001 -- the report below says FAILED
             failed = True  # by a status the exit-code list does not hold
         if failed:

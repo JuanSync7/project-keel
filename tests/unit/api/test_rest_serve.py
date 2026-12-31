@@ -93,6 +93,7 @@ def serve(monkeypatch, tmp_path):
         started = True
 
         def __init__(self, config):
+            self.config = types.SimpleNamespace(workers=1)
             self.run = lambda: run(config.pop("app"), **config)
 
     fake.run = run  # what --reload calls

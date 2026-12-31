@@ -305,8 +305,10 @@ def Config(app, **_options):
 
 class Server:
     started = True
+    workers = 1
 
     def __init__(self, app):
+        self.config = self
         self.run = lambda: run(app)
 """
 
