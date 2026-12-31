@@ -2437,6 +2437,10 @@ version rather than a bare commit:
 - A saved agent run and its refusal hold only the scheme, host and port of a model's
   address; the whole address is compared as a digest, a trailing slash being the same one.
 - A test that skips through a local name for `pytest.skip` is no proof of a requirement.
+- **A stop signal while the REST server starts now stops it.** One that arrived while
+  `api/rest_fastapi/project_api.py` was imported was noted and then forgotten: the server
+  started, served on, and was killed when the platform lost patience. The import now
+  ends at once and `serve.py` exits 0.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

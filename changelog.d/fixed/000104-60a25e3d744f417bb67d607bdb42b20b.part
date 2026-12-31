@@ -1,0 +1,4 @@
+- **A stop signal while the REST server starts now stops it.** One that arrived while
+  `api/rest_fastapi/project_api.py` was imported was noted and then forgotten: the server
+  started, served on, and was killed when the platform lost patience. The import now
+  ends at once and `serve.py` exits 0.

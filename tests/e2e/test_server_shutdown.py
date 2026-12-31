@@ -19,7 +19,7 @@ import tempfile
 import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pytest
@@ -27,6 +27,7 @@ import pytest
 import live_server
 import optional_deps
 import process_state
+import script_copy
 from child_read import read_child
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -240,6 +241,63 @@ def test_the_rest_server_exits_zero_on_sigterm():
     assert code == 0, output
     assert "REST server: stopping on SIGTERM" in output
     assert "memory cap: 4096 MiB of address space" in output
+
+
+@contextmanager
+def _own_service(root, module):
+    """(process, log, base URL) of serve.py over a scratch project in *root* whose
+    project_api.py is *module*; its shutdown grace is one second."""
+    optional_deps.importorskip("uvicorn", extra="transport")
+    optional_deps.importorskip("fastapi", extra="transport")
+    script_copy.copy_transport(root, _ROOT)
+    (root / "config").mkdir()
+    limits = {"serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 1}}
+    (root / "config/project.json").write_text(
+        json.dumps({"name": "x", "transports": limits}), encoding="utf-8"
+    )
+    rest = root / "api/rest_fastapi"
+    (rest / "project_api.py").write_text(module, encoding="utf-8")
+    port = live_server.free_port("127.0.0.1")
+    with tempfile.TemporaryFile() as log:
+        proc = subprocess.Popen(
+            [sys.executable, str(rest / "serve.py"), "--port", str(port)],
+            cwd=str(root),
+            env=build_child_env(root=str(_ROOT)),
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            yield proc, log, "http://127.0.0.1:%d" % port
+        finally:
+            _end_group(proc)
+
+
+def _wait_for_file(path, proc, log, config):
+    deadline = time.monotonic() + config["ready_timeout_s"]
+    while not path.exists():
+        assert proc.poll() is None and time.monotonic() < deadline, _read(log)
+        time.sleep(config["probe_interval_s"])
+
+
+def test_a_stop_signal_during_the_start_ends_the_rest_server(tmp_path):
+    """The signal reached the owner while project_api.py was imported, and uvicorn
+    then started and served on until it was killed."""
+    config = live_server.load_server_config(str(_ROOT))
+    entered = tmp_path / "entered"
+    module = (
+        "import pathlib, time\nfrom fastapi import APIRouter\nrouter = APIRouter()\n"
+        "pathlib.Path(%r).touch()\ntime.sleep(3)\n" % str(entered)
+    )
+    with _own_service(tmp_path / "project", module) as (proc, log, _url):
+        _wait_for_file(entered, proc, log, config)
+        proc.send_signal(signal.SIGTERM)
+        code = proc.wait(timeout=config["stop_timeout_s"])
+        output = _read(log)
+    assert code == 0, output
+    assert "REST server: stopping on SIGTERM" in output
+    assert "Uvicorn running" not in output
 
 
 def test_the_mcp_server_exits_zero_on_sigterm_with_its_stdin_open():

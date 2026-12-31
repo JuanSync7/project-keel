@@ -114,13 +114,16 @@ def main(argv=None):
             "install the REST transport's requirements (api/rest_fastapi/requirements.txt)",
         )
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
-    with project_imports(_ROOT), resource_limits.shutdown_owner("REST server"):
+    with project_imports(_ROOT), resource_limits.shutdown_owner("REST server") as owner:
         if (Path(_HERE) / "project_api.py").is_file():
             # Through the app, which uvicorn then finds loaded: a second import of
             # the project's file would run its top level twice.
             own = None
             try:
-                own = importlib.import_module("api.rest_fastapi.app").own
+                with owner.idle():  # a stop signal ends this import at once
+                    own = importlib.import_module("api.rest_fastapi.app").own
+            except resource_limits.ShutdownRequested:
+                return ExitCode.OK
             except Exception:
                 if not args.reload:
                     raise
@@ -134,6 +137,8 @@ def main(argv=None):
                     "correct each one the line names, then run again "
                     "(api/rest_fastapi/project_api.py required_settings)",
                 )
+        if owner.signum is not None:
+            return ExitCode.OK  # it came between the import and here
         try:
             uvicorn.run(
                 "api.rest_fastapi.app:app",
