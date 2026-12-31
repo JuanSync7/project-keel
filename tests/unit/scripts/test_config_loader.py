@@ -1257,6 +1257,7 @@ def test_the_agents_policy_rows_are_required_and_the_templates_block_resolves():
 _SECONDS_KEYS = (
     ("models", "timeout_seconds"),
     ("tests", "child_timeout_seconds"),
+    ("transports", "rest", "ready_seconds"),
     ("transports", "serve", "shutdown_grace_seconds"),
 )
 

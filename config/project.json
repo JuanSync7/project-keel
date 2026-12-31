@@ -987,6 +987,7 @@
     "rest": {
       "port": 8000,
       "max_request_bytes": 1048576,
+      "ready_seconds": 2,
       "cors_origins": ["http://localhost:4321", "http://127.0.0.1:4321"]
     },
     "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 8}

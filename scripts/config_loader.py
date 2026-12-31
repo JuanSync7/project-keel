@@ -530,6 +530,10 @@ def _zero_to_most_seconds(value: Any) -> bool:
     return bool(0 <= value <= _MOST_SECONDS)
 
 
+def _over_zero_to_most_seconds(value: Any) -> bool:
+    return bool(0 < value <= _MOST_SECONDS)
+
+
 def _seconds_by_adapter(value: Any) -> bool:
     # Empty is refused: every adapter that calls out would then be refused at
     # its first call, a pass over zero entries reported as a valid table. A
@@ -2881,6 +2885,17 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("transports", "rest", "ready_seconds"),
+                "number",
+                2,
+                "the seconds GET /ready waits for the project's ready checks; one "
+                "that has not answered by then is named as not ready",
+                accepts=(
+                    _over_zero_to_most_seconds,
+                    "0 < value <= %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
+            _row(
                 ("transports", "serve", "memory_cap_mb"),
                 "int_or_null",
                 4096,
@@ -3719,6 +3734,12 @@ def max_request_bytes(root: str) -> int:
     """*root*'s `transports.rest.max_request_bytes`; read as cors_origins is."""
     path = ("transports", "rest", "max_request_bytes")
     return int(resolve(read(root), rows(path), CONFIG_FILE)[path])
+
+
+def ready_seconds(root: str) -> float:
+    """*root*'s `transports.rest.ready_seconds`; read as cors_origins is."""
+    path = ("transports", "rest", "ready_seconds")
+    return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

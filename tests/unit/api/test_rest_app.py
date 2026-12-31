@@ -307,6 +307,17 @@ def test_a_check_that_hangs_fails_in_bounded_time_and_holds_one_thread(ready):
     assert ready(stuck) == (200, {"status": "ready"})
 
 
+def test_the_wait_for_the_checks_is_the_configured_one(tmp_path):
+    """Read as the app starts, from the config of the project that serves it."""
+    copy_transport(tmp_path, _ROOT)
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / config_loader.CONFIG_FILE).write_text(
+        '{"name": "x", "transports": {"rest": {"ready_seconds": 0.25}}}', "utf-8"
+    )
+    made = runpy.run_path(str(tmp_path / "api/rest_fastapi/app.py"))
+    assert made["_READY_SECONDS"] == 0.25
+
+
 def test_a_check_whose_thread_did_not_start_is_run_by_the_next_probe(
     ready, monkeypatch
 ):

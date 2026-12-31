@@ -132,7 +132,7 @@ if (Path(__file__).resolve().parent / "showcase_api.py").is_file():
         app.include_router(showcase.build_showcase_router(str(_ROOT)))
 
 
-_READY_SECONDS = 2.0
+_READY_SECONDS = config_loader.ready_seconds(str(_ROOT))
 # Each check's last run in a thread, by the id of the check.
 _threads: dict[int, Future[Any]] = {}
 
