@@ -887,7 +887,10 @@ def _write_fake_make(
         "deadline = time.monotonic() + %r\n"
         "while not pathlib.Path('ready').exists() and time.monotonic() < deadline:\n"
         "    time.sleep(0.05)\n"
-        "pathlib.Path('pids').write_text('%%d %%d' %% (os.getpid(), child.pid))\n"
+        # A rename publishes the pids, so they are whole as soon as the file exists.
+        "partial = pathlib.Path('pids.partial')\n"
+        "partial.write_text('%%d %%d' %% (os.getpid(), child.pid))\n"
+        "partial.replace('pids')\n"
         "print('make started its child', flush=True)\n"
         "%s\n"
         % (

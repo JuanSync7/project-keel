@@ -42,6 +42,17 @@ def _defined(name):
 # Each module has its own: the store a run binds, the path setup every script
 # opens with, and the conflict guard's declaration.
 _OWN = {"_RUN_MEMO", "_HERE", "PROJECT_PATHS_NOT_READ"}
+_MADE_PUBLIC = {
+    "INLINE_CODE",
+    "MD_LINK",
+    "URL_SCHEME",
+    "heading_slug",
+    "link_document",
+    "markdown_headings",
+    "prose_lines",
+    "resolve_link",
+    "unfenced_lines",
+}
 
 
 def test_check_structure_hands_on_every_name_as_the_same_object():
@@ -49,10 +60,22 @@ def test_check_structure_hands_on_every_name_as_the_same_object():
     assert "_fence_scan" in names, "the reader's own names were not found"
     assert not names & _defined("check_structure.py")
     for name in sorted(names):
-        # A name review_docs reads too is public here and kept its old,
+        # A name another script reads is public here and kept its old,
         # underscored spelling on check_structure.
-        old = "_" + name if name in ("INLINE_CODE", "unfenced_lines") else name
+        old = "_" + name if name in _MADE_PUBLIC else name
         assert getattr(cs, old) is getattr(markdown_reader, name), name
+
+
+def test_the_corpus_build_takes_every_reader_name_from_the_reader():
+    tree = ast.parse((_ROOT / "scripts/jobs/build_corpus.py").read_text("utf-8"))
+    taken = {
+        node.module: {alias.name for alias in node.names}
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+    }
+    reader = _defined("markdown_reader.py")
+    assert taken["markdown_reader"] <= {n for n in reader if not n.startswith("_")}
+    assert not taken["check_structure"] & (reader | {"_" + n for n in _MADE_PUBLIC})
 
 
 def test_the_reader_reaches_no_check_structure():
