@@ -549,3 +549,21 @@ def test_outer_marker_lines_names_each_opener_and_closer():
     assert conflict_guard.outer_marker_lines("x\n%s\n" % _CLOSE) == [2]
     assert conflict_guard.outer_marker_lines("Title\n%s\n\nBody\n" % _SPLIT) == []
     assert conflict_guard.outer_marker_lines("%sx\n '%s'\n" % (_OPEN, _CLOSE)) == []
+
+
+@pytest.mark.parametrize("state_name", ["MERGE_HEAD", "SQUASH_MSG", "rebase-merge"])
+@pytest.mark.parametrize("linked", [False, True], ids=["checkout", "worktree"])
+def test_a_merge_under_way_is_told_from_an_update(tmp_path, linked, state_name):
+    """`copier update` writes markers with no merge state in git's directory, so
+    the refusal speaks of an update only without that state."""
+    state = tmp_path / ("elsewhere" if linked else ".git")
+    state.mkdir()
+    if linked:
+        (tmp_path / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    assert not conflict_guard.merge_under_way(str(tmp_path))
+    (state / state_name).mkdir()
+    assert conflict_guard.merge_under_way(str(tmp_path))
+
+
+def test_a_root_without_git_has_no_merge_under_way(tmp_path):
+    assert not conflict_guard.merge_under_way(str(tmp_path))

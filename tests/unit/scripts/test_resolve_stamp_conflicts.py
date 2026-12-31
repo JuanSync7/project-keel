@@ -663,10 +663,10 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     stops at the first failed migration; elsewhere it is the job's own words."""
     root = tmp_path / "missing" if case == "root" else tmp_path
     if case == "failed":
-        monkeypatch.setattr(rsc, "run", lambda _root: ([], [], ["docs/a.md"]))
+        monkeypatch.setattr(rsc, "run", lambda _root, _stage: ([], [], ["docs/a.md"]))
     elif case != "root":
 
-        def refuse(_root):
+        def refuse(_root, _stage):
             if case == "manifest":
                 cause = config_loader.ConfigError("config/project.json", ["unreadable"])
                 raise rsc.JobError("cannot read") from cause

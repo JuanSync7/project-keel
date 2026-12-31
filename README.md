@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-30
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -23,8 +23,10 @@ adds under `structure.project_checks`, on every commit and in `make verify`.
 Agent-safety rails: every make target is labelled with its effect, a gate runner
 refuses a target outside the labels it allows, and every child process starts
 from an allowlisted environment. An update channel: `copier update` brings the
-template's later fixes into the project. The source of truth for the labels and
-the directory taxonomy is **[`CONVENTIONS.md`](CONVENTIONS.md)**; read it first.
+template's later fixes into the project.
+
+For a first change, read **[`CONTRIBUTING.md`](CONTRIBUTING.md)**.
+[`CONVENTIONS.md`](CONVENTIONS.md) is the reference for labels and layout.
 
 ## Who it is for
 
@@ -87,8 +89,8 @@ The command takes keel's current `main` (`--vcs-ref HEAD`), because the newest
 release, v0.3.0, does not have `make setup`; until the next release, give
 `copier update` the same flag. With no `--vcs-ref`, copier resolves the **newest
 tag**. Pin one with `--vcs-ref v0.3.0` when you need two projects generated from
-the same keel. copier accepts any git URL or local path in place of
-`gh:JuanSync7/project-keel`.
+the same keel. copier accepts any git URL or absolute local path in
+place of `gh:JuanSync7/project-keel`; a relative path cannot be updated.
 
 In a checkout of keel, `make setup` also installs the `template` extra, because
 `make new` and the template's own copier tests run copier from the venv:
@@ -116,8 +118,8 @@ newer interpreter. That interpreter builds `.venv`, and `Makefile` `PY` picks
 
 ### On a new machine
 
-A clone or a copy of the checkout on another machine carries none of the
-per-machine state, so run this there before `make verify`:
+A clone or a copy on another machine carries none of the per-machine state, so
+run this there first:
 
 ```bash
 make setup
@@ -155,7 +157,7 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 ├── .claude/        # agent config shared with the team (settings, skills)
 ├── pyproject.toml  # Python src-layout packaging + tool config
 ├── Makefile        # task runner (test, lint, fmt, run, ...)
-└── CONVENTIONS.md  # frontmatter schema + taxonomy (READ FIRST)
+└── CONVENTIONS.md  # frontmatter schema + taxonomy (reference)
 ```
 
 ## The three load-bearing conventions
@@ -173,6 +175,7 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 
 Select optional surfaces through `copier update` and its `optional_surfaces`
 question so the recorded selection governs later updates.
+`copier update --trust --data showcase=false` removes the showcase.
 Decline `containers` there to remove template-owned container files and their
 documentation rows; project files and their directory labels stay. When the
 directory stays, restore its line in the layout tree above and its rows in

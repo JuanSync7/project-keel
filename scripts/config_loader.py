@@ -2969,32 +2969,36 @@ def _nonfinite_paths(value: object) -> List[Tuple[str, str]]:
     return paths
 
 
-def _conflict_line(text: str) -> Optional[int]:
+def _conflict_in(root: str, text: str) -> Tuple[Optional[int], str]:
     """The first merge-conflict hunk's line in *text* by conflict_guard's
-    grammar, or None; raises whatever loading the grammar raises."""
+    grammar, or None, and the step that follows resolving it; raises whatever
+    loading the grammar raises."""
     spec = importlib.util.spec_from_file_location("_keel_conflict_grammar", _GRAMMAR)
     if spec is None or spec.loader is None:
         raise ImportError("no loader for %s" % _GRAMMAR)
     grammar = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(grammar)
     line = grammar.conflict_line(text)
-    return None if line is None else int(line)
+    if line is None:
+        return None, ""
+    after = "finish the update (%s)" % _FINISH_DOC
+    return int(line), "go on with the merge" if grammar.merge_under_way(root) else after
 
 
-def _unparsed(relpath: str, text: str, exc: ValueError) -> ConfigUnreadable:
+def _unparsed(root: str, relpath: str, text: str, exc: ValueError) -> ConfigUnreadable:
     said = shown(relpath, bare=True)
     unchecked: Optional[str] = None
     try:
-        line = _conflict_line(text)
+        line, after = _conflict_in(root, text)
     except Exception as why:  # noqa: BLE001 -- any failure keeps the parse error
-        line = None
+        line, after = None, ""
         unchecked = str(why) or type(why).__name__
     if line is not None:
         return ConfigUnreadable(
             relpath,
             [
-                "%s holds a merge-conflict hunk at line %d; resolve it, then "
-                "finish the update (%s)" % (said, line, _FINISH_DOC)
+                "%s holds a merge-conflict hunk at line %d; resolve it, then %s"
+                % (said, line, after)
             ],
             conflict_line=line,
         )
@@ -3086,7 +3090,7 @@ def read(root: str, relpath: str = CONFIG_FILE) -> Dict[str, Any]:
     except RecursionError:
         raise ConfigUnreadable(relpath, [_DECODE_DEPTH % said]) from None
     except ValueError as exc:
-        raise _unparsed(relpath, text, exc) from exc
+        raise _unparsed(root, relpath, text, exc) from exc
     # Inspect after decoding to name the path for constants and overflowing
     # exponents alike; either could disable a deadline or size limit. Naming
     # every path took more than half of a read, so it waits for such a number.

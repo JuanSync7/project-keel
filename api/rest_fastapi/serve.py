@@ -93,15 +93,18 @@ def main(argv=None):
             "correct each config/project.json transports.rest key the line names",
         )
     try:
+        # fastapi is the app's own import: under --reload only the child would
+        # miss it, and the supervisor would wait on a dead child.
+        import fastapi  # noqa: F401
         import uvicorn
     except ImportError as exc:
-        # Absent is the module `uvicorn` itself missing; uvicorn present with one
-        # of its own dependencies gone is a broken install, and "not installed"
+        # Absent is the module itself missing; the module present with one of
+        # its own dependencies gone is a broken install, and "not installed"
         # would send the operator to reinstall what is there.
-        if optional_import.absent_module(exc, ("uvicorn",)) is None:
+        if optional_import.absent_module(exc, ("fastapi", "uvicorn")) is None:
             return report(
                 ExitCode.FAILED,
-                "uvicorn is installed but failed to import",
+                "the REST server's packages are installed but failed to import",
                 "%s: %s (raised at %s)"
                 % (type(exc).__name__, exc, optional_import.failure_site(exc, _ROOT)),
                 "repair that installation (api/rest_fastapi/requirements.txt lists "
@@ -109,9 +112,9 @@ def main(argv=None):
             )
         return report(
             ExitCode.BACKEND_ABSENT,
-            "uvicorn is not installed",
+            "%s is not installed" % exc.name,
             sys.executable,
-            "install the REST transport's requirements (api/rest_fastapi/requirements.txt)",
+            "run `make setup`, or install the REST transport's requirements (api/rest_fastapi/requirements.txt)",
         )
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
     app = "api.rest_fastapi.app:app"
@@ -165,7 +168,8 @@ def main(argv=None):
                 "the REST server could not start",
                 "%s:%d" % (args.host, args.port),
                 "read the error above: a startup that failed names what it needs, and "
-                "a port in use needs another --port",
+                "a port in use needs another --port, which `make run-api` reads from "
+                "config/project.json transports.rest.port",
             )
     return ExitCode.OK
 

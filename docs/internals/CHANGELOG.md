@@ -1439,10 +1439,20 @@ version rather than a bare commit:
   `features.md`, and a setting filled in the shape its row documents passes. A key no
   row covers and a row that is false still fail. Your README's headings and layout tree
   are yours, and `data/` in `.gitignore` is accepted.
+- **The first change needs one page.** `CONTRIBUTING.md` opens with what a new
+  package needs: the module docstring, `__all__` and the commit subject, ready
+  to paste. The README sends a first reader there, and
+  `CONVENTIONS.md` is the reference. A generated README asks for your product
+  in its first line. `make new-test` creates the test before the module exists;
+  the package directory must exist.
 - **A project can choose when its CI starts.** `config/project.json`
   `ci_pipeline.github_on` holds the events of `ci.yml`'s `on:`; change both. The default is
   still every push and every pull request. The settings reference shows the form that runs a
   push to a branch with an open pull request once, and its two costs.
+- **"Adopting keel" is a procedure.** The generate guide lists what to move into
+  keel's copy of each file both repositories have, names
+  `commit_subject.adoption_boundary` for the subjects of older commits, and works
+  in a second clone, so your own folder is untouched until you merge.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2497,6 +2507,13 @@ version rather than a bare commit:
   `make_targets.pattern_rule_exempt` as check_W asks, was then called stale by the reader
   behind the effect tests, which walks the root Makefile alone. Both now judge an entry
   only against the makefiles they read.
+- **A conflict message speaks of an update only when one left the conflict.**
+  A script that meets a hunk in `config/project.json` during a merge, a rebase
+  or a cherry-pick says to go on with the merge. For a document, `make check`
+  names `scripts/jobs/resolve_stamp_conflicts.py`, which keeps the later
+  `updated:` date and stages the file, so a plain `git commit` of the merge holds
+  both sides. `copier update` ends by counting the files that still hold
+  a conflict.
 - **An agent run that stops says so in one line.** A gated apply that may have
   left the tree unrestored, or met a busy lock or a journal conflict, ended
   `scripts/doc_review.py`, `scripts/refactor_practice.py` and the executing stop
@@ -2509,6 +2526,10 @@ version rather than a bare commit:
   its remedy, and the commands end at exit 2; the file is kept. A caller of
   `load` that catches `JSONDecodeError` or `PermissionError` must catch
   `ResumeRefused` instead.
+- **`make run-api` stops at once where its packages are missing** and names
+  `make setup`, instead of a traceback and a server that waits. A port in use
+  names `transports.rest.port`, and `make test-ship` in a project names
+  `make test`.
 - **The showcase export no longer slows with the square of a file.** Every
   section scanned its whole document again and every symbol parsed its whole
   module again. Within one reading a document is scanned once and a module

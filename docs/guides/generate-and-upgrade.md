@@ -58,7 +58,7 @@ every document's `updated:` with the generation day, so the project passes its
 own freshness gate on its first commit, and copier refuses a template that runs
 a task unless you pass `--trust`
 ([ADR-K-0010](../adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md)).
-copier accepts any git URL or local path in place of `gh:JuanSync7/project-keel`.
+copier accepts any git URL or absolute local path in place of `gh:JuanSync7/project-keel`.
 
 `--vcs-ref HEAD` takes keel's current `main`. The newest release, v0.3.0, lacks
 `make setup` and other targets this guide runs; without the flag copier renders that
@@ -66,7 +66,7 @@ release, and `copier update` needs the flag too until the next one is tagged.
 
 Commit the project, then run `make setup`: it installs what this machine is
 missing, the steps under "Set up a machine by hand", and ends with
-`make doctor`. The rest of this section says what is red without it.
+`make doctor`.
 
 With a frontend stack, `make fe-install` and then `make fe-browsers` come before
 the first `make verify`. The shared frontend guard requires each app's
@@ -76,16 +76,11 @@ that marker, so `make preflight` and `make test-fe` exit 2 naming the app
 and `make fe-install`. The browser journey fails until
 `make fe-browsers` has downloaded its browser. With `frontend_stack` `none`,
 `make test-fe` exits 0 and says nothing.
-The template's `tests/integration/test_copier_generation.py` generates each stack and checks
-both behaviours.
 
-The first commit and then `make secrets-install` come before the first
-`make verify`. Its history scan judges commits, so before the first one
-`scripts/scan_secrets.py --history` exits 13 (`NOTHING_JUDGED`); with no
-recorded scanner it exits 11 (`BACKEND_ABSENT`) naming `make secrets-install`,
-never a skip. The README Quickstart commits and then runs `make setup`, and
-the template's `tests/integration/test_copier_generation.py` checks the order under every
-frontend answer.
+The first commit comes before the first `make verify`: its history scan judges
+commits, so with none `scripts/scan_secrets.py --history` exits 13
+(`NOTHING_JUDGED`), and with no recorded scanner it exits 11 naming
+`make secrets-install`, never a skip.
 
 ## Set up a machine by hand
 
@@ -290,23 +285,43 @@ a remote template source first and run the target in the clone.
 
 ## Adopting keel into an existing repository
 
-Generate into the repository's own directory. copier asks before it replaces
-each file that already exists, and `--overwrite` replaces them all without
-asking. Your history survives: keel's own template tests, which never ship to a
-project, generate into a repository with commits and hold the gate green once
-the generation is committed.
+Adopt in a second clone, made from your repository's folder. The clone holds only
+what you committed, so nothing below touches your folder or the ignored,
+untracked and uncommitted files in it. To give up, delete the clone. Keep each `&&`:
+without it a clone that fails, because `../adopt-keel` exists, leaves copier
+overwriting your own folder:
+
+```bash
+git clone . ../adopt-keel && cd ../adopt-keel &&
+git switch -c adopt-keel &&
+copier copy --trust --vcs-ref HEAD --overwrite gh:JuanSync7/project-keel .
+git diff HEAD                         # each file of yours that keel replaced
+```
+
+Then move your parts into keel's copy. Until you commit,
+`git show HEAD:<file>` prints yours:
+
+| File | Move into keel's copy |
+|---|---|
+| `pyproject.toml` | `name`, `version`, `description`, `dependencies`, `[project.scripts]` and your other metadata; your test packages go in the `dev` extra. Keep keel's tool tables and `[build-system]`: move to your own build backend after the gate is green |
+| `Makefile` | your targets, at the end; one with a keel name (`test`, `demo`) goes or is renamed. Each opens its help with `## [local]` or the label that fits, and lists `check-python` first when it runs `$(PY)` |
+| `.github/workflows/ci.yml` | nothing: it runs the whole gate, your tests included. A job that does more, such as a publish, goes in a second workflow, held to the same rules: pinned actions, `permissions`, a runner from `toolchain.runner_images` and the install lines of `ci.yml` |
+| `.pre-commit-config.yaml` | your hooks, at the end, less a formatter or linter that repeats ruff. Each has a row in the hooks table of `docs/guides/deterministic-checks.md` |
+| `.gitignore` | your lines, at the end, less one that hides a file keel brought, such as `.claude/settings.json` |
+| `README.md` | your text, in place of the first line under the title; to keep your own file instead, see the end of this section |
+| `CONTRIBUTING.md` | your own steps, as a section |
+| `CHANGELOG.md` | its versions go into `docs/internals/CHANGELOG.md` as `## [0.2.0] — 2025-02-01`, and the root file goes. Each needs its tag: `git tag v0.2.0 <commit>` for one you never tagged |
+
+Commit as `chore: adopt keel`, and run `make setup`.
 
 Keep your tests under `tests/`; unit tests mirror `src/` as
 `tests/unit/<package>/test_<module>.py` (CONVENTIONS §17).
-Give every test file a base name no other file under `tests/` has, the
-template's included: pytest imports test files by base name, so two
-`test_config.py` files in different directories stop the whole suite at
-collection. Its error, "import file mismatch", names both files. Rename yours,
-not the template's: a renamed template file may stop receiving updates. An
-update can bring a new template test whose name one of yours already has, and
-the same rename fixes it. Where two of your modules would mirror to one name,
-put the package in it: `test_<package>_<module>.py`. `make new-test` refuses a
-name another test file already has.
+Give every test file a base name no other file under `tests/` has: pytest
+imports test files by base name, so two `test_config.py` files stop the whole
+suite with "import file mismatch", which names both. Rename yours, not the
+template's, which could then stop receiving updates; put the package in the
+name: `test_<package>_<module>.py`. `make new-test` refuses a name already
+taken.
 
 Then move your code under `src/` and make the checks green in this order, each
 step on top of the last:
@@ -325,12 +340,10 @@ step on top of the last:
 Five settings exist for an adopting project: `structure.extra_toplevel` for
 your own top-level directories, `structure.excluded_trees` for a git-ignored
 tree under a code home, a vendored checkout or a build output, that every walk
-leaves out (each entry has a reason, git must ignore it, and the entry stops
-working when git tracks the tree; a tree declared inside a package you ship is
-invisible to every gate, check_X included, so declare only a tree you do not
-ship), `work_naming.adoption_boundary` for commits
-made before keel, `make_targets.empty_test_selections` for a marker with no
-tests yet, and `make_targets.effect_proof_skip` for a target the effect sweep
+leaves out (git must ignore it and each entry has a reason; no gate sees the
+tree, so declare only one you do not ship), `commit_subject.adoption_boundary`,
+set to the last commit before keel so no older subject is judged,
+`make_targets.empty_test_selections` for a marker with no tests yet, and `make_targets.effect_proof_skip` for a target the effect sweep
 cannot run. `agents/practice_refactor/` brings existing code toward one named
 practice at a time. `limits-and-troubleshooting.md` lists every waiver.
 
@@ -347,6 +360,22 @@ Code under `src/` that starts a child process cannot import `scripts/child_env.p
 3. Import the helper by the name derived from the path, the path below its search root with slashes turned into dots, and pass `env=build_child_env(...)` as before.
 
 check_X accepts that name only while `make check-child-env-copy` is clean, which is in `check-all`. A relative import of the copy stays a finding. Without `root` the copy reads the frozen file beside it, which verification holds equal to the live policy; a call that passes `root` makes it read the `config/project.json` at that root instead, an allowlist nothing verified, so check_X refuses a call through the copy that can pass `root`: the keyword, a third positional argument, `*args` or `**kwargs`. `scripts/child_env_copy.py` deletes nothing and refuses to read or write through a symbolic link anywhere under the declared directory, and refuses a declaration under `tests/` or `scripts/`, a search root that is absolute or has a `..` part, a search root at or inside the declared directory (each root read as written and by its real location), a second home for the same import name, a name an earlier search root shadows and a directory that a search root holding it would import under a name keel's own code imports: `scripts`, or `child_env`, `config_loader` or `module_identity`, bare or under `scripts.`. The wheel carries the frozen file through the `[tool.setuptools.package-data]` line in `pyproject.toml`, and a build that leaves it out makes every child start refuse. A working-folder run, or an editable install, reads the copy where it stands, so only a non-editable install proves the shipped file is present.
+
+When the gate is green, `git push --tags origin adopt-keel` in the clone puts the
+branch into your folder's repository and changes no file there. Merge it there,
+or push it on and open a pull request. Either way, a folder takes the result with:
+
+```bash
+git fetch && git merge --ff-only --no-overwrite-ignore adopt-keel    # or origin/<branch>, after the pull request
+```
+
+It stops and names each ignored or untracked file keel would replace, such as a
+`.claude/settings.json` of your own; move those away first. If it says the branch
+cannot be fast-forwarded, your main moved on: run `git pull --no-rebase origin <main>`
+in the clone, push again and repeat. Any other `git merge`, `git pull` or
+`git switch` here overwrites an ignored one without a word. Then run `make setup`
+there; for a commit hook of your own it prints the command that keeps both. A
+later way back is `git revert`, with `-m 1` for a merge commit.
 
 If you keep your own `README.md`, as most projects do after its first update
 conflict, its headings are yours. Two rules of `tests/integration/test_doc_drift.py`
@@ -388,30 +417,15 @@ file they import or a fixed project file they read, such as
 `config/project.json`. `--conflict rej` writes `.rej` files instead, and the
 migrations then run over edits that are still waiting there.
 
-`scripts/jobs/resolve_stamp_conflicts.py` accepts two shapes, each confined to
-one hunk inside a closed frontmatter block. Reconstructed project and template
-bytes must match Git’s `merge-file -p --ours` and `--theirs` outputs from stages
-2/1/3, retaining clean changes from both sides. A checkout filter or line-ending conversion
-that breaks equality leaves the conflict for a person. One line reader admits
-LF and CRLF only. A leading UTF-8 byte-order mark keeps its original bytes.
-
-For dates, each side must contain one complete `updated:` calendar-date line.
-At least one space or tab separates the key from the date. Only spaces or tabs
-may follow it. Both sides must keep identical spacing and line endings. The
-resolver requires ASCII digits and keeps the later calendar date verbatim.
-
-For a schema insertion, the template side must equal the base side plus one
-leading `schema: <id>` line at the top of the frontmatter. The project must
-have no schema key anywhere in its frontmatter. The resolver inserts that line
-above the project's edited first key and keeps the project's lines unchanged.
-It reads stage 1 for the base in every conflict style.
-Either rule leaves a conflict without stage 1 for a person.
-
-Comments on date lines, invalid dates, other template hunk edits and additional
-hunks leave the entire file and its index stages untouched. The resolver names
-each refusal as `left <path>: <reason>` on stderr. Resolve each named file,
-`git add` it; the commit stamps it. A second resolver run changes no
-file or index byte (the template's `tests/integration/test_stamp_conflicts.py`).
+`scripts/jobs/resolve_stamp_conflicts.py` settles two conflicts, each only as a
+document's one hunk, inside its frontmatter: two complete `updated:` date lines,
+where the later date stays, and a leading `schema:` line the template adds above
+your edited first key. Both rebuilt sides must equal what git's own merge of the
+three stages gives, so clean changes from both sides stay. It names every other
+conflict as `left <path>: <reason>` and leaves the file and the index untouched:
+resolve each and `git add` it. After a `git merge` or `git rebase` of your own,
+run it with no argument. A second run changes nothing (the template's
+`tests/integration/test_stamp_conflicts.py`).
 
 `.copier-answers.yml` is tracked. Never edit it by hand; change an answer by
 re-answering it in `copier update`.
@@ -419,7 +433,7 @@ re-answering it in `copier update`.
 From a template checkout, `make audit-project DEST=<your project>` previews an
 update: it runs a real `copier update` on a scratch copy of the project, judges
 the result, never writes the project, and names each edited file the update
-would delete. Inside a project, `make audit-project` prints that command.
+would delete.
 
 ### Tests of keel's own tools
 
@@ -499,28 +513,18 @@ texts: the root file stays, and stderr says to merge the two by hand. A root
 `tests/integration/test_exit_gate.py`, part of `make test`, reads every Python
 file the structure gate walks, and that includes the scripts you wrote. It
 fails, naming the file and line, a `sys.exit`, a `raise SystemExit`, the
-builtins `exit` and `quit`, and an argparse `.exit(...)`. `os._exit` is accepted only as a call inside the child branch of a fork: in
-the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
-non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
-or `if 0 < pid:`, in the same function (or module body) as an earlier
-assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first
-name of a pair), with `pid` bound nowhere else there or in anything nested in
-it, and `os` bound only by plain imports made in the module's own scope (`import
-os`, `import os as <name>`, `import os.<sub>`; no star import in the module). The
-gate still fails the early-return form, the parent branch, a fork in another
-function, a `pid` bound twice, an `os._exit` in a def, lambda, class or helper
-the branch calls, an `import os` made only inside a def or class, a bare
-reference such as `f = os._exit`, `from os import _exit`, and every other exit
-form, the child branch included; a nested def with its own local or parameter
-named `pid` is refused on purpose. It does not judge the argument of
-`os._exit`; the full statement is in `docs/guides/limits-and-troubleshooting.md`.
+builtins `exit` and `quit`, and an argparse `.exit(...)`. `os._exit` is accepted only
+as a call inside the child branch of a fork, in the shape
+`docs/guides/limits-and-troubleshooting.md` states in full.
 No setting waives a file the structure gate walks, and `structure.excluded_trees` leaves out only a git-ignored directory git does not track. A project whose scripts end on `sys.exit(main())` is
 therefore red after the update that brings `scripts/exit_codes.py`, until each
 script is moved:
 
 1. Import the helper by its bare name, with `scripts/` on `sys.path`:
    `from exit_codes import ExitCode, finish, passthrough, report`.
-2. Make the entry line `finish(main())`.
+2. Make the entry line `finish(main())`. Code under `src/` skips these steps
+   and ends its entry block with `sys.exit(main())`: it is installed without
+   `scripts/`.
 3. Return `ExitCode.OK` from `main` where it returned `0`, and
    `report(ExitCode.<MEMBER>, <what failed>, <on which input>, <what to do next>)`
    where it returned another number. Keep each number: the first generated
@@ -657,8 +661,8 @@ each message.
    bottom to top, and `tests/integration/test_import_layers_gate.py` fails an
    import into a higher layer and a Python file no layer's prefix holds. A
    top-level directory you added is such a file's home: add its prefix to the
-   layer it belongs in, in `config/project.json`. A prefix for a directory you
-   do not have is skipped.
+   layer it belongs in, in `config/project.json`. A `src/<package>` no prefix
+   holds counts as the `src/backend` layer.
 2. **Shared modules return.** A module another of your modules imports never
    calls `fail` or `finish` outside its entry block;
    `tests/integration/test_exit_gate.py` fails one that does. Raise instead,
@@ -684,8 +688,7 @@ each message.
 check_D also fails `from pkg import _sub` of a private submodule from outside
 `pkg/`; import the name `pkg/__init__.py` exports instead.
 
-Rule 2, and the exit gate's rule that a process ends through
-`finish(main())`, judge through the expiring tier the section "Your own gate
+Rule 2 and the exit gate judge through the expiring tier the section "Your own gate
 findings warn until a date" below describes: a finding you record warns until
 a date. Rules 1, 3 and 4 fail your own code from the first `make test` after
 the update, with no warning period; run `make test` right after the update and

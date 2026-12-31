@@ -1,0 +1,7 @@
+- **A conflict message speaks of an update only when one left the conflict.**
+  A script that meets a hunk in `config/project.json` during a merge, a rebase
+  or a cherry-pick says to go on with the merge. For a document, `make check`
+  names `scripts/jobs/resolve_stamp_conflicts.py`, which keeps the later
+  `updated:` date and stages the file, so a plain `git commit` of the merge holds
+  both sides. `copier update` ends by counting the files that still hold
+  a conflict.

@@ -1237,7 +1237,11 @@ def test_a_real_update_resolves_a_stamp_only_conflict_and_keeps_a_content_one(
     )
     assert again.returncode == 0, again.stderr
     left = exit_line.read(again.stderr).before
-    assert left == "left docs/b.md: more than one hunk\n", again.stderr
+    assert left == (
+        "left docs/b.md: more than one hunk\n"
+        "1 file(s) still hold a conflict: resolve each named above, then "
+        "`git add` it\n"
+    ), again.stderr
     after = (
         (project / "docs/a.md").read_text(),
         (project / "docs/b.md").read_text(),
@@ -1407,6 +1411,7 @@ def test_an_updated_project_still_passes_its_own_structure_gate(renamed_rules):
     errors = [ln for ln in out.splitlines() if ln.startswith("ERROR ")]
     assert rc == 1 and len(errors) == 1, out
     assert "ops/AGENTS.md" in errors[0] and "merge-conflict marker" in errors[0]
+    assert "resolve_stamp_conflicts.py" in errors[0]
     conflicted = new.read_text()
     marks = ("<" * 7, "=" * 7, ">" * 7)
     kept = [

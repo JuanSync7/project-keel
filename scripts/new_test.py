@@ -140,8 +140,14 @@ def _destination(root: Path, source: str) -> Path:
     source_path = root / path
     if not source_path.resolve().is_relative_to(root / "src"):
         raise ValueError("SOURCE must stay inside src, including through links")
-    if not source_path.is_file():
-        raise ValueError("SOURCE must name an existing Python module")
+    # The module may come after its test; the package may not, so that a mistyped
+    # path cannot grow a tree of its own under tests/unit.
+    if not source_path.parent.is_dir() or source_path.is_dir():
+        raise ValueError(
+            "SOURCE must name a module in an existing package; create "
+            + path.parent.as_posix()
+            + "/__init__.py first"
+        )
     unit_root = root / "tests" / "unit"
     target = unit_root.joinpath(*path.parts[1:-1], "test_" + path.name)
     if not target.resolve().is_relative_to(unit_root):
