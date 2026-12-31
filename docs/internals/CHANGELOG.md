@@ -715,6 +715,11 @@ version rather than a bare commit:
   and its health check asks `/health`. Only four folders and `pyproject.toml` can enter
   the build, and the showcase's `/api/*` stays out because it answers without a token. A
   project with its own `containers/Dockerfile` meets a conflict there on update: `docs/guides/generate-and-upgrade.md`, "Optional surfaces", says what to do.
+- **Pages from agent-kit, pinned and checked.** `make agent-kit ITEM=<id>@<version>` copies a
+  playbook from the public repository `JuanSync7/agent-kit` into `.agents/skills/`, and
+  `make verify` fails a copy that was edited, with no network. A project starts with
+  none. keel pins three for its own work, and the root `AGENTS.md` says which page to
+  open for which request (ADR K-0039, proposed; `docs/guides/agent-kit.md`).
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

@@ -217,6 +217,7 @@ exactly the files this judgment says arrive.
 | `scripts/template_snapshot.py` | never | serves only the audit and the canary |
 | `tests/integration/test_canary_wiring.py` | never | a test of the template itself |
 | `.github/workflows/canary.yml` | never | runs `make canary`, which a project answers with a stub |
+| `.agents/skills` `.agent-kit-lock.json` | never | the pages keel pins for its own work; a project takes its own with `make agent-kit` ([agent-kit.md](agent-kit.md)) |
 | `.github/workflows/runtimes.yml` | never | keel's own check of the optional engine it ships |
 | `tests/integration/test_runtimes_workflow.py` | never | a test of that workflow |
 | `.github/workflows/suite-shards.yml` | never | runs keel's own suite on several machines; a project runs its own in `ci.yml` |

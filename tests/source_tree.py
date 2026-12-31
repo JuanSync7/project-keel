@@ -27,6 +27,7 @@ _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import agent_kit  # noqa: E402
 import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
@@ -64,6 +65,14 @@ def python_files(root):
                 full = os.path.join(dirpath, name)
                 found.append(os.path.relpath(full, str(root)).replace(os.sep, "/"))
     return sorted(found)
+
+
+def own_python_files(root):
+    """`python_files` without the pages pinned from agent-kit, for a rule about how
+    this project writes its own code: a pinned page cannot be edited to meet one.
+    A rule that looks for harm reads `python_files`."""
+    pinned = agent_kit.pinned_files(root)
+    return [path for path in python_files(root) if path not in pinned]
 
 
 def left_out_dirs(root):

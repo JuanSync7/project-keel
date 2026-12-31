@@ -407,7 +407,7 @@ def swallow_findings(root):
     handler or call that drops an error with no reasoned suppression, sorted
     by rule (a broad handler, a narrow handler, a call), and one per
     suppression of a code the gate owns whose reason is blank."""
-    files = st.python_files(root)
+    files = st.own_python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     handlers, findings, narrow, calls, blank = 0, [], [], [], []

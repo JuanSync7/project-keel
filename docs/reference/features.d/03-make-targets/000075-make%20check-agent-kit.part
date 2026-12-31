@@ -1,0 +1,1 @@
+| `make check-agent-kit` `[local]` | Fails when a page copied from agent-kit was edited, lost or added to, or has no row in `.agent-kit-lock.json`; with no pinned page it says so and passes. | `make check-agent-kit` | — | Needs no network and does not look for a newer version: `make agent-kit` does. | [agent-kit.md](../guides/agent-kit.md) | always |

@@ -35,7 +35,7 @@ def src_to_scripts(root):
     scripts sit in the bottom layer, yet only src/ is packaged: such an import
     works in the checkout and fails once the project is installed."""
     edges = st.import_edges(
-        root, st.python_files(root), st.import_layers(root)["search_roots"]
+        root, st.own_python_files(root), st.import_layers(root)["search_roots"]
     )
     return [
         "%s:%d: imports %s, which no installed project has; take it as an argument"

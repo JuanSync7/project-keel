@@ -549,7 +549,8 @@
       "K-0034-a-project-proves-only-the-targets-it-changed.md",
       "K-0035-a-changed-source-rebuilds-its-derived-files.md",
       "K-0036-a-service-reads-its-settings-into-a-dataclass.md",
-      "K-0038-a-project-owes-no-row-for-what-it-adds.md"
+      "K-0038-a-project-owes-no-row-for-what-it-adds.md",
+      "K-0039-pinned-pages-from-agent-kit.md"
     ]
   },
   "refactor": {

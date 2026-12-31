@@ -75,7 +75,7 @@ def layer_findings(root):
     upward edge, unplaced file and stale prefix."""
     policy = st.import_layers(root)
     roots, order = policy["search_roots"], policy["order"]
-    files = st.python_files(root)
+    files = st.own_python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     findings = []
@@ -275,7 +275,7 @@ def _calls_registration(tree: ast.Module, *, is_helper: bool = False) -> bool:
 def dual_import_findings(root: Path) -> list[str]:
     """Find dual-imported scripts without registration, naming both sites."""
     trees: dict[str, ast.Module] = {
-        path: st.parse(root, path) for path in st.python_files(root)
+        path: st.parse(root, path) for path in st.own_python_files(root)
     }
     scripts = {
         path[8:-3].replace("/", "."): path

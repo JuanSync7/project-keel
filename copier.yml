@@ -227,6 +227,10 @@ _exclude:
   # not have. Its snapshot module serves only the canary and the audit, and its
   # workflow runs `make canary`, which a project answers with the stub. Never
   # shipped, so no `_migrations` removal.
+  # keel's own pins from agent-kit: a project takes the pages it wants, with the tool
+  # and the targets that do ship (ADR K-0039).
+  - ".agents/skills"
+  - ".agent-kit-lock.json"
   - "scripts/canary.py"
   - "scripts/template_snapshot.py"
   - "tests/integration/test_canary_wiring.py"

@@ -1,0 +1,1 @@
+| `scripts/agent_kit.py item` | text | `''` | `<id>@<version>` | `scripts/agent_kit.py` | Names the page to copy into `.agents/skills/`; left out, the tool compares the copies with agent-kit. | checking the copies with no network: `--check` | always |

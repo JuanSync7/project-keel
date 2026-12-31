@@ -866,7 +866,7 @@ def helper_findings(root):
     """Every finding of the first gate over the tree at *root*, with the count
     of files walked and of entry blocks judged. Raises st.SourceTreeError when there
     is nothing to walk."""
-    files = st.python_files(root)
+    files = st.own_python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     template = st.is_template(root)
@@ -922,7 +922,7 @@ def library_findings(root):
     `import_layers.may_end_the_process` names a module that may, with its
     reason; an entry that names no shared module calling the helper is
     stale and a finding."""
-    files = st.python_files(root)
+    files = st.own_python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     policy = st.import_layers(root)

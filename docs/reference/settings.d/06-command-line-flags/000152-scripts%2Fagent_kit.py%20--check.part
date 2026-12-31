@@ -1,0 +1,1 @@
+| `scripts/agent_kit.py --check` | switch | — | `true` when given | `scripts/agent_kit.py` | Judge the copies with no network and write nothing; exit 1 naming each file that is not the released one. | copying a page: leave it out and name the item | always |

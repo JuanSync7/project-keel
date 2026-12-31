@@ -23,6 +23,22 @@ Read **`CONVENTIONS.md`** before doing structural work; it is the source
 of truth for labeling and the directory taxonomy. Each directory's own
 `AGENTS.md` adds local rules that override these where more specific.
 
+## Open the page for the work first
+Before the first edit or review, a small one too, open the page that matches the
+request and follow it:
+
+| The request is to | Open first |
+|---|---|
+| write or change code | `.agents/skills/coding/SKILL.md` |
+| review a change someone else wrote | `.agents/skills/review/SKILL.md` |
+
+They are pinned copies from the public repository `JuanSync7/agent-kit`. Never edit
+one: `make check-agent-kit` fails it. Where a page and this file differ, this file
+wins: the exit codes and the gate are keel's. A page that speaks of a node, a packet
+or a ledger means the request, and your final message is the hand-over. A generated
+project carries the pages it took with `make agent-kit`; with no page there, start at
+the rules below. `docs/guides/agent-kit.md` is the guide.
+
 ## Always
 - **State new features vendor-agnostically.** When you propose or add a
   capability, design it so no single vendor/provider/tool is baked in:
