@@ -284,11 +284,13 @@ a remote template source first and run the target in the clone.
 
 Adopt in a second clone, made from your repository's folder. The clone holds only
 what you committed, so nothing below touches your folder or the ignored,
-untracked and uncommitted files in it. To give up, delete the clone:
+untracked and uncommitted files in it. To give up, delete the clone. Keep each `&&`:
+without it a clone that fails, because `../adopt-keel` exists, leaves copier
+overwriting your own folder:
 
 ```bash
-git clone . ../adopt-keel && cd ../adopt-keel
-git switch -c adopt-keel
+git clone . ../adopt-keel && cd ../adopt-keel &&
+git switch -c adopt-keel &&
 copier copy --trust --vcs-ref HEAD --overwrite gh:JuanSync7/project-keel .
 git diff HEAD                         # each file of yours that keel replaced
 ```
@@ -361,12 +363,14 @@ branch into your folder's repository and changes no file there. Merge it there,
 or push it on and open a pull request. Either way, a folder takes the result with:
 
 ```bash
-git merge --ff-only --no-overwrite-ignore adopt-keel    # or origin/<branch>, after the pull request
+git fetch && git merge --ff-only --no-overwrite-ignore adopt-keel    # or origin/<branch>, after the pull request
 ```
 
 It stops and names each ignored or untracked file keel would replace, such as a
-`.claude/settings.json` of your own; move those away first. A plain `git merge`
-or `git pull` overwrites an ignored one without a word. Then run `make setup`
+`.claude/settings.json` of your own; move those away first. If it says the branch
+cannot be fast-forwarded, your main moved on: run `git pull --no-rebase origin <main>`
+in the clone, push again and repeat. Any other `git merge`, `git pull` or
+`git switch` here overwrites an ignored one without a word. Then run `make setup`
 there; for a commit hook of your own it prints the command that keeps both. A
 later way back is `git revert`, with `-m 1` for a merge commit.
 
