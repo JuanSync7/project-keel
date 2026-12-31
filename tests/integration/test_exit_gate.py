@@ -9,6 +9,10 @@ accepted `os._exit` is a call inside the child branch of a fork. A nested def wi
 own `pid` is refused on purpose. Argparse's own usage exit is accepted only while
 ExitCode.USAGE is 2.
 
+A generated project's own code under src/ ends with `sys.exit(main())` in its entry
+block instead, because the package is installed without scripts/exit_codes.py. What
+`main` returns there is not judged.
+
 An assignment that catches a status-returning call is judged without following the order
 of the code, so the entry line is `finish(main())`: a result copied to a second name
 first counts as dropped. Catching SystemExit, or handing it to pytest's `raises`, is not
@@ -564,22 +568,44 @@ def _replays_a_signal(
     )
 
 
+def _packaged_entry_exits(tree: ast.Module, imports: dict[str, str]) -> set[int]:
+    """The `sys.exit` of each `sys.exit(<call>)` statement of an entry block."""
+    return {
+        id(statement.value.func)
+        for block in et.entry_blocks(tree)
+        for statement in block.body
+        if isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Call)
+        and _exit_symbol(statement.value.func, imports) == "sys.exit"
+        and [type(arg) for arg in statement.value.args] == [ast.Call]
+    }
+
+
 def exit_form_findings(
-    tree: ast.Module, relpath: str, usage_code: int | None = 2
+    tree: ast.Module,
+    relpath: str,
+    usage_code: int | None = 2,
+    *,
+    packaged: bool = False,
 ) -> list[str]:
     """Each place *tree* ends the process, or names the means to, without the
-    helper: `relpath:line: what`."""
+    helper: `relpath:line: what`. A *packaged* file is installed without the
+    helper, so its entry block may end with `sys.exit(main())`."""
     out: list[str] = []
     builtins_names = _builtins_names(tree)
     allowed = _caught_or_expected(tree, builtins_names) | _child_exit_calls(tree)
     imports = _exit_imports(tree)
     parsers, constructors = _parser_names(tree, imports)
+    fix = "end the process through `finish(main())` (%s)" % et.HELPER
+    if packaged:
+        allowed |= _packaged_entry_exits(tree, imports)
+        fix = (
+            "return the status from `main` and end with `sys.exit(main())` in the "
+            '`if __name__ == "__main__":` block'
+        )
 
     def finding(node: ast.stmt | ast.expr, what: str) -> None:
-        out.append(
-            "%s:%d: %s -- end the process through `finish(main())` (%s)"
-            % (relpath, node.lineno, what, et.HELPER)
-        )
+        out.append("%s:%d: %s -- %s" % (relpath, node.lineno, what, fix))
 
     for node in cs.nodes(tree):
         if id(node) in allowed:
@@ -844,6 +870,7 @@ def helper_findings(root):
     files = st.python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
+    template = st.is_template(root)
     members = et.read_members(str(root))
     quiet = frozenset(m.name for m in members if m.value == 0)
     known = {m.name for m in members}
@@ -852,7 +879,10 @@ def helper_findings(root):
     for relpath in files:
         tree = st.parse(root, relpath)
         if relpath != et.HELPER:
-            findings.extend(exit_form_findings(tree, relpath, usage_code))
+            packaged = not template and relpath.startswith("src/")
+            findings.extend(
+                exit_form_findings(tree, relpath, usage_code, packaged=packaged)
+            )
         # The helper's mirror unit test calls it with bad arguments on purpose.
         exercises = relpath == _mirror_test(et.HELPER)
         if not exercises:

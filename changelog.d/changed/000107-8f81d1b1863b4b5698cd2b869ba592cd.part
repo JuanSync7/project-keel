@@ -1,0 +1,8 @@
+- **Three of keel's own rules no longer stop a project's own code.** In a generated
+  project a file under `src/` may use `re`; its entry block ends with
+  `sys.exit(main())`, which works from a checkout and installed; and a new
+  `src/<package>` needs no `import_layers.order` entry, because it counts as the
+  `src/backend` layer. Outside `src/`, a use of `re` prints the
+  `pattern_allowlist.allowed` entry that allows it. After the update, run
+  `make gate-baseline` as usual: a baseline that records a use of `re`, or an exit
+  under `src/`, holds a line no finding matches any more.

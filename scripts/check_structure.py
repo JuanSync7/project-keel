@@ -2796,9 +2796,9 @@ J_ROOTS = ["src", "models", "runtimes", "agents"]
 
 _PRACTICE_OK_RE = re.compile(r"^#\s*practice-ok\b")
 
-# Fallback set of stdlib modules whose exceptions may be raised unwrapped. The
-# real list is DATA in config/practices.json (tokens.stdlib_exception_modules);
-# this is only used when that file is absent, so the gate degrades gracefully.
+# What a Python older than 3.10, which cannot list its own standard library,
+# knows of it when config/practices.json (tokens.stdlib_exception_modules) does
+# not say.
 _STDLIB_EXC_FALLBACK = [
     "json",
     "urllib",
@@ -2830,6 +2830,14 @@ _STDLIB_EXC_FALLBACK = [
 ]
 
 
+_BETWEEN_STATEMENTS = (
+    tokenize.NL,
+    tokenize.COMMENT,
+    tokenize.INDENT,
+    tokenize.DEDENT,
+)
+
+
 def _practice_ok_lines(text):
     """Line numbers carrying a `# practice-ok` suppression pragma (tokenize, so a
     `#` inside a string literal is never mistaken for a comment)."""
@@ -2844,6 +2852,23 @@ def _practice_ok_lines(text):
                 out.add(tok.start[0])
     except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):  # noqa: DROP001 -- every caller passes text ast.parse accepted, and such text tokenizes
         pass
+    return out
+
+
+def _practice_ok_statements(text):
+    """`_practice_ok_lines`, plus the first line of each statement a waiver sits
+    in: a formatter that splits a long statement moves the comment off it."""
+    out = _practice_ok_lines(text)
+    if not out:
+        return out
+    first = 0
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type == tokenize.NEWLINE:
+            if out.intersection(range(first, tok.start[0] + 1)):
+                out.add(first)
+            first = 0
+        elif not first and tok.type not in _BETWEEN_STATEMENTS:
+            first = tok.start[0]
     return out
 
 
@@ -2863,9 +2888,11 @@ def _local_top_names():
 
 
 def _stdlib_exc_modules():
-    """Declared stdlib modules whose exceptions may be raised unwrapped
-    (config/practices.json tokens.stdlib_exception_modules), else the fallback;
-    None when the registry is refused, so no exception boundary is judged."""
+    """The stdlib modules, whose exceptions may be raised unwrapped: Python's own
+    list (3.10 and later) and config/practices.json
+    tokens.stdlib_exception_modules, else the fallback; None when the registry is
+    refused, so no exception boundary is judged."""
+    own = set(getattr(sys, "stdlib_module_names", ()))
     data = _read_json_config(os.path.join("config", "practices.json"))
     if data is _REFUSED:
         return None
@@ -2885,8 +2912,8 @@ def _stdlib_exc_modules():
                         "a module name" % (bad[0], type(mods[bad[0]]).__name__)
                     )
                 return None
-            return set(mods)
-    return set(_STDLIB_EXC_FALLBACK)
+            return own.union(mods)
+    return own.union(_STDLIB_EXC_FALLBACK)
 
 
 def _raised_root_name(exc):
@@ -2952,7 +2979,7 @@ def check_J():
                 if parsed is None:
                     continue
                 text, tree = parsed
-                pragma = _practice_ok_lines(text)
+                pragma = _practice_ok_statements(text)
                 for line, name in _foreign_exception_raises(
                     tree, local_tops, stdlib_mods, pragma
                 ):
@@ -4885,6 +4912,20 @@ def _module_meta(doc, policy):
     return meta
 
 
+def _header_to_paste(relpath, doc, meta):
+    """A whole header for the module at *relpath*: the lines it has, a title made
+    from its path and the first line of the docstring as the summary."""
+    parts = relpath[: -len(".py")].split("/")
+    named = " ".join(p for p in parts[1:] or parts if p != "__init__")
+    prose = [s for s in doc.splitlines()[:1] if ":" not in s]
+    return '"""\ntitle: %s\nsummary: %s\n"""' % (
+        meta.get("title") or named.replace("_", " ").strip().capitalize() or relpath,
+        meta.get("summary")
+        or "".join(prose)
+        or "<one or two sentences: what it does and who needs it>",
+    )
+
+
 def _module_header_findings(files, policy):
     """files: {relpath: source text} -> error strings, the header read with
     *policy*. Pure; the walk is check_O's.
@@ -4905,7 +4946,8 @@ def _module_header_findings(files, policy):
             errs.append(
                 "%s: module has no docstring -- build_corpus cannot index it, "
                 "so it is invisible to every corpus query (ADR-K-0008; see "
-                "docs/guides/python-style.md)" % relpath
+                "docs/guides/python-style.md); open the file with:\n%s"
+                % (relpath, _header_to_paste(relpath, "", {}))
             )
             continue
         meta = _module_meta(doc, policy)
@@ -4914,8 +4956,13 @@ def _module_header_findings(files, policy):
             errs.append(
                 "%s: module docstring lacks explicit %s -- the corpus falls "
                 "back to the filename / first prose line and labels the result "
-                "authored (ADR-K-0008; see docs/guides/python-style.md)"
-                % (relpath, " and ".join(m + ":" for m in missing))
+                "authored (ADR-K-0008; see docs/guides/python-style.md); open the "
+                "docstring with:\n%s"
+                % (
+                    relpath,
+                    " and ".join(m + ":" for m in missing),
+                    _header_to_paste(relpath, doc, meta),
+                )
             )
     return errs
 

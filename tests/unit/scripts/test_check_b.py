@@ -276,7 +276,7 @@ def test_a_refused_manifest_does_not_apply_shell_defaults(repo, check):
 @pytest.mark.parametrize("refused", [False, True])
 def test_exception_allowlist_distinguishes_absent_from_refused(repo, refused):
     (repo / "src" / "vendor.py").write_text(
-        "import fractions\nraise fractions.CustomFault()\n", encoding="utf-8"
+        "import vendorsdk\nraise vendorsdk.CustomFault()\n", encoding="utf-8"
     )
     if refused:
         (repo / "config" / "practices.json").write_bytes(b"null")

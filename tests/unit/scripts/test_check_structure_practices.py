@@ -88,3 +88,30 @@ def test_helper_reads_owned_set_from_imports_not_name_suffix():
     (the §18 specimen-fit trap the design avoids)."""
     src = "from vendorsdk import Boom\ndef f():\n    raise Boom('x')\n"
     assert [name for _, name in _foreign(src)] == ["Boom"]
+
+
+def test_every_standard_library_module_is_known_where_python_lists_them():
+    known = cs._stdlib_exc_modules()
+    assert {"json", "ipaddress", "binascii", "tomllib", "typing"} <= known
+
+
+def test_a_python_without_the_list_keeps_the_configured_modules(monkeypatch):
+    monkeypatch.delattr(sys, "stdlib_module_names")
+    known = cs._stdlib_exc_modules()
+    assert "json" in known and "ipaddress" not in known
+
+
+@pytest.mark.parametrize(
+    "lines, waived",
+    [
+        (["raise VendorError(  # practice-ok: edge", "    'x'", ")"], True),
+        (["raise VendorError(", "    'x',  # practice-ok: edge", ")"], True),
+        (["raise VendorError(", "    'x'", ")  # practice-ok: edge"], True),
+        (["raise VendorError('x')", "# practice-ok: the next line"], False),
+        (["# practice-ok: the line above", "raise VendorError('x')"], False),
+        (["y = 1  # practice-ok: another statement", "raise VendorError('x')"], False),
+    ],
+)
+def test_a_waiver_covers_its_whole_statement_and_nothing_else(lines, waived):
+    src = "from vendorsdk import VendorError\n" + "\n".join(lines) + "\n"
+    assert (_foreign(src, cs._practice_ok_statements(src)) == []) == waived

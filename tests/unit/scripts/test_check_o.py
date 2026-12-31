@@ -86,7 +86,30 @@ def test_an_empty_valued_key_counts_as_missing():
     same defect as absence, so the same error."""
     errs = _findings({"src/a.py": '"""\ntitle:\nsummary: ok\n"""\nX = 1\n'})
     assert len(errs) == 1
-    assert "title" in errs[0] and "summary" not in errs[0], errs
+    missing = errs[0].partition("\n")[0]
+    assert "title" in missing and "summary" not in missing, errs
+
+
+@pytest.mark.parametrize(
+    "source, summary",
+    [
+        ("X = 1\n", None),
+        ('"""Counts the words of a text."""\nX = 1\n', "Counts the words of a text."),
+        ('"""\ntitle: Mine\n"""\nX = 1\n', None),
+    ],
+)
+def test_the_first_message_holds_the_whole_header_to_paste(source, summary):
+    (err,) = _findings({"src/tally/word_counter.py": source})
+    header = err[err.index('"""') :]
+    assert _findings({"src/tally/word_counter.py": header + "\nX = 1\n"}) == []
+    meta = cs._module_meta(header.strip('"'), _POLICY)
+    assert meta["title"] == ("Mine" if "Mine" in source else "Tally word counter")
+    assert summary is None or meta["summary"] == summary
+
+
+def test_the_header_of_a_package_names_the_package():
+    (err,) = _findings({"src/tally/__init__.py": ""})
+    assert "\ntitle: Tally\n" in err
 
 
 def test_unparseable_module_is_skipped_here():

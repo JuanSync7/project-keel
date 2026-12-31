@@ -145,13 +145,16 @@ _GUIDE = "docs/guides/limits.md"
 _MAKEFILE = "verify:\n\tpython scripts/tool.py\n"
 
 
-def _tree(tmp_path, tool=_GOOD, extra=None):
-    """A project with the real helper, one gate script, and a current table."""
+def _tree(tmp_path, tool=_GOOD, extra=None, *, template=True):
+    """A tree with the real helper, one gate script, and a current table: the
+    template, or a project generated from it."""
     root = tmp_path / "proj"
     (root / "scripts").mkdir(parents=True)
     (root / "config").mkdir()
     (root / "docs" / "guides").mkdir(parents=True)
     shutil.copy(str(_ROOT / et.HELPER), str(root / et.HELPER))
+    if template:
+        (root / "copier.yml").write_text("", encoding="utf-8")
     (root / "scripts" / "tool.py").write_text(tool, encoding="utf-8")
     for relpath, text in (extra or {}).items():
         (root / relpath).parent.mkdir(parents=True, exist_ok=True)
@@ -255,6 +258,35 @@ def test_each_exit_form_outside_the_helper_is_a_finding(tmp_path, form):
     # Green again once the exit is gone: the finding was the exit's, not the file's.
     (root / "src" / "pkg" / "mod.py").write_text("X = 1\n", encoding="utf-8")
     assert helper_findings(root)["findings"] == []
+
+
+_SRC_ENTRY = (
+    "import sys\n\ndef main():\n    return 3\n\n"
+    "if __name__ == '__main__':\n    sys.exit(main())\n"
+)
+
+
+@pytest.mark.parametrize(
+    "path, template, source, red",
+    [
+        ("src/tool/__main__.py", False, _SRC_ENTRY, 0),
+        ("src/tool/__main__.py", True, _SRC_ENTRY, 1),
+        ("api/tool.py", False, _SRC_ENTRY, 1),
+        ("src/tool/a.py", False, _SRC_ENTRY.replace("(main())", "(3)"), 1),
+        ("src/tool/a.py", False, _SRC_ENTRY.replace("return 3", "sys.exit(3)"), 1),
+        ("src/tool/a.py", False, "import sys\n\nsys.exit(main())\n", 1),
+        ("src/tool/a.py", False, "raise SystemExit(main())\n", 1),
+    ],
+)
+def test_a_project_s_src_ends_with_sys_exit_in_its_entry_block_alone(
+    tmp_path, path, template, source, red
+):
+    """An installed package has no scripts/, so `finish` cannot load there."""
+    root = _tree(tmp_path, extra={path: source}, template=template)
+    findings = helper_findings(root)["findings"]
+    assert len(findings) == red, findings
+    own = path.startswith("src/") and not template
+    assert all(("`sys.exit(main())`" in f) == own for f in findings), findings
 
 
 @pytest.mark.parametrize("usage", [1, None])
