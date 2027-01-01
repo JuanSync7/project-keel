@@ -265,9 +265,10 @@ def _state(root):
     return out
 
 
+@pytest.mark.parametrize("migration", [False, True], ids=["by-hand", "migration"])
 @pytest.mark.parametrize("style", ["merge", "diff3", "zdiff3"])
 def test_a_stamp_only_conflict_ends_merged_and_a_content_conflict_keeps_its_markers(
-    tmp_path, style
+    tmp_path, style, migration
 ):
     conflicts = dict(_STAMP_ONLY, **_CONTENT)
     project, env = _repo(tmp_path, conflicts, style)
@@ -290,7 +291,8 @@ def test_a_stamp_only_conflict_ends_merged_and_a_content_conflict_keeps_its_mark
     keep = project / "docs/keep.md"
     keep_before = (keep.read_bytes(), keep.stat().st_mtime_ns)
 
-    r = _job(project, env)
+    flags = ["--finish-with", sys.executable] if migration else []
+    r = _job(project, env, *flags)
     assert r.returncode == 0, r.stdout + r.stderr
 
     a_after = (project / "docs/a.md").read_bytes()
@@ -302,7 +304,8 @@ def test_a_stamp_only_conflict_ends_merged_and_a_content_conflict_keeps_its_mark
     )
     assert _unmerged(project, env) == ["docs/b.md", "scripts/tool.py"]
     stage0 = _stages(project, env, "docs/a.md").split()
-    assert stage0[1:3] == [a_stage2[0], "0"], stage0
+    resolved = _git(project, env, "hash-object", "docs/a.md").decode().strip()
+    assert stage0[1:3] == [a_stage2[0] if migration else resolved, "0"], stage0
 
     assert (project / "docs/b.md").read_bytes() == b_before
     assert _stages(project, env, "docs/b.md") == b_stages
@@ -312,12 +315,54 @@ def test_a_stamp_only_conflict_ends_merged_and_a_content_conflict_keeps_its_mark
     assert "resolved 1 stamp-only conflict(s)" in r.stderr, r.stderr
     assert "left docs/b.md: more than one hunk\n" in r.stderr, r.stderr
     assert "left scripts/tool.py: not a Markdown document\n" in r.stderr, r.stderr
+    assert "2 file(s) still hold a conflict" in r.stderr, r.stderr
     assert "docs/a.md" not in r.stderr, r.stderr
     assert r.stdout == ""
 
     # Last: `git status` refreshes .git/index.
     status = _git(project, env, "status", "--porcelain").decode().splitlines()
-    assert " M docs/a.md" in status, status
+    assert (" M" if migration else "M ") + " docs/a.md" in status, status
+
+
+@pytest.mark.parametrize("squash", [False, True], ids=["merge", "squash"])
+def test_a_plain_commit_after_the_job_holds_both_peoples_edits(tmp_path, squash):
+    """Two people edited distant parts of one document on different days, one
+    path with a pathspec character in its name; the merging one also keeps an
+    edit out of the merge, which stays out of it."""
+    body = "\n".join("line %d" % n for n in range(20)) + "\n"
+    project, env = _repo(tmp_path, {})
+    path = project / "docs/plain[1].md"
+
+    def commit(day, before, after):
+        text = _doc("2026-01-01") + body
+        path.write_text(
+            text.replace("2026-01-01", day).replace(before, after), encoding="utf-8"
+        )
+        _git(project, env, "add", "-A")
+        _git(project, env, "commit", "-qm", "docs: " + day)
+
+    commit("2026-01-01", "", "")
+    _git(project, env, "checkout", "-qb", "mine")
+    commit("2026-01-05", "line 3\n", "mine\n")
+    _git(project, env, "checkout", "-qb", "yours", "HEAD~1")
+    commit("2026-01-07", "line 18\n", "yours\n")
+    merge = subprocess.run(
+        ["git", "merge", "-q", *(["--squash"] if squash else []), "mine"],
+        cwd=str(project),
+        env=env,
+        capture_output=True,
+    )
+    assert merge.returncode == 1, merge.stderr
+    _write(project, "docs/keep.md", "not for this commit\n")
+    result = _job(project, env)
+    assert result.returncode == 0, result.stderr
+    _git(project, env, "commit", "-qm", "merge")
+    text = _git(project, env, "show", "HEAD:docs/plain[1].md").decode()
+    assert text == path.read_text(encoding="utf-8")
+    status = _git(project, env, "status", "--porcelain").decode()
+    assert status == " M docs/keep.md\n"
+    assert "updated: 2026-01-07" in text
+    assert "mine\n" in text and "yours\n" in text and "<<<<<<<" not in text
 
 
 def test_a_second_run_is_a_fixed_point(tmp_path):

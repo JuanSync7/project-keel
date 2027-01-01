@@ -149,6 +149,38 @@ def test_uncertain_rollback_stops_before_next_chunk(harness, report):
 
 
 @pytest.mark.parametrize(
+    ("harness", "command", "call", "args"),
+    [
+        ("practice_refactor", "refactor_practice", "refactor", ["practice"]),
+        ("doc_reviewer", "doc_review", "review", []),
+    ],
+    indirect=["harness"],
+)
+@pytest.mark.parametrize(
+    ("report", "said"),
+    [
+        ({"recovered": []}, "tree may be unrestored"),
+        (
+            {"recovered": [], "lock_busy": True, "error": "held by process group 7"},
+            "held by process group 7",
+        ),
+    ],
+)
+def test_the_command_reports_a_stopped_apply(
+    harness, monkeypatch, capsys, command, call, args, report, said
+):
+    """The stop that asks for the tree to be looked at is the one a traceback
+    buries: the command ends FAILED with one line that says what to do."""
+    _, replies, _, _, invoke = harness
+    replies["scripts/apply_refactor.py"] = (1, report)
+    module = importlib.import_module("scripts." + command)
+    monkeypatch.setattr(module, call, lambda *_args, **_kwargs: invoke())
+    assert module.main(args) is module.exit_codes.ExitCode.FAILED
+    line = capsys.readouterr().err.strip().splitlines()[-1]
+    assert said in line and "docs/a.md" in line and "rerun" in line
+
+
+@pytest.mark.parametrize(
     "harness", ["practice_refactor", "doc_reviewer"], indirect=True
 )
 @pytest.mark.parametrize("report", [{"ok": "false"}, {}, {"ok": 0}, {"ok": None}])

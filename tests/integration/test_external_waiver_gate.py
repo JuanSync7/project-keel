@@ -7,7 +7,8 @@ summary: Fails a lint suppression that no longer suppresses anything: ruff repor
 A code ruff does not know needs a named gate that owns it. Zero codes or zero
 suppressions fails. The reasons on suppressions are test_banned_api_gate.py's.
 
-test_external_waiver_gate_proof.py plants each fault and stays in the template.
+The cases that plant each fault are in test_external_waiver_gate_proof.py, which
+stays in the template.
 """
 
 import json

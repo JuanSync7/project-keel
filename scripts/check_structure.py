@@ -142,8 +142,9 @@ Checks:
      it does (`rerun:` from a closed set); a `rerun: fixed-point` claim names
      a `rerun_proof:` in check_T's grammar. The detector resolves the base of
      each call (`os.replace`, never `str.replace`), so it under-reports rather
-     than over-reports: a write behind subprocess is invisible to it, and a
-     declared write it cannot see is a stated WARN ('unverified'), never a pass.
+     than over-reports: a write behind a child process is invisible to it. A
+     declared write it cannot see is a stated WARN ('unverified'), unless the
+     docstring says that a child process does the writing.
      A shell script under the same roots states `effect:` in its opening
      comment block every time, since no detector reads shell
   W. Make targets declare their effect (ERR): every `## `-annotated target
@@ -2862,9 +2863,9 @@ J_ROOTS = ["src", "models", "runtimes", "agents"]
 
 _PRACTICE_OK_RE = re.compile(r"^#\s*practice-ok\b")
 
-# Fallback set of stdlib modules whose exceptions may be raised unwrapped. The
-# real list is DATA in config/practices.json (tokens.stdlib_exception_modules);
-# this is only used when that file is absent, so the gate degrades gracefully.
+# What a Python older than 3.10, which cannot list its own standard library,
+# knows of it when config/practices.json (tokens.stdlib_exception_modules) does
+# not say.
 _STDLIB_EXC_FALLBACK = [
     "json",
     "urllib",
@@ -2896,6 +2897,14 @@ _STDLIB_EXC_FALLBACK = [
 ]
 
 
+_BETWEEN_STATEMENTS = (
+    tokenize.NL,
+    tokenize.COMMENT,
+    tokenize.INDENT,
+    tokenize.DEDENT,
+)
+
+
 def _practice_ok_lines(text):
     """Line numbers carrying a `# practice-ok` suppression pragma (tokenize, so a
     `#` inside a string literal is never mistaken for a comment)."""
@@ -2910,6 +2919,23 @@ def _practice_ok_lines(text):
                 out.add(tok.start[0])
     except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):  # noqa: DROP001 -- every caller passes text ast.parse accepted, and such text tokenizes
         pass
+    return out
+
+
+def _practice_ok_statements(text):
+    """`_practice_ok_lines`, plus the first line of each statement a waiver sits
+    in: a formatter that splits a long statement moves the comment off it."""
+    out = _practice_ok_lines(text)
+    if not out:
+        return out
+    first = 0
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type == tokenize.NEWLINE:
+            if out.intersection(range(first, tok.start[0] + 1)):
+                out.add(first)
+            first = 0
+        elif not first and tok.type not in _BETWEEN_STATEMENTS:
+            first = tok.start[0]
     return out
 
 
@@ -2929,9 +2955,11 @@ def _local_top_names():
 
 
 def _stdlib_exc_modules():
-    """Declared stdlib modules whose exceptions may be raised unwrapped
-    (config/practices.json tokens.stdlib_exception_modules), else the fallback;
-    None when the registry is refused, so no exception boundary is judged."""
+    """The stdlib modules, whose exceptions may be raised unwrapped: Python's own
+    list (3.10 and later) and config/practices.json
+    tokens.stdlib_exception_modules, else the fallback; None when the registry is
+    refused, so no exception boundary is judged."""
+    own = set(getattr(sys, "stdlib_module_names", ()))
     data = _read_json_config(os.path.join("config", "practices.json"))
     if data is _REFUSED:
         return None
@@ -2956,8 +2984,8 @@ def _stdlib_exc_modules():
                 err("config/practices.json: tokens.stdlib_exception_modules " + fault)
             return None
         if mods:
-            return set(mods)
-    return set(_STDLIB_EXC_FALLBACK)
+            return own.union(mods)
+    return own.union(_STDLIB_EXC_FALLBACK)
 
 
 def _raised_root_name(exc):
@@ -3023,7 +3051,7 @@ def check_J():
                 if parsed is None:
                     continue
                 text, tree = parsed
-                pragma = _practice_ok_lines(text)
+                pragma = _practice_ok_statements(text)
                 for line, name in _foreign_exception_raises(
                     tree, local_tops, stdlib_mods, pragma
                 ):
@@ -5000,6 +5028,27 @@ def _module_meta(doc, policy):
     return corpus_level.docstring_meta(doc, policy.keys)[0]
 
 
+_HEADER_KEYS = ("title", "summary")
+# Handed out where no first paragraph can serve; left as it is, it is no summary.
+_SUMMARY_TO_WRITE = "<one or two sentences: what it does and who needs it>"
+
+
+def _header_lines(relpath, doc, missing):
+    """The lines for the *missing* keys of the module at *relpath*: a title made
+    from its path, and the first paragraph of *doc* as the summary."""
+    parts = relpath[: -len(".py")].split("/")
+    names = [p for p in parts[1:] or parts if p != "__init__"]
+    named = " ".join("entry point" if p == "__main__" else p for p in names)
+    prose = " ".join(doc.split("\n\n")[0].split())
+    # A backslash or a triple quote was escaped in the source and is not here.
+    unsafe = any(mark in prose for mark in (":", "\\", '"""', "'''"))
+    if not prose or unsafe or len(prose) > SUMMARY_MAX:
+        prose = _SUMMARY_TO_WRITE
+    title = " ".join(named.replace("_", " ").split()).capitalize() or relpath
+    lines = {"title": "title: " + title, "summary": "summary: " + prose}
+    return "\n".join(lines[key] for key in missing)
+
+
 def _module_header_findings(files, policy):
     """files: {relpath: source text} -> error strings, the header read with
     *policy*. Pure; the walk is check_O's.
@@ -5020,17 +5069,25 @@ def _module_header_findings(files, policy):
             errs.append(
                 "%s: module has no docstring -- build_corpus cannot index it, "
                 "so it is invisible to every corpus query (ADR-K-0008; see "
-                "docs/guides/python-style.md)" % relpath
+                "docs/guides/python-style.md); open the file with:\n"
+                '"""\n%s\n"""' % (relpath, _header_lines(relpath, "", _HEADER_KEYS))
             )
             continue
         meta = _module_meta(doc, policy)
-        missing = [k for k in ("title", "summary") if not meta.get(k)]
+        missing = [
+            k for k in _HEADER_KEYS if meta.get(k, "") in ("", _SUMMARY_TO_WRITE)
+        ]
         if missing:
             errs.append(
                 "%s: module docstring lacks explicit %s -- the corpus falls "
                 "back to the filename / first prose line and labels the result "
-                "authored (ADR-K-0008; see docs/guides/python-style.md)"
-                % (relpath, " and ".join(m + ":" for m in missing))
+                "authored (ADR-K-0008; see docs/guides/python-style.md); inside "
+                "the docstring it has, write:\n%s"
+                % (
+                    relpath,
+                    " and ".join(m + ":" for m in missing),
+                    _header_lines(relpath, doc, missing),
+                )
             )
     return errs
 
@@ -5684,7 +5741,7 @@ def _section_cites(text):
         end = m.end()
 
 
-def _citation_findings(relpath, text, files, tree, sections_of):
+def _citation_findings(relpath, text, tree, sections_of):
     errs = []
     base = posixpath.dirname(relpath)
     for m in _section_cites(text):
@@ -5779,7 +5836,7 @@ def _crossref_findings(files, tree, scan=None):
         if name.endswith(".md"):
             errs.extend(_link_findings(relpath, text, files, tree, anchors_of))
         if name in _CITING_NAMES or name.endswith(_CITING_SUFFIXES):
-            errs.extend(_citation_findings(relpath, text, files, tree, sections_of))
+            errs.extend(_citation_findings(relpath, text, tree, sections_of))
     return errs
 
 
@@ -5911,6 +5968,12 @@ def _file_inventory():
     return tree
 
 
+# A merge of two branches conflicts on `updated:` whenever both edited the document.
+_STAMP_RESOLVER = (
+    "; where only the `updated:` date conflicts, "
+    "`python3 scripts/jobs/resolve_stamp_conflicts.py` keeps the later one"
+)
+
 _OUTER_MARKERS = tuple(
     mark.encode("ascii") for mark in (conflict_guard.OPEN, conflict_guard.CLOSE)
 )
@@ -5965,11 +6028,12 @@ def _conflict_marker_findings():
             continue
         lines = conflict_guard.outer_marker_lines(raw.decode("utf-8", "replace"))
         if lines:
+            dates = _STAMP_RESOLVER if path.endswith(".md") else ""
             found.append(
                 "%s:%d: holds %d merge-conflict marker line(s), left by an "
                 "unresolved merge or `copier update` -- keep the wanted side, "
-                "delete the markers, and run it again"
-                % (config_loader.shown(path, bare=True), lines[0], len(lines))
+                "delete the markers, and run it again%s"
+                % (config_loader.shown(path, bare=True), lines[0], len(lines), dates)
             )
     return found
 
@@ -6931,10 +6995,11 @@ def check_U():
 # the tree, and a check that cries wolf gets waived, not obeyed. Measured on this
 # repo: 10 writers found, 0 false positives.
 #
-# What it cannot see, it says so about: a module that shells out to write is
-# invisible to an AST, so `effect: writes` with no visible write is a WARN that
-# reads 'unverified' -- never a quiet pass, and never an error either, because
-# the honest declaration must not be the one that fails the build.
+# What it cannot see, it says so about: `effect: writes` with no visible write is
+# a WARN that reads 'unverified' -- never an error, because the honest declaration
+# must not be the one that fails the build. A docstring that holds _WRITES_IN_CHILD,
+# in a module that calls subprocess or pytest by name, ends it: the author says where
+# the write is, and review judges the sentence.
 
 # The effect words and the rerun words are the module header owner file's
 # (config/module_header/module-header.schema.json, `module_header.schema`),
@@ -6945,6 +7010,7 @@ def check_U():
 # honest author toward the flattering word. Which word needs the proof is this
 # check's rule, not the file's.
 _RERUN_NEEDING_PROOF = "fixed-point"
+_WRITES_IN_CHILD = "The write is in the child process it starts."
 # Filesystem mutation reached through a module: `os.rename`, never `str.replace`.
 _OS_WRITES = frozenset(
     (
@@ -7177,14 +7243,18 @@ def _atomic_writer_calls(tree):
     return calls
 
 
-def _declaration_findings(relpath, meta, sites, mechanism_reason, policy):
+def _declaration_findings(
+    relpath, meta, sites, mechanism_reason, policy, *, writes_in_child=False
+):
     """(errors, warnings) for one file's `effect:`/`rerun:`/`rerun_proof:`
     fields *meta*. *sites* is the sorted (lineno, what) writes a detector
     proved, or None for a language no detector reads: there an unstated
     effect is an error, because silence would pass a write nobody can see,
     and a declared write is never warned unverified, because nothing could
     verify it. *mechanism_reason* maps a proof to why it does not resolve,
-    or to "" when it does. *policy* holds the effect and rerun words."""
+    or to "" when it does. *policy* holds the effect and rerun words.
+    *writes_in_child* says the docstring holds _WRITES_IN_CHILD and the source
+    calls `subprocess.<name>` or `pytest.<name>`."""
     errs, warns_ = [], []
     effect = meta.get("effect", "")
     rerun = meta.get("rerun", "")
@@ -7226,11 +7296,13 @@ def _declaration_findings(relpath, meta, sites, mechanism_reason, policy):
                 "claims to write the first time" % relpath
             )
         return errs, warns_
-    if sites is not None and not sites:
+    if sites is not None and not sites and not writes_in_child:
         warns_.append(
             "%s: declares `effect: writes`, and no write is visible in its "
-            "source -- unverified, not disproven (a write behind subprocess "
-            "reads this way; so does a header left behind by a removed write)" % relpath
+            "source -- unverified, not disproven (a header left behind by a removed "
+            "write reads this way). Where a child process does the writing, say so "
+            "in the docstring, `%s`, and start it through `subprocess.<name>`"
+            % (relpath, _WRITES_IN_CHILD)
         )
     if not rerun:
         errs.append(
@@ -7290,7 +7362,17 @@ def _effect_declaration_findings(
             errs.append("%s:%s" % (relpath, exc))
             continue
         e_, w_ = _declaration_findings(
-            relpath, _module_meta(doc, policy), sites, reason, policy
+            relpath,
+            _module_meta(doc, policy),
+            sites,
+            reason,
+            policy,
+            writes_in_child=_WRITES_IN_CHILD in " ".join(doc.split())
+            and any(
+                isinstance(call.func, ast.Attribute)
+                and _call_base(call.func) in ("subprocess", "pytest")
+                for call in nodes(parsed, ast.Call)
+            ),
         )
         errs += e_
         warns_ += w_
@@ -7323,7 +7405,7 @@ def check_V():
     """ERROR when a module that writes to the filesystem does not declare it
     (`effect: writes`), does not say what a second run does (`rerun:`), or claims
     `rerun: fixed-point` without naming a proof that resolves. WARN when a module
-    declares a write this check cannot see. A shell script (scripts/shell_gate.py
+    declares a write this check cannot see and does not say a child does it. A shell script (scripts/shell_gate.py
     `kind`) is held to the same fields in its opening comment block, and must
     state its `effect:`, because no detector reads shell. Silent over `tests/`
     and over shell tests. The effect and rerun words come from the module header
@@ -9292,6 +9374,18 @@ def _rule_index(makefiles):
     return index
 
 
+def _exemptions_in(exemptions, makefiles):
+    """The `makefile:target` entries of a pattern exemption map whose makefile
+    *makefiles* holds. A reader of one group of makefiles judges these alone;
+    check_W reports an entry that no group holds."""
+    paths = {path for path, _text in makefiles}
+    return {
+        name: value
+        for name, value in exemptions.items()
+        if name.rsplit(":", 1)[0] in paths
+    }
+
+
 def _closed_make_errors(makefiles, exemptions=None):
     """Refuse constructs outside the effect reader's closed grammar."""
     loaded = _read_json_config("config/project.json")
@@ -9483,7 +9577,9 @@ def target_effects(root):
         _policy, problems = make_targets_policy(manifest)
         if problems:
             return {}, diagnostics + problems
-    diagnostics.extend(_closed_make_errors(makefiles, exemptions))
+    diagnostics.extend(
+        _closed_make_errors(makefiles, _exemptions_in(exemptions or {}, makefiles))
+    )
     for path, text in makefiles:
         unmodelled = []
         make_target_rules(text, unmodelled=unmodelled)
@@ -10371,11 +10467,9 @@ def check_W():
             for name, value in policy["write_shape_exempt"].items()
             if ":" not in name
         }
-        root_policy["pattern_rule_exempt"] = {
-            name: value
-            for name, value in policy.get("pattern_rule_exempt", {}).items()
-            if name.rsplit(":", 1)[0] in included
-        }
+        root_policy["pattern_rule_exempt"] = _exemptions_in(
+            policy.get("pattern_rule_exempt", {}), makefiles
+        )
         for key, names in judged.items():
             names.update(root_policy[key])
         errs, warns_ = _effect_findings(
@@ -10387,7 +10481,6 @@ def check_W():
             warn(m)
     for path, base, group in groups:
         prefix = path + ":"
-        paths = {name for name, _text in group}
         local_policy = dict(policy)
         local_policy["area_dir"] = _AREAS_NOT_JUDGED
         # The effect sweep runs root targets only and the empty-selection guard
@@ -10405,11 +10498,9 @@ def check_W():
         judged["write_shape_exempt"].update(
             prefix + name for name in local_policy["write_shape_exempt"]
         )
-        local_policy["pattern_rule_exempt"] = {
-            name: value
-            for name, value in policy.get("pattern_rule_exempt", {}).items()
-            if name.rsplit(":", 1)[0] in paths
-        }
+        local_policy["pattern_rule_exempt"] = _exemptions_in(
+            policy.get("pattern_rule_exempt", {}), group
+        )
         judged["pattern_rule_exempt"].update(local_policy["pattern_rule_exempt"])
         nested_errs, nested_warns = _effect_findings(group, local_policy)
         for message in nested_errs:

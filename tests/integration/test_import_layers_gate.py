@@ -7,7 +7,8 @@ summary: Fails an import that points up the layer order in config/project.json `
 A file belongs to the layer of its longest matching path prefix, matched by whole
 segments. A file no prefix places, a prefix that places no file, and a walk that finds
 no import all fail. A prefix whose path is absent is skipped, because copier may have
-pruned it.
+pruned it. In a generated project a package under src/ that no prefix places counts as
+the src/backend layer, so a new package needs no entry.
 
 The gate cannot see an import through importlib, `__import__` or a `sys.path` entry no
 search root names. An import under `TYPE_CHECKING` or in `try/except ImportError` still
@@ -40,6 +41,7 @@ import source_tree as st  # noqa: E402
 pytestmark = pytest.mark.integration
 
 _CONFIG = st.CONFIG
+_DEFAULT_LAYER = "src/backend"
 _FIX = (
     "imports flow up config/project.json import_layers.order, so move the shared "
     "code down or invert the dependency"
@@ -58,6 +60,13 @@ def placement(relpath, order):
     return best
 
 
+def _entry(relpath):
+    """The prefix that would place *relpath*: its package under src/, or its
+    top-level directory."""
+    parts = relpath.split("/")
+    return "/".join(parts[: 2 if parts[0] == "src" else 1])
+
+
 def _name(order, index):
     return "layer %d (%s)" % (index + 1, ", ".join(order[index]))
 
@@ -72,12 +81,18 @@ def layer_findings(root):
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     findings = []
     placed = {}
+    # K-0021's amendment: only a project's own package may go unlisted.
+    default = None if st.is_template(root) else placement(_DEFAULT_LAYER, order)
     for relpath in files:
         where = placement(relpath, order)
+        packaged = relpath.startswith("src/") and relpath.count("/") > 1
+        if where is None and default and packaged:
+            where = (default[0], None)
         if where is None:
             findings.append(
                 "%s:1: no prefix in config/project.json import_layers.order holds "
-                "it; add its directory to the layer it belongs in" % relpath
+                'it; add "%s" to the list of the layer it belongs in'
+                % (relpath, _entry(relpath))
             )
         else:
             placed[relpath] = where
@@ -95,8 +110,11 @@ def layer_findings(root):
             continue
         low, high = placed[importer][0], placed[imported][0]
         if high > low:
+            unlisted = sorted(
+                {_entry(p) for p in (importer, imported) if placed[p][1] is None}
+            )
             findings.append(
-                "%s:%d: %s imports %s in the higher %s; %s"
+                "%s:%d: %s imports %s in the higher %s; %s%s"
                 % (
                     importer,
                     lineno,
@@ -104,6 +122,11 @@ def layer_findings(root):
                     imported,
                     _name(order, high),
                     _FIX,
+                    "".join(
+                        '; or add "%s" to the list of the layer it belongs in: with '
+                        "no entry it counts as %s" % (entry, _DEFAULT_LAYER)
+                        for entry in unlisted
+                    ),
                 )
             )
     return {"files": len(files), "edges": len(edges), "findings": sorted(findings)}

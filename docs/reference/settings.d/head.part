@@ -22,7 +22,9 @@ environment variable and each command-line flag. `config/project.json`
 `doc_drift.settings_reference` names this page, and
 `tests/integration/test_reference_drift.py` fails when a setting the code reads
 has no row, when a row names a setting the code no longer reads, or when a
-literal default here differs from the code's. Each section's table has the
+literal default here differs from the code's. In a generated project it describes
+what keel shipped: a setting you add needs no row, and a setting's row covers what
+you put inside it. Each section's table has the
 same eight columns; the `## Conventions` section at the end says how a key is
 spelled and what the Ships column means.
 

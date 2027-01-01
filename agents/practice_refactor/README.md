@@ -10,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-12-29
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -107,7 +107,7 @@ with nonzero status, unless apply reports a gate error or a rollback failure, or
 `tests/integration/test_refactor_refusals.py` the real refusals. The agent calls
 `require_field` for baseline `ok` and apply `applied` (booleans), `recovered` and, on success,
 `files` (lists of strings). Optional
-`journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when present. Missing or mistyped required fields raise `ToolReportUnreadable`, except the missing `applied` stop described above.
+`journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when present. Missing or mistyped required fields raise `ToolReportUnreadable`, and the stops described above raise `ApplyStopped`.
 
 An `IncompleteReply` from the backend declines that chunk and logs its path
 and reason; the next chunk continues. A `ModelStartError`, or any other

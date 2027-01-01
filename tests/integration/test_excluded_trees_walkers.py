@@ -192,11 +192,11 @@ def _w_traceability(root):
 
 
 def _w_check_generic(root):
-    return _rel(root, check_generic._py_files(str(root / "src")))
+    return _rel(root, check_generic.py_files(str(root / "src"), str(root)))
 
 
 def _w_check_practices(root):
-    return _rel(root, check_practices._py_files(str(root / "src")))
+    return _rel(root, check_practices.py_files(str(root / "src"), str(root)))
 
 
 # walker -> (a file it must list whatever is declared, the planted file it lists
@@ -720,15 +720,10 @@ _INVENTORY = {
         "not-source",
         "looks for conflict markers in a destination it just generated",
     ),
-    "scripts/check_generic.py": (
-        (("_py_files", "os.walk(base)"),),
-        "reader",
-        "_py_files asks left_out_trees once and skips what it names",
-    ),
     "scripts/check_practices.py": (
-        (("_py_files", "os.walk(base)"),),
+        (("py_files", "os.walk(base)"),),
         "reader",
-        "_py_files asks left_out_trees once and skips what it names",
+        "py_files asks left_out_trees once and skips what it names",
     ),
     "scripts/check_structure.py": (
         (
@@ -1112,13 +1107,17 @@ _INVENTORY = {
         "snapshots a temporary project",
     ),
     "tests/integration/test_evals_gate.py": (
+        (("_agents", "(root / 'agents').iterdir()"),),
+        "reader",
+        "_agents filters through source_tree.outside_left_out",
+    ),
+    "tests/integration/test_evals_gate_proof.py": (
         (
-            ("_agents", "(root / 'agents').iterdir()"),
             ("_dataset_files", "(repo / _CONFIG.dataset_dir).iterdir()"),
             ("_tree", "path.rglob('*')"),
         ),
-        "reader",
-        "_agents filters through source_tree.outside_left_out; _dataset_files lists the evals dataset folder and _tree snapshots a temporary tree",
+        "not-source",
+        "_dataset_files lists the evals dataset folder of a scratch repository and _tree snapshots a temporary tree",
     ),
     "tests/integration/test_evals_live_stub.py": (
         (
@@ -1196,6 +1195,16 @@ _INVENTORY = {
         ),
         "not-source",
         "lists a temporary root",
+    ),
+    "tests/integration/test_hermetic_git_clone.py": (
+        (
+            (
+                "test_an_untracked_nested_repository_leaves_an_empty_directory",
+                "(dest / 'nested').iterdir()",
+            ),
+        ),
+        "not-source",
+        "lists a temporary clone",
     ),
     "tests/integration/test_idempotence.py": (
         (

@@ -23,7 +23,7 @@ import collections
 import datetime
 import os
 import warnings
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence
 
 import config_loader
 import expiring_tier_data
@@ -221,11 +221,15 @@ def judge(
     lines: Sequence[str],
     root: str,
     today: Optional[datetime.date] = None,
+    say: Callable[[str], str] = str,
 ) -> Verdict:
     """The Verdict on the finding *lines* of *check* in the tree at *root*,
-    judged on *today* (`run_today` when None). A `WARN_ONLY` check's lines
-    warn everywhere and are never recorded. Raises TierError for a check
-    neither map registers or a policy or baseline that cannot be used."""
+    judged on *today* (`run_today` when None). *say* gives the words a line is
+    shown in once it is compared: a gate that improves its advice does it there,
+    because new words in the line itself match no entry an older baseline
+    holds. A `WARN_ONLY` check's lines warn everywhere and are never recorded.
+    Raises TierError for a check neither map registers or a policy or baseline
+    that cannot be used."""
     reason = expiring_tier_data.WARN_ONLY.get(check)
     if check not in expiring_tier_data.CHECKS and reason is None:
         known = sorted(expiring_tier_data.CHECKS) + sorted(expiring_tier_data.WARN_ONLY)
@@ -259,22 +263,27 @@ def judge(
                 "can hold it; fix it" % line
             )
         elif baseline is None:
-            red.append(
-                "%s — no %s records it; run `make %s` once after `copier update`, "
-                "or fix it" % (line, policy.baseline, RECORD_TARGET)
-            )
+            told = "%s — fix it: no %s records it" % (say(line), policy.baseline)
+            if today < policy.expires:
+                told += (
+                    ". Code that existed before this rule may be recorded with "
+                    "`make %s`, which warns until %s; commit the file"
+                    % (RECORD_TARGET, policy.expires)
+                )
+            red.append(told)
         elif left[found] > 0:
             left[found] -= 1
-            matched.append(line)
+            matched.append(say(line))
         else:
             red.append(
                 "%s — %s does not record it, and `make %s` adds an entry only "
                 "when .copier-answers.yml `_commit` moves past the commit the "
-                "file records; fix it" % (line, policy.baseline, RECORD_TARGET)
+                "file records; fix it" % (say(line), policy.baseline, RECORD_TARGET)
             )
     red.extend(
-        "%s: `%s` records `%s`, which no finding matches; delete the entry"
-        % (policy.baseline, check, entry)
+        "%s: `%s` records `%s`, which no finding matches; delete the entry, "
+        "or rerun `make %s`, which drops it"
+        % (policy.baseline, check, entry, RECORD_TARGET)
         for entry in sorted(left.elements())
     )
     if not matched:
@@ -299,10 +308,11 @@ def apply(
     lines: Sequence[str],
     root: str,
     today: Optional[datetime.date] = None,
+    say: Callable[[str], str] = str,
 ) -> List[str]:
     """`judge`'s red lines, after one ExpiringTierWarning naming each line
     that warns, when any does."""
-    verdict = judge(check, lines, root, today)
+    verdict = judge(check, lines, root, today, say)
     if verdict.warned:
         warnings.warn(
             "\n".join([str(verdict.note)] + verdict.warned),

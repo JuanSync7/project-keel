@@ -200,7 +200,8 @@ async def ready(response: Response) -> dict[str, str | list[str]]:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
+    """The process is up. Never a plain `def`: that waits for a free worker thread."""
     return {"status": "ok"}
     # Above the project's mount, which could hide it. This line lets an update merge.
 

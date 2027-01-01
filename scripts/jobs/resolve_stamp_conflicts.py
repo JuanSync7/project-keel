@@ -3,15 +3,17 @@
 title: resolve_stamp_conflicts — resolves an isolated document date or schema stamp conflict
 kind: script
 layer: n/a
-summary: A `copier update` migration that settles one kind of merge conflict in a document for you: two different `updated:` dates (the later wins), or the template's new `schema:` line beside your edited first line. Any other conflict is left as it is.
+summary: Settles one kind of merge conflict in a document for you, after `git merge`, `git rebase` or as a `copier update` migration: two different `updated:` dates (the later wins), or the template's new `schema:` line beside your edited first line. Any other conflict is left as it is.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_stamp_conflicts.py
 
 It writes only when the hunk is the document's sole conflict and both rebuilt sides
 equal git's own `--ours` and `--theirs` merges, so clean changes on both sides are
-kept. Every refusal leaves the file and the index as they were and names its reason
-on stderr. A git or write failure exits 2, and an unusable configuration 14.
+kept. A resolved file is staged, so a plain `git commit` of the merge holds both
+sides; as a `copier update` migration it stays unstaged, like every other file the
+update wrote. Every refusal leaves the file and the index as they were and names its
+reason on stderr. A git or write failure exits 2, and an unusable configuration 14.
 """
 
 # 3.6-safe and stdlib-only on purpose: copier runs this under its own
@@ -23,7 +25,6 @@ import os
 import re
 import shlex
 import stat
-import subprocess
 import sys
 import tempfile
 
@@ -59,7 +60,6 @@ if __name__ == "__main__":
     )
 
 import atomic_write  # noqa: E402
-import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import review_docs  # noqa: E402
@@ -351,30 +351,7 @@ def _resolve_stamp(prefix, ours, theirs, suffix):
 
 
 def _git(root, args, stdin=None):
-    """git's stdout (bytes) at *root*, filters off. Raises JobError naming the
-    command on any failure."""
-    try:
-        argv = review_docs.git_argv(root, *args)
-        env = child_env.build_child_env()
-    except (review_docs.GitConfigError, child_env.ChildEnvError) as e:
-        raise JobError("git %s: %s" % (args[0], e)) from e
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=root,
-            input=stdin,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-        )
-    except OSError as e:
-        raise JobError("git %s: %s" % (args[0], e)) from e
-    if proc.returncode != 0:
-        raise JobError(
-            "git %s: %s"
-            % (" ".join(args), os.fsdecode(proc.stderr).strip() or "failed")
-        )
-    return proc.stdout
+    return review_docs.git_bytes(root, args, JobError, stdin)
 
 
 def unmerged(root):
@@ -422,10 +399,11 @@ def _skip(root, rel, stages):
     return None
 
 
-def run(root):
+def run(root, stage):
     """(resolved, left, failed): the paths resolved, (path, reason) for each
-    one left, and failure messages. Raises JobError when the worklist cannot be
-    read."""
+    one left, and failure messages. A resolved path is staged as it now reads,
+    or, without *stage*, marked merged at the project's own blob. Raises
+    JobError when the worklist cannot be read."""
     resolved, left, failed = [], [], []
     staged = []
     work = sorted(unmerged(root).items())
@@ -477,19 +455,24 @@ def run(root):
         except OSError as e:
             failed.append("%s: %s" % (rel, e))
             continue
+        resolved.append(rel)
+        if stage:
+            continue
         mode, sha = stages["2"]
         null = "0" * len(sha)  # 40, or 64 in a sha256 repository
         staged.append("0 %s\t%s\0%s %s 0\t%s\0" % (null, rel, mode, sha, rel))
-        resolved.append(rel)
-    if staged:
+    if resolved:
         # One call, mode-0 removal before the stage-0 entry, as copier records
         # the stages itself; -z so no path needs quoting.
         try:
-            _git(
-                root,
-                ["update-index", "-z", "--index-info"],
-                os.fsencode("".join(staged)),
-            )
+            if stage:
+                _git(root, ["add", "--"] + resolved)
+            else:
+                _git(
+                    root,
+                    ["update-index", "-z", "--index-info"],
+                    os.fsencode("".join(staged)),
+                )
         except JobError as e:
             failed.append(
                 "%s; the markers are gone from %s but the index still lists "
@@ -538,7 +521,7 @@ def main(argv=None):
             % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     try:
-        resolved, left, failed = run(root)
+        resolved, left, failed = run(root, args.finish_with is None)
     except (JobError, PathEscape) as e:
         refusal = config_loader.refusal_cause(e)
         if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):
@@ -553,15 +536,27 @@ def main(argv=None):
             )
         return report(
             ExitCode.USAGE,
-            "resolve_stamp_conflicts: cannot read the update's conflicts",
+            "resolve_stamp_conflicts: cannot read the conflicts",
             str(e),
             "fix what it names, then %s"
-            % conflict_guard.next_run(args.finish_with, "finish the update"),
+            % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     if not args.quiet and (resolved or left or failed):
-        sys.stderr.write("resolved %d stamp-only conflict(s)\n" % len(resolved))
+        sys.stderr.write(
+            "resolved %d stamp-only conflict(s)%s\n"
+            % (
+                len(resolved),
+                " and staged them" if resolved and args.finish_with is None else "",
+            )
+        )
     for rel, reason in left:
         sys.stderr.write("left %s: %s\n" % (rel, reason))
+    if left:
+        # The last word an update leaves: copier itself exits 0 over a conflict.
+        sys.stderr.write(
+            "%d file(s) still hold a conflict: resolve each named above, then "
+            "`git add` it\n" % len(left)
+        )
     for message in failed:
         sys.stderr.write("resolve_stamp_conflicts: %s\n" % message)
     if not failed:
@@ -571,7 +566,7 @@ def main(argv=None):
         "resolve_stamp_conflicts: a stamp-only conflict could not be resolved",
         "%d file(s), each named above" % len(failed),
         "resolve each by hand, then %s"
-        % conflict_guard.next_run(args.finish_with, "finish the update"),
+        % conflict_guard.next_run(args.finish_with, "rerun"),
     )
 
 

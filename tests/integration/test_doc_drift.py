@@ -675,7 +675,8 @@ def one_hop_findings(one_hop, texts, known):
             elif target not in reached:
                 findings.append(
                     "%s: does not link to %s, so a newcomer cannot reach it in one "
-                    "hop" % (doc, target)
+                    "hop; add the link, or drop the target from "
+                    "config/project.json doc_drift.one_hop" % (doc, target)
                 )
     return findings
 
@@ -779,10 +780,13 @@ def shipping_toplevel_dirs(root, manifest):
     return expected | dots
 
 
-def layout_findings(doc, text, heading, expected, root):
+def layout_findings(doc, text, heading, expected, root, *, owed):
     """The layout tree under `## <heading>` in *doc* lists every *expected*
-    directory, and every directory it lists exists under *root*."""
+    directory, and every directory it lists exists under *root*. A document with
+    no tree is a finding where one is *owed*: a project's README may omit it."""
     listed = layout_tree(text, heading)
+    if listed is None and not owed:
+        return []
     if listed is None:
         return ["%s: no fenced tree under `## %s`" % (doc, heading)]
     if not listed:
@@ -1245,7 +1249,12 @@ def test_the_readme_layout_tree_lists_every_shipping_top_level_directory(
     expected = shipping_toplevel_dirs(_ROOT, manifest)
     assert expected, "no shipping top-level directory derived -- zero items"
     findings = layout_findings(
-        "README.md", markdown["README.md"], entry["layout_heading"], expected, _ROOT
+        "README.md",
+        markdown["README.md"],
+        entry["layout_heading"],
+        expected,
+        _ROOT,
+        owed=(_ROOT / "copier.yml").is_file(),
     )
     assert not findings, "\n".join(findings)
 

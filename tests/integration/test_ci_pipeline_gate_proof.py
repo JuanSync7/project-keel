@@ -433,9 +433,10 @@ def test_a_github_adapter_that_drifts_is_a_fault(tmp_path, old, new):
     assert ci_adapters.parity_faults(root) != []
 
 
+_ON = "on: [push, pull_request]\n"
 _GITHUB_SHAPE_FAULTS = [
     ("top-level key", "name: ci\n", "name: ci\nforeign: {}\n", "foreign"),
-    ("changed on", "on: [push, pull_request]", "on: [workflow_dispatch]", "on"),
+    ("changed on", _ON, "on: [workflow_dispatch]\n", "on"),
     ("job if", "  test:\n", "  test:\n    if: false\n", "jobs.test.if"),
     ("added job", "jobs:\n", "jobs:\n  extra: {}\n", "jobs.extra"),
     (
@@ -582,7 +583,7 @@ def test_every_github_mapping_has_a_closed_key_set(tmp_path, change):
         ("name: ci\n", "name: ci\nname: another\n", "name"),
         ("  test:\n", "  test:\n    'if': false\n", "jobs.test.if"),
         ("  test:\n", "  test:\n    <<: {if: false}\n", "jobs.test.if"),
-        ("on: [push, pull_request]", "on: [", "ci.yml"),
+        (_ON, "on: [\n", "ci.yml"),
     ],
     ids=["duplicate", "quoted", "merged", "invalid yaml"],
 )
@@ -599,6 +600,43 @@ def test_equivalent_github_yaml_has_no_fault(tmp_path):
     yaml = optional_deps.importorskip("yaml", extra="dev")
     document = yaml.safe_load(path.read_text().replace("on:", "'on':", 1))
     path.write_text("# keel-adapter: github\n" + yaml.safe_dump(document))
+    assert ci_adapters.parity_faults(root) == []
+
+
+@pytest.mark.parametrize(
+    "on",
+    [
+        "on: push\n",
+        "on: [push, workflow_dispatch]\n",
+        "on:\n  push:\n    branches: [trunk]\n  pull_request:\n",
+    ],
+    ids=["one event", "list", "mapping"],
+)
+def test_the_github_trigger_is_the_one_the_config_holds(tmp_path, on):
+    """A project picks its own events: pasting the value the fault prints into
+    the config clears it, whichever YAML form the file uses."""
+    root = _copy(tmp_path, github=True)
+    _edit(root / ".github/workflows/ci.yml", _ON, on)
+    faults = ci_adapters.parity_faults(root)
+    assert faults
+    config = root / "config" / "project.json"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    for fault in faults:
+        _, asked, value = fault.partition("ci_pipeline.github_on to ")
+        assert asked, fault
+        data["ci_pipeline"]["github_on"] = json.loads(value)
+    config.write_text(json.dumps(data), encoding="utf-8")
+    assert ci_adapters.parity_faults(root) == []
+
+
+def test_a_config_without_github_on_expects_the_shipped_trigger(tmp_path):
+    """The loader's default is the trigger ci.yml ships, so a config that
+    lacks the key keeps it."""
+    root = _copy(tmp_path, github=True)
+    config = root / "config" / "project.json"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    del data["ci_pipeline"]["github_on"]
+    config.write_text(json.dumps(data), encoding="utf-8")
     assert ci_adapters.parity_faults(root) == []
 
 

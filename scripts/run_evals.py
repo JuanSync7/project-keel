@@ -248,7 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if exc.report_dir is None and not absent
                 else "run_evals: the evals config was refused",
                 str(exc),
-                "resolve the hunk, then finish the update"
+                "resolve the hunk, then run it again"
                 if exc.conflict
                 else "correct config/project.json `evals` and run it again",
             )

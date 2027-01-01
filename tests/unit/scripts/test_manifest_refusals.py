@@ -595,9 +595,8 @@ _READERS = (
         (
             2,
             "",
-            "resolve_stamp_conflicts: cannot read the update's conflicts: git ls-files: config/project.json "
-            "does not exist, so no child may start without an allowlist; fix what it names, then finish the "
-            "update\n",
+            "resolve_stamp_conflicts: cannot read the conflicts: git ls-files: config/project.json "
+            "does not exist, so no child may start without an allowlist; fix what it names, then rerun\n",
         ),
     ),
     (

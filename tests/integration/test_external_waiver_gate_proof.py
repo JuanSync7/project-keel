@@ -1,18 +1,17 @@
 """
-title: Integration — the external-waiver gate catches each planted fault
+title: Integration — the external-waiver gate catches each planted waiver
 kind: tests
 layer: n/a
-summary: Proves that the gate test_external_waiver_gate.py can fail: a stale or unowned lint waiver is reported. The gate itself, test_external_waiver_gate.py, ships to projects; its proof stays in the template (ADR K-0033).
+summary: Proves that the gate on lint suppressions for `external` codes catches a stale one, a code no gate owns and an empty scope, in a throwaway project.
+
+The gate itself, test_external_waiver_gate.py, ships to projects; its proof stays in
+the template (ADR K-0033).
 """
 
 import json
 
 import pytest
-from test_external_waiver_gate import (
-    _CUSTOM_GATE,
-    _ROOT,
-    stale_external_waivers,
-)
+from test_external_waiver_gate import _CUSTOM_GATE, _ROOT, stale_external_waivers
 
 from script_copy import copy_with_imports
 

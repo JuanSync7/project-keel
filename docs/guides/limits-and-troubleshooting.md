@@ -479,7 +479,7 @@ decision in the tree, so a reviewer sees it.
 
 | Waiver | Where it lives | What it switches off |
 |--------|----------------|----------------------|
-| `practice-ok` | a `#` comment that names it: on the flagged Python line, or in `pyproject.toml` on any line of the flagged ruleset entry, or, for a setting the file does not declare, on a table header or a line of its own that is not directly above a setting | one finding on that line of `scripts/check_practices.py`, check_J, check_K (frozen config), check_L (tensor parameters) or check_M (ruleset parity with `config/practices.json`) |
+| `practice-ok` | a `#` comment that names it: on the flagged Python line (for check_J, on any line of the `raise` statement), or in `pyproject.toml` on any line of the flagged ruleset entry, or, for a setting the file does not declare, on a table header or a line of its own that is not directly above a setting | one finding on that line of `scripts/check_practices.py`, check_J, check_K (frozen config), check_L (tensor parameters) or check_M (ruleset parity with `config/practices.json`) |
 | `generic-ok` | a `#` comment that names it, on the flagged line | one answer-key finding of `scripts/check_generic.py` on that line |
 | `unattended_vars` | `config/project.json` `make_targets` | names the variables under which `WRITE_GUARD` refuses a `[write]` target; a name left out lets that caller write |
 | `gate_runner_var` | `config/project.json` `make_targets` | names the variable the gate runner sets so `WRITE_GUARD` refuses a `[write]` target |
@@ -548,7 +548,7 @@ change to a template check upstream as an issue or a pull request.
   `<evals.report_dir>/live-candidates/`, when that path is git-ignored. When
   `evals.report_dir` itself is the refused key, it cannot find the report and
   says the earlier one may still stand; trust the exit code, not that file.
-  `tests/integration/test_evals_gate.py` holds both cases.
+  The template's `tests/integration/test_evals_gate_proof.py` holds both cases.
 - **The gate run's date trusts its caller, within a bound.**
   `scripts/gate_evidence.py` hands every goal the date the run began in
   `KEEL_GATE_RUN_DATE` (config/project.json `evidence.run_date.env`), and
@@ -582,8 +582,8 @@ change to a template check upstream as an issue or a pull request.
   repository, a git that is not installed and a git command that ran and
   failed are each refused with exit 2.
   `tests/unit/models/test_openai_compatible.py`,
-  `tests/integration/test_evals_gate.py` and
-  the template's `tests/integration/test_evals_live_stub.py` hold the refusals.
+  the template's `tests/integration/test_evals_gate_proof.py` and
+  `tests/integration/test_evals_live_stub.py` hold the refusals.
 - **The live cap counts calls, not money.** config/project.json
   `evals.live.max_calls` bounds how many cases one live run may send; the price
   of one call depends on the model, the endpoint and the prompt, and nothing
@@ -595,7 +595,12 @@ change to a template check upstream as an issue or a pull request.
 Every keel script ends through `scripts/exit_codes.py`: `main` returns a member
 of its `ExitCode` enum and the entry line is `finish(main())`.
 `tests/integration/test_exit_gate.py` fails an exit written anywhere else.
-The one exit it accepts outside the helper is `os._exit` as a call inside the
+In a generated project, code under `src/` ends with `sys.exit(main())` as a
+statement of its `if __name__ == "__main__":` block instead: the package is
+installed without `scripts/`, so `finish` cannot load there. `main` returns the
+status, `python -m <package>` and a `[project.scripts]` entry that names `main`
+both hand it to the shell, and the gate does not judge its value.
+The one other exit it accepts outside the helper is `os._exit` as a call inside the
 child branch of a fork, because a forked child whose `exec` failed must not
 run the parent's cleanup handlers; the `os` documentation says `os._exit`
 "should normally only be used in the child process after a fork()". The gate
@@ -914,7 +919,7 @@ may add its own. The test does not compare the When column with the code.
 |--------|------|
 | `api/grpc/server.py` | 0: the server stops normally. 2: config/project.json holds a merge-conflict hunk. 14: a server setting is refused before it listens |
 | `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable. 14: config/project.json holds a value the app refuses |
-| `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: uvicorn is installed but its import fails. 2: the server limits hold a merge-conflict hunk. 11: uvicorn is absent. 14: the limits, the project identity or a class in `required_settings` of `project_api.py` is refused before serving |
+| `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: the import of fastapi or uvicorn fails though it is installed, or uvicorn cannot start. 2: the server limits hold a merge-conflict hunk. 11: fastapi or uvicorn is absent. 14: the limits, the project identity or a class in `required_settings` of `project_api.py` is refused before serving |
 | `demo/aad_reference_agent/app.py` | 0: uvicorn returns after serving the reference agent. Argument refusals are argparse's exit 2; this example defines no other exit-helper verdict |
 | `demo/run_demo.py` | 0: the public API example returns and is printed. This example defines no refusal or wrapped-tool status |
 | `mcp/action_server.py` | 0: the stdio server ends normally or on its owned stop signal. 2: a consumed manifest setting holds a merge-conflict hunk. 14: a server or tool limit is refused before serving |
@@ -1087,7 +1092,7 @@ A deeply nested model reply declines only its chunk and logs why.
 A nonzero corpus query raises `WalkRefused`, which that script reports at
 exit 2 (`USAGE`). An unreadable query, baseline or
 apply report, or a missing or mistyped consumed field, raises
-`ToolReportUnreadable`, reported at exit 1 (`FAILED`). A rollback failure or
+`ToolReportUnreadable`, reported at exit 1 (`FAILED`), as every stop below is. A rollback failure or
 unexplained missing `applied` verdict stops with the chunk and a warning that the tree may
 be unrestored; inspect the tree and retained journal before retrying.
 An ordinary refusal after the startup journal check that leaves no edit in the tree carries `applied: false`;
@@ -1356,7 +1361,7 @@ for the evidence about the browser runner's settings.
 | `make fe-install`, `make fe-browsers` or `make check-venv` exits 14 naming `install_sources.<key>` | the URL is not https, has no host, has an invalid port, or carries an `@`, a `?`, a `#`, a backslash, whitespace or a control character | set it to the mirror's bare https URL, or to null for the tool's own setting; a value with an `@` shows as `<hidden: it holds an @>` |
 | `make secrets-install` exits 14 with `no gitleaks release archive is pinned for this platform` | `secrets.scanner.release_assets` has no entry for the running machine's `<system>-<machine>` | add one with the archive's file name and its sha256 from the vendor's checksums file for `secrets.scanner.rev`, or run on a listed platform |
 | `make secrets-install` exits 1 with `the archive's sha256 is` | the file at the URL is not the pinned archive: a mirror holding another build, a truncated copy, or a wrong pin | check the pin against the vendor's checksums file; never change the pin to the digest the fetch reported without that check |
-| a config-reads or exit gate test fails in a generated project with `no config/gate-baseline.json records it` | `make gate-baseline` has not run since the project was generated or updated, so the tier has no record of the project's own findings | fix the finding, or run `make gate-baseline` once after `copier update` and commit the file it writes |
+| a config-reads or exit gate test fails in a generated project with `no config/gate-baseline.json records it` | `make gate-baseline` has not run since the project was generated or updated, so the tier has no record of the project's own findings | fix the finding; if the code existed before the rule, you may run `make gate-baseline` once and commit the file it writes, so review sees it |
 | such a test fails with `does not record it` | the finding is new since the commit the baseline records, which the tier holds red at once | fix the finding; the baseline grows only after the next `copier update` moves `_commit` |
 | such a test fails with `which no finding matches; delete the entry` | a finding the baseline records is gone, so the file must shrink | rerun `make gate-baseline`, or delete the named entry, and commit the file |
 | such a test fails with `its grace in config/gate-baseline.json ended on` | today is on or after config/project.json `expiring_tier.expires`, so recorded findings are red | fix each finding the line names; a later date than `scripts/expiring_tier_data.py` `CEILING` is refused |
@@ -1440,7 +1445,7 @@ for the evidence about the browser runner's settings.
 | the suite runs slowly, or a test that compares file times fails now and then, and pytest's header reads `scratch: <path> (disk: <reason>)` | the session fell back from `tests.memory_scratch_root` to `tests.scratch_root` (`~/.cache/project_keel/tests`), which is under the home directory, and some hosts mount that from a network filesystem whose writes are slow and whose clock may differ from the host's; the reason names the missing parent, the free space under `tests.memory_scratch_min_free_mb`, a parent others may write without the sticky bit, or a directory that is not this user's with mode 0700 (run without `-q` to see the header) | fix what the reason names: free memory or lower the floor; a directory of your own, `chmod 0700` it; one another user made, which the sticky bit stops you removing, ask its owner or an administrator to remove it; on a host with no memory directory, set `KEEL_TEST_SCRATCH` or `tests.scratch_root` to local disk outside the system temporary directory |
 | `copier update` stops with exit 2 naming files | a migration found conflict markers in a file it imports, or in a fixed project file one of its modules declares reading (`config/project.json`, the `Makefile`) | resolve each named file, then run the command the message prints: under an update it is `<python> scripts/jobs/finish_update.py`, which runs the migrations copier never reached |
 | a migration names `scripts/exit_codes.py` as conflicted and then stops with exit 1 on a `SyntaxError` traceback, or `scripts/check_structure.py` stops on that traceback alone | the conflicted file is the exit helper itself, which every script imports to end with a chosen status, so nothing can exit 2; a project that added its own `ExitCode` member is the one an update conflicts here | resolve the hunk in `scripts/exit_codes.py`, keeping your members and the template's, run `make exit-codes`, then run the command the refusal line prints |
-| a command stops with `config/project.json holds a merge-conflict hunk at line N` | an update left the manifest conflicted, so `scripts/child_env.py` has no allowlist and lets no child start | resolve the hunk, then finish the update as `generate-and-upgrade.md` says |
+| a command stops with `config/project.json holds a merge-conflict hunk at line N` | an update or a merge left the manifest conflicted, so `scripts/child_env.py` has no allowlist and lets no child start | resolve the hunk, then do what the line says |
 | stderr shows `[using default] child_env.login_name_schemes = []` and the run goes on | the key is absent from config/project.json, as in a project that deleted it or kept its own side of an update | nothing, if the default is what you want; otherwise, or to silence the line, set the key ([settings.md](../reference/settings.md) gives its meaning) |
 | a script stops with exit 14 after `[not set] evidence.schema` | config/project.json lacks a key the script requires, which has no default | add each key a `[not set]` line names, then run it again |
 | a script stops with exit 14 after a line ending `accepted: <what>` | a config/project.json key, or the environment variable a line opening `the environment:` names, holds a value of the wrong type or out of its range | set the key or the variable to a value the line accepts, then run it again |
@@ -1454,7 +1459,7 @@ for the evidence about the browser runner's settings.
 | the subject history gate refuses an adoption boundary, reports 0 commits judged, or finds an older unstructured subject | `commit_subject.adoption_boundary` does not resolve to an ancestor of HEAD, opens an empty range, or includes history before subject adoption | set `commit_subject.adoption_boundary` in config/project.json to the last commit before subject adoption, with at least one later non-merge commit; use `null` to judge every commit |
 | `copier update` refuses the ref you named | it is older than the project's recorded `_commit` | update to a newer tag ([ADR-K-0009](../adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md)) |
 | `refresh: the corpus` says a rebuild would lose generated text | `wiki/corpus.json` is damaged and holds model-written summaries | repair the file, or delete it to give them up |
-| `refresh: a rebuild of <file> would drop` lines | you edited a generated file by hand, or built it with your own builder and did not commit it | move the lines to its source or delete them; if you built the file, commit it or run its builder again |
+| `refresh: a rebuild of <file> would drop` lines | you edited a generated file by hand, or ran its builder yourself and then changed the source | move the lines it lists (the first 20) to its source, or delete them from the file, and `git add` the file; the next run rebuilds it and keeps every other line |
 | `make verify` fails with `Error 10` though every goal passed | the evidence record is red for a reason no goal's exit reports: zero tests ran, pytest's report counts a failed or errored test that the test recipe ignored, pytest wrote no report, the tree changed during the run, or the checks or the writer crashed | read `reasons` in `.evidence/verify.json` (config/project.json `evidence.dir`) and fix what it names |
 | `make verify` stops before any goal, naming `.gitignore` | git would list the evidence record, so writing it would change the tree | add config/project.json `evidence.dir` (`.evidence`) to `.gitignore` |
 | `make verify` stops before any goal, naming `evidence.dir` and `through a symlink` | the record or a goal's junit report resolves through a symlink, so a write or the delete of a stale report could land outside the project | replace the symlink under config/project.json `evidence.dir` (`.evidence`) with a real directory inside the project |
@@ -1475,6 +1480,7 @@ for the evidence about the browser runner's settings.
 | an agent CLI with `--execute` refuses with exit 2 saying `the saved run resumes on model` or `the saved run has N model call(s) left` | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run names another model (no `--model` is the registry default) or a bound below the calls the snapshot has left; a resume takes its work from the snapshot, so it would run past what this run approves | rerun with the `--model` the message names, or approve the calls left, or remove the snapshot file it names to start afresh |
 | an agent CLI with `--execute` refuses with exit 2 saying `the saved run was made for another request` and naming a field (`practice`, `practice definition`, `gate`, `root`, `max_nodes`, `max_chunks` or `execute`), or `records no request identity`; the index enforcer's `execute` and `fix_gaps` are judged before that, and refuse with `the saved run was started with` (`models.RunNotApproved`) instead | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run asks for something else than the run that made it; a resume takes its state from the snapshot, so it would continue the old request under the new one's name. A snapshot written before snapshots recorded their request has no identity and is refused the same way; `practice definition` differs when `config/practices.json` holds other text for the practice than when the run began | rerun with the value the message names for that field, or remove the snapshot file it names to start afresh |
 | an agent CLI with `--execute` refuses with exit 2 saying `another run is working from this checkpoint` | a run of the same agent on the same root has not ended; two at once would make the same edits and pay for the same model calls. The lock is the empty `.lock` file beside the snapshot under `wiki/.runtime/`, and the kernel drops it when the run ends or dies, so the file being there does not by itself mean a run holds it | wait for the other run to end, or stop it, then run again; a run that crashed is resumed at once |
+| an agent CLI with `--execute` refuses with exit 2 saying `the saved run cannot be read` | the snapshot the message names, under `wiki/.runtime/`, is damaged, lacks its state, cursor or trace, or belongs to another user; the file is kept | remove the snapshot file it names to start afresh, or run as the user who owns it |
 | an agent CLI or Stop hook with `--execute` fails with exit 1 saying `the run was stopped at its approved N model call(s)` | the run's work needed more model calls than its bound (`--max-chunks`, `--max-nodes`, or one call for triage); every call is counted, and the call past the bound is never made | rerun to resume a saved run where it stopped; if the work needs more calls, raise the flag within `agents.max_model_calls` |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error naming `agents.max_model_calls` | the server holds each question to config/project.json `agents.max_model_calls`, read at start; the shipped `0` approves no call | set the key to 1 or more and restart the server; the count is per question, and `agents.max_session_model_calls` caps what a client asking many questions spends |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error `SessionCapReached` naming `agents.max_session_model_calls` | the server process has made N of the model calls config/project.json `agents.max_session_model_calls` approves over its lifetime, and the next question may make `agents.max_model_calls` more, which would pass it; the shipped `0` admits no question | set the key to the total the server may spend and restart it; a restart starts the count at 0, so the total bounds one process, not a day |

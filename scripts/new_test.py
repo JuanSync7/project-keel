@@ -42,6 +42,8 @@ class _CollisionRefused(ValueError):
 
 def _collected_tests(root: Path, target: Path) -> list[Path]:
     """List pytest's test files and refuse a mirror outside its collection scope."""
+    # Imported here: tomllib is stdlib from 3.11, so a module-level import sorts
+    # differently under each floor.
     try:
         import tomllib
     except ImportError:  # Python 3.10, where the `dev` extra brings tomli
@@ -49,12 +51,6 @@ def _collected_tests(root: Path, target: Path) -> list[Path]:
     project = root / "pyproject.toml"
     config = {}
     if project.exists():
-        # Imported here: tomllib is stdlib from 3.11, so a module-level import
-        # sorts differently under each floor, and 3.10 has only tomli.
-        try:
-            import tomllib
-        except ImportError:
-            import tomli as tomllib
         config = tomllib.loads(project.read_text(encoding="utf-8"))
     options = config.get("tool", {}).get("pytest", {}).get("ini_options", {})
 
@@ -146,8 +142,14 @@ def _destination(root: Path, source: str) -> Path:
     source_path = root / path
     if not source_path.resolve().is_relative_to(root / "src"):
         raise ValueError("SOURCE must stay inside src, including through links")
-    if not source_path.is_file():
-        raise ValueError("SOURCE must name an existing Python module")
+    # The module may come after its test; the package may not, so that a mistyped
+    # path cannot grow a tree of its own under tests/unit.
+    if not source_path.parent.is_dir() or source_path.is_dir():
+        raise ValueError(
+            "SOURCE must name a module in an existing package; create "
+            + path.parent.as_posix()
+            + "/__init__.py first"
+        )
     unit_root = root / "tests" / "unit"
     target = unit_root.joinpath(*path.parts[1:-1], "test_" + path.name)
     if not target.resolve().is_relative_to(unit_root):

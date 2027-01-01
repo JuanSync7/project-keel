@@ -2232,7 +2232,7 @@ def test_dropping_a_hop_a_tree_entry_or_an_audience_reds_the_entry_checks(
             return one_hop_findings(entry["one_hop"], t, known)
         if fault == "tree":
             return layout_findings(
-                readme, t[readme], entry["layout_heading"], expected, _ROOT
+                readme, t[readme], entry["layout_heading"], expected, _ROOT, owed=True
             )
         return audience_findings(roster, t[roster], entry["audiences"])
 
@@ -2255,6 +2255,19 @@ def test_dropping_a_hop_a_tree_entry_or_an_audience_reds_the_entry_checks(
     findings = judge(texts)
     assert len(findings) == 1, findings
     assert target in findings[0], findings
+
+
+def test_only_the_template_owes_a_layout_tree(entry):
+    """A project's README may leave the tree out; one it keeps must be true."""
+    heading = entry["layout_heading"]
+    for owed in (True, False):
+        bare = layout_findings(
+            "README.md", "# Shop\n", heading, {"src"}, _ROOT, owed=owed
+        )
+        assert len(bare) == int(owed), bare
+        tree = "## %s\n\n```\n├── docs/\n```\n" % heading
+        false = layout_findings("README.md", tree, heading, {"src"}, _ROOT, owed=owed)
+        assert len(false) == 1 and "omits src/" in false[0], false
 
 
 def test_dropping_a_waivers_row_reds_it_though_the_guide_names_it_elsewhere(
@@ -2614,3 +2627,18 @@ def test_forbidden_match_then_backtrack_refuses_within_deadline(tmp_path: Path) 
             timeout=0.5,
         )
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("name", ["README.md", "README.md.jinja"])
+def test_keels_readme_gives_the_node_major_the_config_sets(name):
+    """The number a reader installs before any config file is on their machine.
+    A project's own README is not judged: this module stays in the template."""
+    major = gate.load_manifest(_ROOT)["toolchain"]["node_major"]
+    lines = (_ROOT / name).read_text(encoding="utf-8").splitlines()
+    said = [
+        line.split()[2] for line in lines if line[:8].rstrip("0123456789") == "- Node "
+    ]
+    assert said == [str(major)], (
+        "%s gives Node %s; write the major config/project.json "
+        "toolchain.node_major sets, %s" % (name, said, major)
+    )

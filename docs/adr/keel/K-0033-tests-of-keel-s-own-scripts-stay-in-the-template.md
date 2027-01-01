@@ -9,7 +9,7 @@ tags: [adr, template, tests, copier]
 summary: "A test that proves a tool keel ships and judges no file a project's author writes stays in the template: tests/unit/scripts/, the tests of the test helpers, about 40 modules of tests/integration/ and the helpers only they use. A module that also judges project files ships, or its judging test moves to a small one that does; the planted cases of a gate that ships are in test_<name>_proof.py, which one glob leaves out. A script header or a practice names a test left behind as template-test:<path>, which resolves on the file in the template and on the recorded _commit in a project. copier.yml _exclude is the one list; an update removes each listed test the project never changed, keeps and names a changed one, and leaves the project's own tests alone."
 id: docs-adr-0033-tests-of-keel-s-own-scripts-stay-in-the-template
 created: 2026-12-25
-updated: 2026-12-28
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -128,3 +128,38 @@ and check_T and check_V refuse a path that is not on disk.
   rendered and tested, for a copy that one git command makes.
 - **A package that holds the scripts.** It needs the same line drawn between
   keel's own tests and a project's gates, so it can follow.
+
+## Amendment, proposed 2026-12-31
+
+**Status of this section:** proposed; the maintainer has not ruled on it. It
+applies the decision above to more tests and says what that costs a project.
+
+- **One more gate is split, a split gate loses two more cases, and one more module
+  stays behind.** They are `test_evals_gate.py` (35 cases leave),
+  `test_empty_selection.py` (2) and `test_model_call_deadline.py` (21). A project's
+  `make verify` runs 58 fewer tests than one rendered from commit 3248f6cb, minimal
+  or default. That commit had already split the empty-selection, install-source and
+  external-waiver gates, so their cases are not in the 58.
+- **A test that runs a recipe of the project's own Makefile ships when no other
+  shipped test catches the fault it plants**, though the input is made up. Two
+  such tests stay for that reason: a frontend target that hides npm's failure
+  (`test_gate_scope.py`), and a `make test` that lets a run be narrowed
+  (`test_empty_selection.py`).
+- **A project no longer proves that keel's tools work where it runs them.** Its suite
+  says that its own files pass keel's gates. It does not say that a gate still
+  catches a fault, or that the eval run or the model adapter behaves:
+  - on its machine and operating system. keel's CI runs on Ubuntu alone;
+  - on its Python. keel's CI runs every test on `toolchain.python` at each push, and on
+    `toolchain.python_next` for each pull request and each push to main
+    (`.github/workflows/python-next.yml`). Each week it runs the unit tests, the
+    `test_*_proof.py` modules and the deadline tests on the oldest Python
+    (`.github/workflows/canary.yml`). It infers the releases between, and the other
+    integration modules left behind do not run on the oldest;
+  - after an edit to a tool, to `tests/conftest.py` or to a test helper.
+
+Rejected: a line that tells a project it edited a shipped tool.
+`config/shipped-targets.json` holds a digest for each program a recipe reaches, so
+the line is possible. The person who made the edit knows of it, and the line would
+repeat on every run for as long as the edit stands. The record also leaves out
+`tests/conftest.py`, the edit that reaches furthest. The upgrade guide says how to
+copy the test instead.

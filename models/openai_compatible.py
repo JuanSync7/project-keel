@@ -512,7 +512,7 @@ class _ReplyTooLarge(RuntimeError):
 _READ_BYTES = 65536
 
 
-def _read_capped(resp: Any, max_bytes: int, url: str) -> bytes:
+def _read_capped(resp: Any, max_bytes: int) -> bytes:
     """At most *max_bytes* of the reply body, or RuntimeError once it holds more:
     one byte past the cap is read, never the rest. Each read asks for at most
     _READ_BYTES: a reply that names no length is read into a buffer of the size
@@ -543,7 +543,7 @@ def _post_json(
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         with _urlopen(req, timeout) as resp:
-            data = json.loads(_read_capped(resp, max_bytes, url).decode("utf-8"))
+            data = json.loads(_read_capped(resp, max_bytes).decode("utf-8"))
             config_loader.check_json_depth(data)
             return data
     except Exception as exc:  # noqa: BLE001 — no foreign exception may cross this boundary

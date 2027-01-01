@@ -80,8 +80,8 @@ def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
 
 @pytest.fixture
 def serve(monkeypatch, tmp_path):
-    """serve.py loaded with a fake uvicorn; `.runs` holds each uvicorn.run's
-    keyword arguments and the SIGTERM handler in force during it, `.caps` each
+    """serve.py loaded with a fake uvicorn; `.runs` holds each run's keyword
+    arguments and the SIGTERM handler in force during it, `.caps` each
     cap asked for."""
     runs, caps = [], []
     fake = types.ModuleType("uvicorn")
@@ -89,7 +89,16 @@ def serve(monkeypatch, tmp_path):
     def run(app, **kwargs):
         runs.append(dict(kwargs, app=app, handler=signal.getsignal(signal.SIGTERM)))
 
-    fake.run = run
+    class Server:
+        started = True
+
+        def __init__(self, config):
+            self.config = types.SimpleNamespace(workers=1)
+            self.run = lambda: run(config.pop("app"), **config)
+
+    fake.run = run  # what --reload calls
+    fake.Config = lambda app, **kwargs: dict(kwargs, app=app)
+    fake.Server = Server
     monkeypatch.setitem(sys.modules, "uvicorn", fake)
     monkeypatch.setattr(
         resource_limits, "cap_memory", lambda mb: caps.append(mb) or "memory cap: seen"
@@ -115,9 +124,8 @@ def test_uvicorn_gets_the_app_the_address_and_the_configured_grace(serve):
     assert serve.main(["--port", "8123"]) is ExitCode.OK
     (run,) = serve.runs
     assert run["app"] == "api.rest_fastapi.app:app"
-    assert (run["host"], run["port"], run["reload"]) == ("127.0.0.1", 8123, False)
+    assert (run["host"], run["port"]) == ("127.0.0.1", 8123)
     assert run["timeout_graceful_shutdown"] == grace
-    assert run["app_dir"] == str(_ROOT)
     assert serve.caps == [cap]
     assert run["handler"] not in (before, signal.SIG_DFL), "no owner while serving"
     assert signal.getsignal(signal.SIGTERM) is before
@@ -195,10 +203,17 @@ def test_symlinked_entry_restores_modules(
     assert sys.modules.get(name) is before, name
 
 
-def test_a_missing_uvicorn_is_backend_absent_naming_it(monkeypatch, capsys):
-    monkeypatch.setitem(sys.modules, "uvicorn", None)
-    assert _load_serve(_SERVE).main(["--port", "8123"]) is ExitCode.BACKEND_ABSENT
-    assert "uvicorn is not installed" in capsys.readouterr().err
+@pytest.mark.parametrize("package", ["fastapi", "uvicorn"])
+def test_a_missing_package_is_backend_absent_naming_it_and_the_setup(
+    serve, monkeypatch, capsys, package
+):
+    """Under --reload only the child imports fastapi, so without this the
+    supervisor waits on a child that died of a traceback."""
+    monkeypatch.setitem(sys.modules, package, None)
+    ended = serve.main(["--port", "8123", "--reload"])
+    assert ended is ExitCode.BACKEND_ABSENT and serve.runs == []
+    err = capsys.readouterr().err
+    assert package + " is not installed" in err and "make setup" in err, err
 
 
 def test_a_uvicorn_that_fails_inside_is_a_failure_not_an_absence(

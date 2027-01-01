@@ -29,6 +29,8 @@ from script_copy import copy_transport
 optional_deps.importorskip("fastapi", extra="transport")
 optional_deps.importorskip("httpx", extra="dev")
 
+import anyio.to_thread  # noqa: E402
+import httpx  # noqa: E402
 from api.rest_fastapi.aad import build_aad_router  # noqa: E402
 from fastapi import FastAPI, routing  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -208,6 +210,22 @@ def test_a_value_no_json_answer_can_hold_is_refused_as_422(client, body):
     # The everyday refusal is FastAPI's own, the refused value included.
     answer = api.post("/things", content='{"name": 3}', headers=headers)
     assert (answer.status_code, answer.json()["detail"][0]["input"]) == (422, 3)
+
+
+def test_health_answers_while_every_worker_thread_is_blocked(client):
+    """A plain `def` route waits for one of the pool's threads, so a hung database
+    failed the probe and the platform restarted a server that was alive."""
+    app = client({}).app
+
+    async def probe():
+        pool = anyio.to_thread.current_default_thread_limiter()
+        for request in range(int(pool.total_tokens)):
+            pool.acquire_on_behalf_of_nowait(request)
+        transport = httpx.ASGITransport(app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://x") as api:
+            return await asyncio.wait_for(api.get("/health"), 5)
+
+    assert asyncio.run(probe()).json() == {"status": "ok"}
 
 
 @pytest.fixture

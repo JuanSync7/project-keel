@@ -249,7 +249,7 @@ def test_an_edit_that_lands_in_the_wrong_object_is_refused():
     ],
 )
 def test_runner_targets_reads_logical_rule_heads(text, expected):
-    assert dna.runner_targets(text) == expected
+    assert sorted({target for target, _line in dna._runner_rules(text)}) == expected
 
 
 @pytest.mark.parametrize(

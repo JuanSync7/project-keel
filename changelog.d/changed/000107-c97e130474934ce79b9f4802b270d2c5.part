@@ -1,0 +1,6 @@
+- **The first change needs one page.** `CONTRIBUTING.md` opens with what a new
+  package needs: the module docstring, `__all__` and the commit subject, ready
+  to paste. The README sends a first reader there, and
+  `CONVENTIONS.md` is the reference. A generated README asks for your product
+  in its first line. `make new-test` creates the test before the module exists;
+  the package directory must exist.

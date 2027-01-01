@@ -257,7 +257,7 @@ test: check-python before-gate ## [local] Run the whole test suite on config/pro
 test-ship: check-python ## [local] Run exactly config/project.json tests.ship_set before full verify (template checkout only)
 	@ship_set="$$($(PY) scripts/config_get.py tests.ship_set)" && \
 	ship_paths="$$(printf '%s\n' "$$ship_set" | $(PY) -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')" && \
-	{ test -n "$$ship_paths" || { echo "test-ship: tests.ship_set is empty; configure renderer test modules" >&2; exit 2; }; } && \
+	{ test -n "$$ship_paths" || { echo "test-ship: tests.ship_set is empty: only the keel template has renderer tests; run make test" >&2; exit 2; }; } && \
 	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -n auto --dist worksteal $$ship_paths
 
 test-fast: check-python ## [local] Run the collected Python suite minus tests.ship_set before test-ship (template checkout only)

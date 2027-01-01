@@ -1,5 +1,0 @@
-- **A project can fill a map keel ships empty.**
-  `tests/integration/test_reference_drift.py` refused an entry under
-  `secrets.scanner.exclusions`, `launcher.credentials` or another map shipped as
-  `{}`, because the settings reference describes such an entry in the map's own
-  row. In a generated project that row now covers what the map holds.

@@ -228,6 +228,12 @@ def test_the_unit_tests_run_weekly_on_the_oldest_python():
     assert "permissions" not in job and data["permissions"] == {"contents": "read"}
     runs = [step.get("run", "") for step in job["steps"]]
     assert "make unit" in runs
+    # The proofs a project no longer runs on its own Python (ADR K-0033).
+    proofs = [run.split() for run in runs if run.startswith("python -m pytest ")]
+    assert len(proofs) == 1, runs
+    named = [word for word in proofs[0] if word.startswith("tests/")]
+    assert "tests/integration/test_*_proof.py" in named, named
+    assert "tests/integration/test_model_call_deadline.py" in named, named
     chosen = [run for run in runs if "check_toolchain.py versions" in run]
     assert len(chosen) == 1 and "--python floor" in chosen[0], runs
     argv = [sys.executable, "scripts/check_toolchain.py", "versions"]

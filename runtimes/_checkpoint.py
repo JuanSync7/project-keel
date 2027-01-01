@@ -121,31 +121,6 @@ def save_boundary(
         raise original  # noqa: B904 -- causes are linked above; an explicit re-raise cause would replace them
 
 
-def save_step_done(
-    checkpointer,
-    key,
-    step,
-    state,
-    trace,
-    routing_error,
-    initial_state,
-    *,
-    executed,
-    prior_in_run,
-):
-    """Save a finished result for a routing retry through the boundary fallback."""
-    save_boundary(
-        checkpointer,
-        key,
-        step,
-        {"cursor": step.name, "step_done": True, "state": state, "trace": trace},
-        initial_state,
-        executed=executed,
-        prior_in_run=prior_in_run,
-        error=routing_error,
-    )
-
-
 def check_result_saved(snapshot, where, plan):
     """Refuse an unsaved result before steps or predicates."""
     if snapshot.get("result_not_saved"):
@@ -263,12 +238,25 @@ class FileCheckpointer(Checkpointer):
         atomic_write.write_atomic(self._path(key), text, mode=0o600)
 
     def load(self, key) -> Optional[dict]:
-        """Return the JSON snapshot under ``key``, or None if absent."""
+        """Return the JSON snapshot under ``key``, or None if absent. One that
+        cannot be read raises ResumeRefused naming the file, which stays."""
         path = self._path(key)
         if not os.path.exists(path):
             return None
-        with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                saved = json.load(fh)
+            if not isinstance(saved, dict) or not {"state", "cursor", "trace"} <= set(
+                saved
+            ):
+                raise ValueError("it holds no object with a state, cursor and trace")
+        except (OSError, ValueError, RecursionError) as exc:
+            raise ResumeRefused(
+                "the saved run cannot be read",
+                "%s (%s)" % (path, exc),
+                "remove it to start afresh, or run as the user who owns it",
+            ) from exc
+        return saved
 
     def clear(self, key):
         """Remove the snapshot file under ``key`` if present."""

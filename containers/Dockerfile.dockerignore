@@ -1,0 +1,40 @@
+# What the build may send: nothing but the folders the Dockerfile beside this copies.
+# So .git, .env, the documents and the tests stay out without a line of their own.
+*
+!pyproject.toml
+!config
+!scripts
+!api
+!src
+
+# In those folders, what git ignores: the secret scan never reads such a file, so it may
+# hold a secret. Every hidden file, local settings, then what a tool made.
+**/.*
+**/*.local.*
+**/venv
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/*.tsbuildinfo
+**/build
+**/dist
+**/coverage.xml
+
+# Keys and credentials by their usual names, which git may not ignore yet.
+**/*.env
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/credentials.json
+**/pip.conf
+
+# Not part of the REST service.
+api/grpc
+src/frontend
+
+# The showcase answers with this repository's documents to anyone, without a token.
+api/rest_fastapi/showcase_api.py

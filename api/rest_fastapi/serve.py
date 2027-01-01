@@ -4,9 +4,10 @@ kind: script
 layer: backend
 summary: `make run-api`: serves the REST API with uvicorn. Memory is capped, and the first SIGTERM or Ctrl-C lets open requests finish within config/project.json `transports.serve.shutdown_grace_seconds` before it exits 0.
 
-uvicorn raises the signal again once it has stopped; scripts/resource_limits.py
-shutdown_owner takes it, so the process does not die by the signal. Under `--reload`
-uvicorn's supervisor owns the signals and the stop line is not written. A refused
+scripts/resource_limits.py shutdown_owner takes a signal until uvicorn does, and again
+when uvicorn raises it after its stop, so the process does not die by it. Under `--reload`,
+or with several workers (`WEB_CONCURRENCY`), uvicorn's supervisor owns the signals and the
+stop line is not written. A refused
 setting, `transports.rest` and project_api.py `required_settings` included, is CONFIG before
 anything starts, or USAGE for a conflict hunk. A start uvicorn gives up, a port in use included, is
 FAILED.
@@ -93,15 +94,18 @@ def main(argv=None):
             "correct each config/project.json transports.rest key the line names",
         )
     try:
+        # fastapi is the app's own import: under --reload only the child would
+        # miss it, and the supervisor would wait on a dead child.
+        import fastapi  # noqa: F401
         import uvicorn
     except ImportError as exc:
-        # Absent is the module `uvicorn` itself missing; uvicorn present with one
-        # of its own dependencies gone is a broken install, and "not installed"
+        # Absent is the module itself missing; the module present with one of
+        # its own dependencies gone is a broken install, and "not installed"
         # would send the operator to reinstall what is there.
-        if optional_import.absent_module(exc, ("uvicorn",)) is None:
+        if optional_import.absent_module(exc, ("fastapi", "uvicorn")) is None:
             return report(
                 ExitCode.FAILED,
-                "uvicorn is installed but failed to import",
+                "the REST server's packages are installed but failed to import",
                 "%s: %s (raised at %s)"
                 % (type(exc).__name__, exc, optional_import.failure_site(exc, _ROOT)),
                 "repair that installation (api/rest_fastapi/requirements.txt lists "
@@ -109,18 +113,33 @@ def main(argv=None):
             )
         return report(
             ExitCode.BACKEND_ABSENT,
-            "uvicorn is not installed",
+            "%s is not installed" % exc.name,
             sys.executable,
-            "install the REST transport's requirements (api/rest_fastapi/requirements.txt)",
+            "run `make setup`, or install the REST transport's requirements (api/rest_fastapi/requirements.txt)",
         )
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
-    with project_imports(_ROOT), resource_limits.shutdown_owner("REST server"):
+    app = "api.rest_fastapi.app:app"
+    options = {"host": args.host, "port": args.port, "timeout_graceful_shutdown": grace}
+    server = uvicorn.Server(uvicorn.Config(app, **options))
+    # uvicorn reads WEB_CONCURRENCY; only its own supervisor starts the workers.
+    supervised = args.reload or server.config.workers > 1
+
+    def stop(_signum):
+        server.should_exit = True  # it sees this from its first moment on
+
+    with (
+        project_imports(_ROOT),
+        resource_limits.shutdown_owner("REST server", stop) as owner,
+    ):
         if (Path(_HERE) / "project_api.py").is_file():
             # Through the app, which uvicorn then finds loaded: a second import of
             # the project's file would run its top level twice.
             own = None
             try:
-                own = importlib.import_module("api.rest_fastapi.app").own
+                with owner.idle():  # a stop signal ends this import at once
+                    own = importlib.import_module("api.rest_fastapi.app").own
+            except resource_limits.ShutdownRequested:
+                return ExitCode.OK
             except Exception:
                 if not args.reload:
                     raise
@@ -134,24 +153,24 @@ def main(argv=None):
                     "correct each one the line names, then run again "
                     "(api/rest_fastapi/project_api.py required_settings)",
                 )
+        if owner.signum is not None:
+            return ExitCode.OK  # the project does not start for a stop
         try:
-            uvicorn.run(
-                "api.rest_fastapi.app:app",
-                app_dir=_ROOT,
-                host=args.host,
-                port=args.port,
-                reload=args.reload,
-                timeout_graceful_shutdown=grace,
-            )
-        except SystemExit:
-            # uvicorn's own way out of a start that failed, by a status the
-            # exit-code list does not hold.
+            if supervised:
+                uvicorn.run(app, app_dir=_ROOT, reload=args.reload, **options)
+            else:
+                server.run()
+            failed = not (supervised or server.started)
+        except SystemExit:  # noqa: DROP001 -- the report below says FAILED
+            failed = True  # by a status the exit-code list does not hold
+        if failed:
             return report(
                 ExitCode.FAILED,
                 "the REST server could not start",
                 "%s:%d" % (args.host, args.port),
                 "read the error above: a startup that failed names what it needs, and "
-                "a port in use needs another --port",
+                "a port in use needs another --port, which `make run-api` reads from "
+                "config/project.json transports.rest.port",
             )
     return ExitCode.OK
 

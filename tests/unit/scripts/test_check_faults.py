@@ -58,6 +58,19 @@ def test_foreign_exception_boundary_fails(repo):
     assert "raises third-party exception 'VendorError'" in cs.errors[0], cs.errors
 
 
+def test_a_waiver_the_formatter_moved_still_counts(repo):
+    source = (
+        "from vendor import VendorError\ndef f():\n"
+        "    raise VendorError(\n        1\n    )%s\n"
+    )
+    _write(repo, "src/pkg/mod.py", source % "  # practice-ok: the vendor's own")
+    cs.check_J()
+    assert cs.errors == []
+    _write(repo, "src/pkg/mod.py", source % "")
+    cs.check_J()
+    assert len(cs.errors) == 1, cs.errors
+
+
 def test_mutable_marked_config_fails(repo):
     _write(
         repo,

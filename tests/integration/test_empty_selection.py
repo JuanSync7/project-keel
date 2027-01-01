@@ -6,6 +6,9 @@ summary: Proves that every make target that runs tests fails when no test ran, o
 
 The targets are read from the Makefile and every makefile it includes. An include that
 cannot be read is a failure.
+
+The cases that plant each fault are in test_empty_selection_proof.py, which
+stays in the template.
 """
 
 import json
@@ -43,8 +46,6 @@ _SHIPPED = (
 )
 
 _PASS = "def test_passes():\n    assert True\n"
-_SKIP = "import pytest\n\n\ndef test_skipped():\n    pytest.skip('not here')\n"
-_FAIL = "def test_fails():\n    assert False\n"
 
 
 def _makefiles():
@@ -189,27 +190,6 @@ def test_every_tier_target_fails_over_an_empty_selection(tmp_path):
         assert "make_targets.empty_test_selections" in out, (target, out[-2000:])
 
 
-def test_ship_paths_run_only_their_tests_and_name_an_empty_narrowing(tmp_path):
-    root = _scratch(tmp_path)
-    paths = _ship_paths(root)
-    assert paths, "the ship recipe must select at least one module"
-    selected = root / paths[0]
-    selected.write_text(_PASS, encoding="utf-8")
-    _add_test(root, "outside_ship", None, _FAIL)
-    code, out = _make(root, "test-ship")
-    assert code == 0 and "1 passed" in out, out[-2000:]
-
-    code, out = _make(root, "test-ship", addopts="-k zzz_nomatch")
-    assert code != 0 and "zero tests ran" in out, out[-2000:]
-    assert "make_targets.empty_test_selections" in out, out[-2000:]
-    assert paths[0] in out and "-k zzz_nomatch" in out, out[-2000:]
-
-    selected.write_text(_SKIP, encoding="utf-8")
-    code, out = _make(root, "test-ship")
-    assert code != 0 and "zero tests ran" in out, out[-2000:]
-    assert "make_targets.empty_test_selections" in out, out[-2000:]
-
-
 @pytest.mark.parametrize(
     "addopts",
     [
@@ -238,13 +218,3 @@ def test_full_gate_refuses_addopts_but_tiers_and_direct_pytest_can_narrow(
         assert code == 0 and ("1 passed" in out or "2 passed" in out), out[-2000:]
         code, out = _pytest(root, "--keel-full-gate", addopts=addopts)
         assert code != 0 and "full gate" in out and "PYTEST_ADDOPTS" in out, out[-2000:]
-
-
-def test_direct_pytest_narrows_and_harmless_addopts_pass_the_full_gate(tmp_path):
-    root = _scratch(tmp_path)
-    _add_test(root, "unit", "unit", _PASS + "\ndef test_other():\n    assert True\n")
-    code, out = _pytest(root, "-k", "test_passes")
-    assert code == 0 and "1 passed" in out, out[-2000:]
-    code, out = _make(root, "test", addopts="-q -p no:cacheprovider -x")
-    assert code == 0 and "2 passed" in out, out[-2000:]
-    assert not (root / ".evidence").exists()

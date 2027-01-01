@@ -64,7 +64,7 @@ _DETECTORS = (
 # --- io helpers (stdlib, 3.6-safe) --------------------------------------------
 
 
-def _read(path):
+def read_text(path):
     try:
         with io.open(path, encoding="utf-8-sig") as fh:  # strips a BOM if present
             return fh.read()
@@ -72,22 +72,22 @@ def _read(path):
         return None
 
 
-def _parse(text):
+def parse(text):
     try:
         return ast.parse(text)
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
 
-def _rel(path):
-    return os.path.relpath(path, ROOT).replace(os.sep, "/")
+def rel_path(path, root):
+    return os.path.relpath(path, root).replace(os.sep, "/")
 
 
-def _py_files(base):
+def py_files(base, root):
     out = []
     # The trees the checkout declares left out (changed_cache.left_out_trees),
     # asked once per walk, as check_structure's walk leaves them out.
-    left_out = changed_cache.left_out_trees(ROOT).dirs
+    left_out = changed_cache.left_out_trees(root).dirs
     if os.path.realpath(base) in left_out:
         return out
     for dirpath, dirnames, filenames in os.walk(base):
@@ -116,13 +116,14 @@ def _comment_lines(text, needle):
     return out
 
 
-def _pragma_lines(text):
-    """line number -> reason for every `# practice-ok[: reason]` comment."""
+def pragma_lines(text, pragma):
+    """line number -> reason for every `# <name>-ok[: reason]` comment *pragma*
+    matches (tokenize, as in _comment_lines)."""
     out = {}
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if tok.type == tokenize.COMMENT:
-                m = _PRAGMA_RE.fullmatch(tok.string.strip())
+                m = pragma.fullmatch(tok.string.strip())
                 if m:
                     out[tok.start[0]] = m.group(1).strip()
     except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):  # noqa: DROP001 -- every caller passes text ast.parse accepted, and such text tokenizes
@@ -492,17 +493,17 @@ def scan(registry, on_profiles, *, counts=None):
         base = os.path.join(ROOT, base_name)
         if not os.path.isdir(base):
             continue
-        for path in _py_files(base):
-            text = _read(path)
+        for path in py_files(base, ROOT):
+            text = read_text(path)
             if text is None:
                 counts["skipped"] += 1
                 continue
-            tree = _parse(text)
+            tree = parse(text)
             if tree is None:
                 counts["skipped"] += 1
                 continue
             counts["parsed"] += 1
-            rel, pragma = _rel(path), _pragma_lines(text)
+            rel, pragma = rel_path(path, ROOT), pragma_lines(text, _PRAGMA_RE)
             for ln, reason in pragma.items():
                 if reason == "":
                     empty_pragmas.append("%s:%d" % (rel, ln))

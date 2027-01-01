@@ -10,7 +10,7 @@ tags: [runtime, orchestration, control-flow, agents]
 summary: Execute an agent's control flow as a neutral Plan — engines (in-process, LangGraph) are adapters behind one contract.
 id: runtimes-readme
 created: 2026-06-22
-updated: 2026-12-26
+updated: 2026-12-31
 visibility: internal
 canonical: true
 ---
@@ -28,7 +28,7 @@ agent runs on*; a `Runtime` is *how an agent's steps are run*.
 | `__init__.py` | public API — `Plan`/`Step`/`Edge` + `get_runtime(name=None)` |
 | `contracts.py` | the `Plan` IR (Step/Edge/RunResult) and the `Runtime` ABC; predicate state copies share one transactional dict memo, rolling back mapping mutations and C-written child entries from a failed copy |
 | `registry.py` | name -> engine + the default (`inprocess`) |
-| `_inprocess.py` | the default **zero-dependency** engine (reference semantics), with the shared step-cap reader and validator |
+| `_inprocess.py` | the default **zero-dependency** engine (reference semantics), with what both engines share: `EngineRun` (start, resume, pause, leaving a step, ending) and the step-cap reader and validator |
 | `langgraph_adapter.py` | one engine adapter — compiles a Plan to a LangGraph `StateGraph` and counts Plan visits independently of helper nodes |
 
 ## Why a Plan, not inline `if`s
@@ -169,7 +169,8 @@ resume continues the snapshot only when its own `identity` is equal. Another
 request, a snapshot that records none (one an earlier version wrote) and a
 resume that names none each raise `ResumeRefused` before any step, naming the
 differing field and the snapshot to remove; both engines apply the same check
-(`runtimes/_identity.py`), and the snapshot is kept.
+(`runtimes/_identity.py`), and the snapshot is kept. A snapshot file that cannot
+be read raises it too, naming the file.
 
 **A key belongs to one run at a time.** A caller that resumes enters
 `checkpointer.hold(run_key)` before it loads the snapshot and leaves it when the

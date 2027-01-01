@@ -815,7 +815,7 @@ def test_target_runs_exactly_the_configured_selection(tmp_path, selection, worke
     else:
         assert ran.returncode == 2, ran.stdout + ran.stderr
         assert (
-            "test-ship: tests.ship_set is empty; configure renderer test modules"
+            "test-ship: tests.ship_set is empty: only the keel template has renderer tests; run make test"
             in ran.stderr
         ), ran.stderr
 

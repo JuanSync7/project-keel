@@ -89,7 +89,7 @@ def test_authored_test_is_never_overwritten(tmp_path):
         ["src/backend/nested/widgets.py", "extra"],
         ["../escape.py"],
         ["src/backend/../escape.py"],
-        ["src/backend/missing.py"],
+        ["src/absent/missing.py"],
         ["src/backend/widgets.txt"],
         ["src/backend/bad-name.py"],
         ["src/standalone.py"],
@@ -99,6 +99,14 @@ def test_invalid_sources_do_not_create_tests(tmp_path, args):
     _source(tmp_path)
     assert new_test.main(args, root=tmp_path) == ExitCode.USAGE
     assert not (tmp_path / "tests").exists()
+
+
+def test_the_test_can_come_before_the_module(tmp_path):
+    (tmp_path / "src/backend/nested").mkdir(parents=True)
+    source = "src/backend/nested/widgets.py"
+    assert new_test.main([source], root=tmp_path) == ExitCode.OK
+    assert (tmp_path / "tests/unit/backend/nested/test_widgets.py").is_file()
+    assert not (tmp_path / source).exists()
 
 
 def test_absolute_source_is_refused(tmp_path):

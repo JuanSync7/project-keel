@@ -8,7 +8,8 @@ effect: writes
 rerun: unsafe
 
 A config it cannot read is USAGE, a configured project without cdmon is
-BACKEND_ABSENT, and the tool's own failure keeps its status.
+BACKEND_ABSENT, and the tool's own failure keeps its status. The write is in the
+child process it starts.
 """
 
 # NB: no `from __future__ import annotations` here on purpose, and annotations

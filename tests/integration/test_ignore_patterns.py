@@ -6,7 +6,8 @@ summary: Fails a .gitignore pattern that ignores a directory but not a symlink o
 
 Git treats a symlink as a file, so a pattern with a trailing slash never matches one.
 Every plain name in .gitignore and its jinja twin is tried with the real `git
-check-ignore`. A file with no plain name fails.
+check-ignore`. A file with no plain name fails. The test stays in the template: what a
+project ignores is the project's.
 """
 
 import shutil
@@ -79,10 +80,7 @@ def unignored_symlinks(ignore_text, tmp_path):
 
 @pytest.mark.parametrize("name", _IGNORE_FILES)
 def test_every_ignored_name_is_ignored_as_a_symlink(name, tmp_path):
-    path = _ROOT / name
-    if not path.exists():
-        pytest.skip(f"{name} is the template's twin; a generated project has none")
-    text = path.read_text(encoding="utf-8")
+    text = (_ROOT / name).read_text(encoding="utf-8")
     assert plain_names(text), f"{name}: no plain-name pattern to check"
     assert unignored_symlinks(text, tmp_path) == [], (
         f"{name}: these names are ignored only as directories, so a symlink "

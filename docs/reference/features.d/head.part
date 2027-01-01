@@ -18,7 +18,8 @@ canonical: true
 
 This page lists every feature keel ships, one row each, with its limits.
 `config/project.json` `doc_drift.features_reference` names this page, and
-`tests/integration/test_reference_drift.py` holds its rows to the tree. Every
+`tests/integration/test_reference_drift.py` holds its rows to the tree. In a
+generated project it describes what keel shipped: a feature you add needs no row. Every
 section's table has the same seven columns, and the first code span in the
 Feature cell is the row's key. The `## Conventions` section at the end says
 which keys the test derives and what the Ships column means.

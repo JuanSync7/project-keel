@@ -18,15 +18,14 @@ import shutil
 import pytest
 import test_empty_selection as gate
 from test_empty_selection import (
-    _FAIL,
     _PASS,
-    _SKIP,
     _add_test,
     _make,
     _pristine,  # noqa: F401 -- the autouse fixture that fills the scratch source
     _pytest,
     _recipe_scripts,
     _scratch,
+    _ship_paths,
     _tiers,
     cs,
 )
@@ -36,6 +35,8 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("make") is None, reason="make not installed"),
 ]
 
+_SKIP = "import pytest\n\n\ndef test_skipped():\n    pytest.skip('not here')\n"
+_FAIL = "def test_fails():\n    assert False\n"
 _XFAIL = (
     "import pytest\n\n\n@pytest.mark.xfail(reason='known', strict=True)\n"
     "def test_known():\n    assert False\n"
@@ -49,6 +50,27 @@ def test_a_skip_only_selection_fails(tmp_path):
     assert code != 0 and "zero tests ran" in out, out[-2000:]
     code, out = _make(root, "test")
     assert code != 0 and "zero tests ran" in out, out[-2000:]
+
+
+def test_ship_paths_run_only_their_tests_and_name_an_empty_narrowing(tmp_path):
+    root = _scratch(tmp_path)
+    paths = _ship_paths(root)
+    assert paths, "the ship recipe must select at least one module"
+    selected = root / paths[0]
+    selected.write_text(_PASS, encoding="utf-8")
+    _add_test(root, "outside_ship", None, _FAIL)
+    code, out = _make(root, "test-ship")
+    assert code == 0 and "1 passed" in out, out[-2000:]
+
+    code, out = _make(root, "test-ship", addopts="-k zzz_nomatch")
+    assert code != 0 and "zero tests ran" in out, out[-2000:]
+    assert "make_targets.empty_test_selections" in out, out[-2000:]
+    assert paths[0] in out and "-k zzz_nomatch" in out, out[-2000:]
+
+    selected.write_text(_SKIP, encoding="utf-8")
+    code, out = _make(root, "test-ship")
+    assert code != 0 and "zero tests ran" in out, out[-2000:]
+    assert "make_targets.empty_test_selections" in out, out[-2000:]
 
 
 def test_a_declared_empty_selection_passes_with_its_reason(tmp_path):
@@ -109,6 +131,16 @@ def test_a_narrowed_selection_is_named_and_never_declarable(tmp_path):
     code, out = _pytest(root, "-m", "smoke", "-k", "zzz_nomatch")
     assert code == 5, out[-2000:]
     assert "-m smoke -k zzz_nomatch" in out, out[-2000:]
+
+
+def test_direct_pytest_narrows_and_harmless_addopts_pass_the_full_gate(tmp_path):
+    root = _scratch(tmp_path)
+    _add_test(root, "unit", "unit", _PASS + "\ndef test_other():\n    assert True\n")
+    code, out = _pytest(root, "-k", "test_passes")
+    assert code == 0 and "1 passed" in out, out[-2000:]
+    code, out = _make(root, "test", addopts="-q -p no:cacheprovider -x")
+    assert code == 0 and "2 passed" in out, out[-2000:]
+    assert not (root / ".evidence").exists()
 
 
 @pytest.mark.parametrize(

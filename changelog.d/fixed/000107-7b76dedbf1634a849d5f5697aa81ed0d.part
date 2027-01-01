@@ -1,0 +1,4 @@
+- **`make run-api` stops at once where its packages are missing** and names
+  `make setup`, instead of a traceback and a server that waits. A port in use
+  names `transports.rest.port`, and `make test-ship` in a project names
+  `make test`.

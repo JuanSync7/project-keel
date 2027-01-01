@@ -571,6 +571,15 @@ def test_a_conflicted_manifest_is_named_as_a_conflict_not_a_json_error(
     assert "Expecting property name" not in message
     assert "cannot be read" not in message
 
+    # The same hunk left by a merge of two branches has no update to finish.
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "MERGE_HEAD").write_text("0\n", encoding="utf-8")
+    with pytest.raises(child_env.ChildEnvError) as caught:
+        child_env.load_policy(str(tmp_path))
+    assert "line 71" in str(caught.value)
+    assert "go on with the merge" in str(caught.value)
+    assert "update" not in str(caught.value)
+
     # Malformed JSON with no hunk keeps the parse error, which is the true cause.
     (tmp_path / "config" / "project.json").write_text("{not json", encoding="utf-8")
     with pytest.raises(child_env.ChildEnvError) as caught:

@@ -32,7 +32,6 @@ import json
 import os
 import re
 import stat
-import subprocess
 import sys
 from typing import List, Optional, Set, Tuple
 
@@ -67,7 +66,6 @@ if __name__ == "__main__":
     )
 
 import atomic_write  # noqa: E402
-import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
@@ -199,11 +197,6 @@ def _runner_rules(makefile_text: str) -> List[Tuple[str, int]]:
         ):
             found.update((target, head_line) for target in targets)
     return sorted(found)
-
-
-def runner_targets(makefile_text: str) -> List[str]:
-    """The sorted targets whose recipes run RUNNER; expansions stay literal."""
-    return sorted({target for target, _line in _runner_rules(makefile_text)})
 
 
 def _mark_name(node):
@@ -349,24 +342,7 @@ def settle(text, markers, targets):
 
 
 def _git(root, *args):
-    """git's stdout (bytes) at *root*, read-only; raises GitError."""
-    try:
-        argv = review_docs.git_argv(root, *args)
-        env = child_env.build_child_env()
-    except (review_docs.GitConfigError, child_env.ChildEnvError) as e:
-        raise GitError("git %s: %s" % (args[0], e)) from e
-    try:
-        proc = subprocess.run(
-            argv, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env
-        )
-    except OSError as e:
-        raise GitError("git %s: %s" % (args[0], e)) from e
-    if proc.returncode != 0:
-        raise GitError(
-            "git %s: %s"
-            % (" ".join(args), os.fsdecode(proc.stderr).strip() or "failed")
-        )
-    return proc.stdout
+    return review_docs.git_bytes(root, args, GitError)
 
 
 def head_manifest(root):

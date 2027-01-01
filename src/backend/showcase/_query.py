@@ -55,13 +55,12 @@ def keep(
     return {**corpus, "nodes": [config.cut_hidden(n, shown) for n in kept]}
 
 
-def around(corpus: _Corpus, node_id: str) -> _Corpus:
-    """Return *corpus* holding only node *node_id* and the nodes it names as
-    parent, child or link target, so a reader that must judge each node it
-    returns pays for one node's neighbourhood and not for the corpus. Empty
-    when *node_id* is unknown. The refs of a kept node still name only the
+def around(corpus: _Corpus, idx: dict[str, _Node], node_id: str) -> _Corpus:
+    """Return *corpus*, whose nodes *idx* holds by id, with only node *node_id*
+    and the nodes it names as parent, child or link target, so a reader that
+    must judge each node it returns pays for one node's neighbourhood and not
+    for the corpus. Empty when *node_id* is unknown. The refs of a kept node still name only the
     nodes kept, once `keep` has cut them."""
-    idx = _index(corpus)
     n = idx.get(node_id)
     if n is None:
         return {**corpus, "nodes": []}

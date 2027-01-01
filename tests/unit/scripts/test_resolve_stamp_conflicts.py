@@ -663,10 +663,10 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     stops at the first failed migration; elsewhere it is the job's own words."""
     root = tmp_path / "missing" if case == "root" else tmp_path
     if case == "failed":
-        monkeypatch.setattr(rsc, "run", lambda _root: ([], [], ["docs/a.md"]))
+        monkeypatch.setattr(rsc, "run", lambda _root, _stage: ([], [], ["docs/a.md"]))
     elif case != "root":
 
-        def refuse(_root):
+        def refuse(_root, _stage):
             if case == "manifest":
                 cause = config_loader.ConfigError("config/project.json", ["unreadable"])
                 raise rsc.JobError("cannot read") from cause
@@ -863,12 +863,15 @@ def test_marker_free_unmerged_file_requires_manual_staging(tmp_path, monkeypatch
     monkeypatch.setattr(rsc, "unmerged", lambda root: {"d.md": stages})
     monkeypatch.setattr(rsc, "_git", lambda *a, **k: b"unused")
     monkeypatch.setattr(rsc, "_merged_sides", lambda *a: (b"unused", b"unused"))
-    resolved, left, failed = rsc.run(str(tmp_path))
+    resolved, left, failed = rsc.run(str(tmp_path), stage=True)
     assert resolved == [] and left == []
     assert len(failed) == 1 and "git add" in failed[0] and "d.md" in failed[0]
 
 
-def test_failed_index_update_and_retry_both_name_manual_recovery(tmp_path, monkeypatch):
+@pytest.mark.parametrize("stage", [True, False], ids=["merge", "update"])
+def test_failed_index_update_and_retry_both_name_manual_recovery(
+    tmp_path, monkeypatch, stage
+):
     doc = tmp_path / "d.md"
     doc.write_text(_stamp_conflict("2026-02-02", "2026-03-03"))
     project, template, base = (
@@ -880,13 +883,13 @@ def test_failed_index_update_and_retry_both_name_manual_recovery(tmp_path, monke
     monkeypatch.setattr(rsc, "_merged_sides", lambda *a: (project, template))
 
     def git(root, args, stdin=None):
-        if args[0] == "update-index":
+        if args[0] in ("add", "update-index"):
             raise rsc.JobError("index is locked")
         return blobs[args[-1]]
 
     monkeypatch.setattr(rsc, "_git", git)
     for _ in range(2):
-        resolved, left, failed = rsc.run(str(tmp_path))
+        resolved, left, failed = rsc.run(str(tmp_path), stage=stage)
         assert resolved == [] and left == []
         assert len(failed) == 1 and "git add -- d.md" in failed[0]
         assert doc.read_bytes() == template

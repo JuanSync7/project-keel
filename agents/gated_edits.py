@@ -222,7 +222,7 @@ def _landed_files(
         isinstance(res.get("error"), str) and res["error"].startswith("RollbackError:")
     ):
         why = res.get("error") or "missing applied verdict"
-        next_step = "inspect the tree and retained journal before retrying"
+        next_step = "inspect the tree and retained journal, then rerun"
         raise ApplyStopped(
             "apply_refactor stopped on chunk %s: tree may be unrestored; "
             "%s: %s" % (chunk_id, next_step, why),

@@ -70,6 +70,7 @@ __all__ = [
     "job_closure",
     "job_rerun",
     "marker",
+    "merge_under_way",
     "next_run",
     "outer_marker_lines",
     "read_refusals",
@@ -109,6 +110,16 @@ OPEN = "<" * MARKER_SIZE
 BASE = "|" * MARKER_SIZE
 SPLIT = "=" * MARKER_SIZE
 CLOSE = ">" * MARKER_SIZE
+
+# What git leaves in its directory while one of its own merges is stopped.
+_GIT_STATES = (
+    "MERGE_HEAD",
+    "SQUASH_MSG",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+)
 
 # The words between a job's name and its files in the one line
 # exit_if_conflicted writes; read_refusals reads that line back by them.
@@ -167,6 +178,18 @@ def conflict_line(text):
     """The line of the first hunk's opening marker, or None."""
     lines = conflict_lines(text)
     return lines[0] if lines else None
+
+
+def merge_under_way(root):
+    """True when git is stopped inside a merge, a squash, a rebase, a cherry-pick or a
+    revert at *root*, so its conflicts are not an update's: `copier update`
+    leaves none of git's own state files. Read from the files, not asked of
+    git, because the child environment may be what the conflict broke."""
+    state = os.path.join(root, ".git")
+    if os.path.isfile(state):  # a linked worktree: one `gitdir: <path>` line
+        with open(state, encoding="utf-8") as fh:
+            state = os.path.join(root, fh.read().partition(":")[2].strip())
+    return any(os.path.exists(os.path.join(state, name)) for name in _GIT_STATES)
 
 
 def outer_marker_lines(text):

@@ -1499,10 +1499,10 @@ class ShutdownOwner:
             "%s: stopping on %s\n" % (self.name, signal.Signals(signum).name)
         )
         sys.stderr.flush()
+        if self._idle:
+            raise ShutdownRequested(signum)
         if self._stop is not None:
             self._stop(signum)
-        elif self._idle:
-            raise ShutdownRequested(signum)
 
     def _again(self, signum: int, _frame: object) -> None:
         _end_running_sessions()
@@ -1517,9 +1517,9 @@ def shutdown_owner(
     name: str, stop: Optional[Callable[[int], Any]] = None
 ) -> Iterator[ShutdownOwner]:
     """Own SIGTERM and SIGINT while inside: the first one writes `<name>:
-    stopping on <signal>` to stderr, then calls *stop* with the signal number,
-    or, with no *stop*, raises ShutdownRequested where the owner is idle and
-    else leaves `owner.signum` set for the server to see. A second one sends
+    stopping on <signal>` to stderr, sets `owner.signum`, then raises
+    ShutdownRequested where the owner is idle, and else calls *stop*, when one is
+    given, with the signal number. A second one sends
     SIGKILL to the session of every supervised child still running, then ends
     the process by that signal's default action. Leaving after a stop signal
     sends the same SIGKILL before the handlers before it are put back. Only the main thread may install a

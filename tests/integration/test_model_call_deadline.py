@@ -165,9 +165,11 @@ def test_a_server_that_drips_its_reply_is_refused_at_the_call_limit(
 # The TLS case: a TCP connect that takes most of the limit, then a server that
 # never answers the ClientHello. The connect's wait is fixed before it starts,
 # so a handshake that reused it would get the whole limit again and run to
-# about _TLS_LIMIT_S + _TLS_CONNECT_S (measured: 3.07 s at a 2.0 s limit).
+# about _TLS_LIMIT_S + _TLS_CONNECT_S (measured: 3.51 s at a 2.0 s limit).
 _TLS_LIMIT_S = 2.0
-_TLS_CONNECT_S = 1.8
+# The half second left is for a loaded machine: at 1.8 s, a proxy scheduled 0.2 s
+# late answered after the limit, and the tunnel timed out in place of the handshake.
+_TLS_CONNECT_S = 1.5
 
 
 @contextmanager

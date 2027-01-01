@@ -2224,13 +2224,13 @@ _RED_FACT_MEMBERS = ("RED_RECORD", "BACKEND_ABSENT")
 # that ran and failed).
 _EVIDENCE_TEST = "tests/integration/test_gate_evidence_record.py"
 _FRESHNESS_TEST = "tests/integration/test_doc_freshness_proof.py"
+_EVALS_TEST = "tests/integration/test_evals_gate_proof.py"
 _GATE_RESIDUAL_TESTS = (
     _EVIDENCE_TEST + "::test_every_goal_of_a_run_is_handed_the_date_the_driver_read",
     _EVIDENCE_TEST + "::test_a_real_gate_refuses_an_evidence_dir_that_is_a_symlink",
     _FRESHNESS_TEST
     + "::test_a_doc_stamped_on_the_run_date_stays_fresh_after_the_clock_passes_midnight",
-    "tests/integration/test_evals_gate.py"
-    "::test_a_git_that_ran_and_failed_is_refused_and_names_its_status",
+    _EVALS_TEST + "::test_a_git_that_ran_and_failed_is_refused_and_names_its_status",
     # The model adapter's host allowlist, read from the project's own config.
     "tests/unit/models/test_openai_compatible.py",
 )
@@ -2307,7 +2307,13 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     assert (dest / _EXIT_GATE).is_file()
     _put_back(
         dest,
-        (_EXIT_CLI_TEST, _EVIDENCE_TEST, _FRESHNESS_TEST, "tests/root_config_cli.py"),
+        (
+            _EXIT_CLI_TEST,
+            _EVIDENCE_TEST,
+            _FRESHNESS_TEST,
+            _EVALS_TEST,
+            "tests/root_config_cli.py",
+        ),
     )
     ran = _project_tests(dest, _EXIT_CODE_TESTS)
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
@@ -3153,8 +3159,8 @@ def test_a_project_ships_github_workflows_only_when_github_runs_them(
 def test_the_generated_readme_names_no_ci_file_the_answer_pruned(
     answer, tmp_path, generate
 ):
-    """The README sends a reader to the Node version by a source every
-    `ci_pipeline` answer ships, and every CI file it names is there."""
+    """The README gives the Node version and a source every `ci_pipeline` answer
+    ships for it, and every CI file it names is there."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", ci_pipeline=answer)
     readme = (dest / "README.md").read_text(encoding="utf-8")
@@ -3167,10 +3173,10 @@ def test_the_generated_readme_names_no_ci_file_the_answer_pruned(
     missing = [path for path in named if not (dest / path).exists()]
     assert missing == [], missing
 
-    line = [ln for ln in readme.splitlines() if ln.startswith("- Node, at the ")]
+    line = [ln for ln in readme.splitlines() if ln.startswith("- Node ")]
     assert len(line) == 1 and "`toolchain.node_major`" in line[0], line
     manifest = json.loads((dest / "config" / "project.json").read_text())
-    assert isinstance(manifest["toolchain"]["node_major"], int), manifest["toolchain"]
+    assert line[0].startswith("- Node %d " % manifest["toolchain"]["node_major"])
 
 
 # --- generation reaches a fixed point (docs/guides/idempotency.md §6) ------------
@@ -4148,8 +4154,9 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
 
     Every collected test passes and none skips, because the tests only the
     template can run stay in it; a project's own drift then reds the run,
-    in its prose, its settings reference and its feature catalogue alike. The
-    expected counts come from the project's own collection, not from here."""
+    in its prose, and in a settings row or a feature row that is false. A row
+    that is only missing is not drift there (ADR-K-0038). The expected counts
+    come from the project's own collection, not from here."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", **answers)
 
@@ -4187,11 +4194,10 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
     )
     settings = dest / "docs" / "reference" / "settings.md"
     text = settings.read_text(encoding="utf-8")
-    kept = [
-        ln for ln in text.splitlines(keepends=True) if not ln.startswith("| `PY` |")
-    ]
-    assert len(kept) == len(text.splitlines(keepends=True)) - 1, "no `PY` row to drop"
-    settings.write_text("".join(kept), encoding="utf-8")
+    assert text.count("\n| `PY` |") == 1, "no `PY` row to falsify"
+    settings.write_text(
+        text.replace("\n| `PY` |", "\n| `PY_NOBODY_READS` |"), encoding="utf-8"
+    )
     drifted = _doc_drift_in(dest)
     assert drifted.returncode == 1, drifted.stdout[-4000:] + drifted.stderr
     assert "settings.md" in drifted.stdout, drifted.stdout[-4000:]
@@ -4201,19 +4207,19 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
     policy = json.loads((dest / "config" / "project.json").read_text(encoding="utf-8"))
     features = dest / policy["doc_drift"]["features_reference"]
     rows = features.read_text(encoding="utf-8")
-    gate_row = "| `make %s` " % policy["doc_drift"]["gate_target"]
-    kept = [ln for ln in rows.splitlines(keepends=True) if not ln.startswith(gate_row)]
-    assert len(kept) == len(rows.splitlines(keepends=True)) - 1, (
-        "no %r row to drop" % gate_row
+    gate_row = "\n| `make %s` `[local]` |" % policy["doc_drift"]["gate_target"]
+    assert rows.count(gate_row) == 1, "no %r row to falsify" % gate_row
+    features.write_text(
+        rows.replace(gate_row, gate_row.replace("[local]", "[write]")),
+        encoding="utf-8",
     )
-    features.write_text("".join(kept), encoding="utf-8")
-    unlisted = _doc_drift_in(dest)
-    assert unlisted.returncode == 1, unlisted.stdout[-4000:] + unlisted.stderr
-    assert features.name in unlisted.stdout, unlisted.stdout[-4000:]
+    mislabelled = _doc_drift_in(dest)
+    assert mislabelled.returncode == 1, mislabelled.stdout[-4000:] + mislabelled.stderr
+    assert features.name in mislabelled.stdout, mislabelled.stdout[-4000:]
     # A finding line opens with its document's path and a colon; the bare name
     # also appears in pytest's printout of any row that links the reference.
     settings_finding = policy["doc_drift"]["settings_reference"] + ":"
-    assert settings_finding not in unlisted.stdout, unlisted.stdout[-4000:]
+    assert settings_finding not in mislabelled.stdout, mislabelled.stdout[-4000:]
 
 
 @pytest.mark.parametrize("stack", ["react-vite", "astro", "none"])

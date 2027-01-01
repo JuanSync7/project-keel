@@ -65,7 +65,6 @@ ANSWERS = Path(".copier-answers.yml")
 # for the browser step, so its run string is its only configured identity.
 GITHUB_CONSTANTS = {
     "name": "ci",
-    "on": ["push", "pull_request"],
     "setup_steps": [
         {"uses": "actions/checkout@v7", "with": {"fetch-depth": 0}},
         {
@@ -493,10 +492,29 @@ def gitlab_document(root: Path) -> dict[str, Any]:
     }
 
 
+def _events(on):
+    """A workflow's `on:` as a mapping of event to filters. GitHub reads one
+    event name, a list of names and a mapping with empty values alike."""
+    if isinstance(on, str):
+        on = [on]
+    if isinstance(on, list) and all(isinstance(event, str) for event in on):
+        on = dict.fromkeys(on)
+    if not isinstance(on, dict):
+        return on
+    return {event: {} if held is None else held for event, held in on.items()}
+
+
 def github_document(root):
     """The expected GitHub document, with a set of allowed runs-on strings,
     POSITIVE_MINUTES for the job's timeout and the configured pipeline steps with their exact env maps."""
-    got = _config(root, (("ci_pipeline",), ("toolchain", "runner_images")))
+    got = _config(
+        root,
+        (
+            ("ci_pipeline",),
+            ("ci_pipeline", "github_on"),
+            ("toolchain", "runner_images"),
+        ),
+    )
     steps = list(GITHUB_CONSTANTS["setup_steps"])
     for configured in got[("ci_pipeline",)]["steps"]:
         step = dict(configured)
@@ -510,7 +528,7 @@ def github_document(root):
     images = frozenset(got[("toolchain", "runner_images")])
     return {
         "name": GITHUB_CONSTANTS["name"],
-        "on": GITHUB_CONSTANTS["on"],
+        "on": _events(got[("ci_pipeline", "github_on")]),
         "permissions": {"contents": "read"},
         "concurrency": {
             "group": "${{ github.workflow }}-${{ github.ref }}",
@@ -712,6 +730,8 @@ def _github_faults(root, path):
     doc, _, _, fault = _load(path, github=True)
     if fault:
         return [fault]
+    if isinstance(doc, dict) and "on" in doc:
+        doc = dict(doc, on=_events(doc["on"]))
     faults = []
     for key, got, keel in _differences(doc, github_document(root)):
         if got is _ABSENT:
@@ -725,6 +745,11 @@ def _github_faults(root, path):
             )
         else:
             said = "is %r, and keel's adapter sets %r" % (got, keel)
+        if key.split(".")[0] == "on" and isinstance(doc.get("on"), dict):
+            said += (
+                "; to keep your trigger, set config/project.json "
+                "ci_pipeline.github_on to %s" % json.dumps(doc["on"], default=str)
+            )
         faults.append("%s: `%s` %s" % (path.relative_to(root), key, said))
     return faults
 

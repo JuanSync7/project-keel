@@ -359,7 +359,7 @@ def test_an_unplaced_file_is_a_finding(tmp_path):
     findings = layer_findings(_project(tmp_path, files))["findings"]
     assert findings == [
         "tools/t.py:1: no prefix in config/project.json import_layers.order holds "
-        "it; add its directory to the layer it belongs in"
+        'it; add "tools" to the list of the layer it belongs in'
     ], findings
 
 
@@ -419,3 +419,53 @@ def test_a_tree_with_no_python_file_is_an_error_not_a_pass(tmp_path):
     root = _project(tmp_path, {})
     with pytest.raises(st.SourceTreeError, match="zero items"):
         layer_findings(root)
+
+
+_OWN_ORDER = [["src/shared"], ["src/backend"], ["src/app"]]
+_OWN = {
+    "src/shared/x.py": "",
+    "src/backend/b.py": "import tally.counter\n",
+    "src/app/a.py": "import tally.counter\n",
+    "src/tally/counter.py": "import shared.x\nimport backend.b\n",
+}
+
+
+def test_an_unlisted_package_of_a_project_counts_as_the_backend_layer(tmp_path):
+    root = _project(tmp_path, _OWN, order=_OWN_ORDER)
+    assert layer_findings(root)["findings"] == []
+    # keel lists each package it ships: its own order stays complete.
+    (root / "copier.yml").write_text("", encoding="utf-8")
+    findings = layer_findings(root)["findings"]
+    assert findings == [
+        "src/tally/counter.py:1: no prefix in config/project.json "
+        'import_layers.order holds it; add "src/tally" to the list of the layer it '
+        "belongs in"
+    ], findings
+
+
+@pytest.mark.parametrize(
+    "path, text",
+    [
+        ("src/tally/up.py", "import app.a\n"),
+        ("src/shared/up.py", "import tally.counter\n"),
+    ],
+)
+def test_an_unlisted_package_cannot_hide_an_upward_import(tmp_path, path, text):
+    root = _project(tmp_path, dict(_OWN, **{path: text}), order=_OWN_ORDER)
+    findings = layer_findings(root)["findings"]
+    assert len(findings) == 1 and findings[0].startswith(path + ":1:"), findings
+    assert 'or add "src/tally" to the list of the layer it belongs in' in findings[0]
+
+
+def test_the_default_layer_needs_a_backend_and_a_package(tmp_path):
+    root = _project(tmp_path / "none", _OWN, order=[["src/shared"], ["src/app"]])
+    assert sum("no prefix" in f for f in layer_findings(root)["findings"]) == 2
+    root = _project(tmp_path / "flat", dict(_OWN, **{"src/t.py": ""}), order=_OWN_ORDER)
+    findings = layer_findings(root)["findings"]
+    assert len(findings) == 1 and 'add "src/t.py"' in findings[0], findings
+
+
+def test_a_deep_file_outside_src_gets_no_default_layer(tmp_path):
+    root = _project(tmp_path, dict(_OWN, **{"tools/deep/t.py": ""}), order=_OWN_ORDER)
+    findings = layer_findings(root)["findings"]
+    assert len(findings) == 1 and 'add "tools"' in findings[0], findings
