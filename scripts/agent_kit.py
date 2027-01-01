@@ -53,6 +53,12 @@ TOOL = ".agents/agent-kit-sync"
 # Where agent tools look for a skill, and where AGENTS.md sends a reader.
 SKILLS = ".agents/skills"
 LOCK = ".agent-kit-lock.json"
+# Declared for scripts/jobs/conflict_guard.py: a copier job reaches this module
+# through changed_cache, and refuses when an update leaves one of these conflicted.
+PROJECT_READS = (".agent-kit-lock.json", ".agents/agent-kit-sync")
+PROJECT_PATHS_NOT_READ = (
+    ("scripts/agent_kit.py", "this program's own name in its usage line, never opened"),
+)
 # The most a comparison waits for a source that hangs; its CI job allows 10 minutes.
 FETCH_SECONDS = 300
 _CACHE = "__pycache__"
