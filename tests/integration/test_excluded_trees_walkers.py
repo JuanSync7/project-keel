@@ -878,7 +878,7 @@ _INVENTORY = {
     ),
     "tests/integration/test_ci_pipeline_gate_proof.py": (
         (
-            ("_kept_credentials", "folder.glob('*.yml')"),
+            ("_kept_credentials", "folder.glob('*')"),
             ("_unbounded_jobs", "folder.glob('*.yml')"),
         ),
         "not-source",

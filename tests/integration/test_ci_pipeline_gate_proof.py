@@ -62,12 +62,16 @@ def _kept_credentials(folder):
     the checkout's git config) over every workflow file in *folder*."""
     yaml = optional_deps.importorskip("yaml", extra="dev")
     read, kept = 0, []
-    for path in sorted(folder.glob("*.yml")):
+    for path in sorted(folder.glob("*")):
+        if path.suffix not in {".yml", ".yaml"}:
+            continue
         for job_id, job in yaml.safe_load(path.read_text("utf-8"))["jobs"].items():
-            for step in job["steps"]:
-                if step.get("uses", "").startswith("actions/checkout@"):
+            # A job that calls a reusable workflow has no steps.
+            for step in job.get("steps") or []:
+                # GitHub reads an owner and a repository without regard to case.
+                if str(step.get("uses")).lower().startswith("actions/checkout@"):
                     read += 1
-                    if step.get("with", {}).get("persist-credentials") is not False:
+                    if (step.get("with") or {}).get("persist-credentials") is not False:
                         kept.append("%s %s" % (path.name, job_id))
     return read, kept
 
@@ -90,6 +94,24 @@ def test_every_github_workflow_keel_has_pins_each_action_and_keeps_no_token(tmp_
     (fault,) = ci_adapters.workflow_faults(tmp_path, platform_tags=False)
     assert "w.yml" in fault and "actions/checkout@v7" in fault
     assert _kept_credentials(folder) == (1, ["w.yml a"])
+
+
+@pytest.mark.parametrize(
+    ("name", "job", "found"),
+    [
+        ("w.yaml", "steps: [{uses: actions/checkout@v7}]", (1, ["w.yaml a"])),
+        ("w.yml", "steps: [{uses: Actions/Checkout@v7}]", (1, ["w.yml a"])),
+        ("w.yml", "steps: [{uses: actions/checkout@v7, with: }]", (1, ["w.yml a"])),
+        ("w.yml", "uses: ./.github/workflows/other.yml", (0, [])),
+        ("w.yml", "steps:", (0, [])),
+        ("notes.md", "steps: [{uses: actions/checkout@v7}]", (0, [])),
+    ],
+)
+def test_a_github_checkout_that_keeps_its_token_is_found_in_every_spelling(
+    tmp_path, name, job, found
+):
+    (tmp_path / name).write_text("jobs:\n  a:\n    %s\n" % job, encoding="utf-8")
+    assert _kept_credentials(tmp_path) == found
 
 
 def test_read_only_project_pages_job_needs_no_keel_job_names(
