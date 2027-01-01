@@ -21,6 +21,7 @@ import fcntl
 import json
 import os
 import select
+import signal
 import subprocess
 import sys
 import threading
@@ -194,9 +195,10 @@ def test_main_writes_the_baseline_and_a_second_run_writes_the_same_bytes(tmp_pat
     assert (root / _BASELINE).read_bytes() == first
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to list members")
-@pytest.mark.parametrize("hangs", [True, False])
-def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hangs):
+def _leaves_a_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, hangs: bool
+) -> Path:
+    """A project whose one gate test starts a child and, when it *hangs*, waits."""
     root = _project(tmp_path)
     config = root / "config/project.json"
     settings = json.loads(config.read_text())
@@ -226,6 +228,40 @@ def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hang
     )
     # -s makes the grandchild inherit the run's stdout, not pytest's capture file.
     (root / "pytest.ini").write_text("[pytest]\naddopts = -s\n")
+    return root
+
+
+def _left(record: Path) -> int:
+    """The pid the gate test said it left, from the run's own log."""
+    return int(Path(str(record) + ".log").read_text().split("left ", 1)[1].split()[0])
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to list members")
+def test_a_process_that_cannot_be_ended_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Where Python has no os.waitid, reading the run's status reaps it, and a
+    reaped leader's id may be another's: what it left is named, not signalled."""
+    monkeypatch.delattr(os, "waitid", raising=False)
+    root = _leaves_a_child(tmp_path, monkeypatch, hangs=False)
+    record = tmp_path / "record.json"
+    assert rgb.run_checks(str(root), str(record)) == 0
+    left = _left(record)
+    try:
+        assert process_state.alive(left)
+        said = capsys.readouterr().err
+        assert "left %d (%s) running" % (left, os.path.basename(sys.executable)) in said
+        assert "not ended" in said
+    finally:
+        os.kill(left, signal.SIGKILL)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to list members")
+@pytest.mark.parametrize("hangs", [True, False])
+def test_run_checks_leaves_no_process_of_its_session(
+    tmp_path, monkeypatch, capsys, hangs
+):
+    root = _leaves_a_child(tmp_path, monkeypatch, hangs=hangs)
     record = tmp_path / "record.json"
     ready = []
     wait_exit = rgb.resource_limits.ChildSession.wait_exit
@@ -250,8 +286,8 @@ def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hang
     else:
         assert rgb.run_checks(str(root), str(record)) == 0
     assert time.monotonic() - ready[0] < 30
-    log = Path(str(record) + ".log").read_text()
-    left = int(log.split("left ", 1)[1].split()[0])
+    assert "not ended" not in capsys.readouterr().err
+    left = _left(record)
     # A killed orphan is a zombie until its new parent reaps it.
     end = time.monotonic() + 5
     while process_state.alive(left) and time.monotonic() < end:

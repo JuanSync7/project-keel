@@ -9,7 +9,7 @@ owner: TBD
 summary: Every feature keel ships, with what it does and why, how to run it, the settings it reads, where it stops and what it is not for, the guide that explains it, and which projects receive it. The rows of the shapes the tree declares are derived-equal to the tree by tests/integration/test_reference_drift.py.
 id: docs-reference-features
 created: 2026-10-09
-updated: 2026-12-31
+updated: 2027-01-01
 visibility: internal
 canonical: true
 ---
@@ -278,6 +278,7 @@ that role, such as `scripts/check_structure.py` under Checker scripts.
 | `scripts/check_toolchain.py` | The one reader of the configured toolchain for a process: whether the Node on `PATH` is the configured major, and the versions a workflow installs. | `make fe-install`; imported by `scripts/doctor.py` | [`toolchain.node_major`](settings.md#configprojectjson), [`scripts/check_toolchain.py mode`](settings.md#command-line-flags) | Compares the Node major only, and installs nothing. | [limits-and-troubleshooting.md](../guides/limits-and-troubleshooting.md) | always |
 | `scripts/markdown_reader.py` | Reads a Markdown document for the gate scripts: its lines with fences, HTML blocks of types 1 to 7 and closed inline comments blanked, its paragraphs, code spans, headings, anchors, tables, numbered sections and link targets. | imported by `scripts/check_structure.py`, which hands on its names, `scripts/jobs/build_corpus.py` and `scripts/jobs/review_docs.py` | — | 3.6-safe and stdlib-only; opens no file and reports no finding. Each text is scanned once per structure-gate run and nothing outlives the run. Not for judging what it reads, tool-spec sections or `§N` citations: those are `scripts/check_structure.py`'s. | [doc-style.md](../guides/doc-style.md) | always |
 | `scripts/spawn_flow.py` | Resolves the names of one parsed Python module and returns a finding for each child process it starts without the allowlisted environment. | imported by `scripts/check_structure.py`, whose check_X reports what it returns | — | 3.6-safe and stdlib-only; opens and parses no file, and holds no finding between calls. Not for shell scripts or for building the environment: `scripts/check_structure.py` and `scripts/child_env.py` do those. | [deterministic-checks.md](../guides/deterministic-checks.md) | always |
+| `scripts/makefile_reader.py` | Turns the text of a Makefile into its rules and a recipe line into the make goals it runs. | imported by `scripts/check_structure.py`, whose check_P, check_R and check_W report on what it returns | — | 3.6-safe and stdlib-only; opens no file and runs no make, and hands back what it cannot settle. Not for finding makefiles, judging a target or running one: `scripts/check_structure.py` and `scripts/run_make_target.py` do those. | [deterministic-checks.md](../guides/deterministic-checks.md) | always |
 
 ## Agents
 

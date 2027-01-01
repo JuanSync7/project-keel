@@ -1484,6 +1484,17 @@ version rather than a bare commit:
   after an update: split the function, or put `# noqa: C901` on its `def` line until
   it is split. Keel's own 34 such functions carry it, and a test keeps that list
   from growing.
+- **The Makefile reader of the structure check is a module of its own, `scripts/makefile_reader.py`.**
+  `scripts/check_structure.py` still finds the makefiles, judges their targets and
+  reports, and no finding changes. It hands on the names it uses itself,
+  `make_target_rules` and `MakeRule` among them; a project script that reads another
+  name of that reader imports it from `makefile_reader`, and one that replaces a
+  function of it while it runs replaces it there. A project that copies
+  `check_structure.py` alone to run it elsewhere copies the new file too. If you
+  edited the reader that moved, the update leaves a conflict in
+  `check_structure.py`: take keel's side and make your edit in
+  `makefile_reader.py`. An edit to a function `check_structure.py` still defines
+  stays there.
 - **The late-import waiver is given once per root.** Ruff `E402` is ignored for
   `tests/`, `scripts/`, `mcp/` and `demo/` in `pyproject.toml`, with the reason, and
   1,305 `# noqa: E402` comments are gone. After an update, `make lint` calls such a
@@ -2720,10 +2731,18 @@ version rather than a bare commit:
   module again. Within one reading a document is scanned once and a module
   parsed once, and a node's neighbours are found without indexing the corpus
   again for every node.
+- **check_J knows the whole standard library on a Python older than 3.10.** It knew
+  only the modules `config/practices.json` `tokens.stdlib_exception_modules` names, so a
+  commit hook run by Python 3.9 reported `raise AddressValueError` from `ipaddress` as a
+  third-party exception. The setting now only adds modules: there, one whose name opens
+  with an underscore, such as `_thread`, still needs it.
 - **Opening the null device is not a write (`check_V`).** A script that states
   `effect: read-only` and opens `os.devnull` or `/dev/null` through `open`,
   `io.open` or `os.open`, as Python's own advice for a closed pipe does, passes
   the gate.
+- **`make gate-baseline` names a process it could not end.** On a Python with no
+  `os.waitid`, a process the gate tests left running outlived the command, which said
+  nothing. The command now names it on stderr and says it was not ended.
 - **The showcase reads a `<source>` line as the gates do.** Its copy of the
   Markdown scan still counted `source` among the tags that start an HTML block,
   which CommonMark 0.31.2 does not, so a heading below such a line inside a

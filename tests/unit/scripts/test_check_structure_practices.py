@@ -95,10 +95,28 @@ def test_every_standard_library_module_is_known_where_python_lists_them():
     assert {"json", "ipaddress", "binascii", "typing"} <= known
 
 
-def test_a_python_without_the_list_keeps_the_configured_modules(monkeypatch):
+def test_a_python_without_the_list_knows_every_module_this_one_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Before 3.10 Python does not list them, and the commit hook may run there."""
+    listed = {name for name in sys.stdlib_module_names if not name.startswith("_")}
     monkeypatch.delattr(sys, "stdlib_module_names")
     known = cs._stdlib_exc_modules()
-    assert "json" in known and "ipaddress" not in known
+    assert len(listed) > 100
+    assert listed <= known, "add to _STDLIB_MODULES: %s" % sorted(listed - known)
+    assert "vendorsdk" not in known
+
+
+@pytest.mark.parametrize("configured", [["vendorsdk"], [], None])
+def test_configured_modules_add_to_the_standard_ones(
+    monkeypatch: pytest.MonkeyPatch, configured: list[str] | None
+) -> None:
+    monkeypatch.delattr(sys, "stdlib_module_names")
+    tokens = {} if configured is None else {"stdlib_exception_modules": configured}
+    monkeypatch.setattr(cs, "_read_json_config", lambda relpath: {"tokens": tokens})
+    known = cs._stdlib_exc_modules()
+    assert {"ipaddress", "tomllib"} <= known
+    assert ("vendorsdk" in known) is bool(configured)
 
 
 @pytest.mark.parametrize(

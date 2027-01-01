@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside scripts/.
 id: scripts-agent
 created: 2026-06-17
-updated: 2026-12-31
+updated: 2027-01-01
 visibility: internal
 canonical: true
 ---
@@ -118,6 +118,10 @@ These rules are **local and authoritative** for this directory. They inherit fro
     scripts here. A second fence, heading or anchor reader in `scripts/` is a
     defect. It never imports `check_structure.py`, and stays stdlib-only and
     3.6-safe, because the hook interpreter reaches it through that file.
+  - `makefile_reader.py` is never run: it is the one Makefile grammar of the
+    scripts here. A second reader of rules or make calls in `scripts/` is a
+    defect. It returns what it read and never reports, never imports
+    `check_structure.py`, and stays stdlib-only and 3.6-safe for the same reason.
   - `spawn_flow.py` is never run: it is the one reader of what environment a
     Python module starts a child process with. It returns findings and never
     reports one, never imports `check_structure.py`, and stays stdlib-only and

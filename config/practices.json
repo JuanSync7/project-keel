@@ -122,7 +122,7 @@
           "removed_when": "the test suite is annotated; blocked first on the roots it imports (disallow_untyped_calls fires in the CALLER), so this is the LAST rung, not the first"
         },
         "scripts": {
-          "errors": 1894,
+          "errors": 1892,
           "hidden": 19,
           "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe scripts (check_structure, check_practices, check_python_version and what they import), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
         },

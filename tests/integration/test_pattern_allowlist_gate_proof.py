@@ -491,7 +491,10 @@ def test_the_template_is_told_no_row(tmp_path: Path) -> None:
 def test_the_reviewed_ceilings_bind_the_template_alone(tmp_path: Path) -> None:
     rows = {"api/mod.py": {"reason": "token grammar", "sites": 2}}
     rows.update(
-        {"api/m%d.py" % n: {"reason": "token grammar", "sites": 2} for n in range(90)}
+        {
+            "api/m%d.py" % n: {"reason": "token grammar", "sites": 2}
+            for n in range(_FILE_CEILING)
+        }
     )
     sources = dict.fromkeys(rows, _USES)
     assert (
