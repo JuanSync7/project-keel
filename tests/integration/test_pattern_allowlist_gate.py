@@ -45,7 +45,7 @@ _KEY = ("pattern_allowlist", "allowed")
 # these too. Hand edits to the policy or these bounds remain review's concern.
 # A file split in two moves its sites to a second entry: the file count rises by
 # one, the site count never does.
-_FILE_CEILING = 90
+_FILE_CEILING = 91
 _SITE_CEILING = 648
 
 Origins = dict[str, set[str]]

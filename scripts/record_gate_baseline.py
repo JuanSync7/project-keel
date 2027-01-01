@@ -196,7 +196,22 @@ def run_checks(root, record_path):
                 session.wait_exit(float("inf"))
             # What the tests started and left goes with the run, however it
             # ended. Without /proc, settled reaps the leader, so no wait follows.
-            if session.settled()[0]:
+            alive, leftovers = session.settled()
+            if alive and not session.held():
+                # A reaped leader's id may be another's, so kill would do nothing.
+                sys.stderr.write(
+                    "%s: the gate tests left %s running; not ended, because the "
+                    "process that led them had already been reaped\n"
+                    % (
+                        _TOOL,
+                        ", ".join(
+                            "%d (%s)" % (pid, resource_limits.program_name(command))
+                            for pid, command in leftovers
+                        )
+                        or "processes /proc could not list",
+                    )
+                )
+            elif alive:
                 session.kill()
             with open(_log(record_path), "wb") as log:
                 log.write(reader.finish(_DRAIN_S))

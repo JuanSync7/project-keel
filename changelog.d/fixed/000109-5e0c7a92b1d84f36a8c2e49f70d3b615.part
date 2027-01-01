@@ -1,0 +1,5 @@
+- **check_J knows the whole standard library on a Python older than 3.10.** It knew
+  only the modules `config/practices.json` `tokens.stdlib_exception_modules` names, so a
+  commit hook run by Python 3.9 reported `raise AddressValueError` from `ipaddress` as a
+  third-party exception. The setting now only adds modules: there, one whose name opens
+  with an underscore, such as `_thread`, still needs it.
