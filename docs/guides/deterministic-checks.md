@@ -290,7 +290,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `raise` of an exception type imported from a foreign (non-local, non-stdlib)
   module; wrap it in an owned error or waive with `# practice-ok: <reason>` on
   any line of the statement (§18). Python's own list says which modules are
-  standard, or keel's where Python has none (before 3.10);
+  standard, or keel's, of public modules, where Python has none (before 3.10);
   `config/practices.json` `tokens.stdlib_exception_modules` adds to it.
 - **K. Frozen-config gate** — a class carrying the declared marker
   (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`)
