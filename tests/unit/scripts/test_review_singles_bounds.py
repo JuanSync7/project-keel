@@ -5,17 +5,18 @@ summary: Every time-limit key stops at a bound that every kind of wait takes, th
 
 import asyncio
 import io
+import json
 import math
 import select
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -32,44 +33,188 @@ pytestmark = pytest.mark.unit
 # A wait on a pipe or a socket hands poll its time in milliseconds as a C int,
 # so this many seconds is the first that no such wait takes.
 _PAST_POLL = 2147484
-_UNITS = {"minutes": 60}
+_UNITS = {"ms": 0.001, "minutes": 60, "hours": 3600, "days": 86400}
+
+# The numeric keys nothing waits on, so none needs the bound of a time limit. A
+# number that is in no group here and takes more than a wait can fails the walk.
+_NOT_A_WAIT = {
+    "a count of things": (
+        "agents.max_model_calls",
+        "agents.max_session_model_calls",
+        "audit.max_judged_trees",
+        "canary.workers",
+        "evals.live.max_calls",
+        "runtimes.max_steps",
+        "test_quality.assertions.helper_depth",
+        "tests.cache_max_entries",
+        "tests.durations",
+        "tests.workers",
+        "transports.grpc.maximum_concurrent_rpcs",
+        "transports.grpc.workers",
+    ),
+    "a size in bytes, mebibytes or characters": (
+        "agents.tool_max_output_bytes",
+        "dependency_audit.max_shown_chars",
+        "layers.frontend.browser_probe.stderr_max_chars",
+        "models.max_reply_bytes",
+        "secrets.scanner.download_max_bytes",
+        "tests.memory_scratch_min_free_mb",
+        "transports.mcp.max_request_bytes",
+        "transports.rest.max_request_bytes",
+        "transports.serve.memory_cap_mb",
+    ),
+    "a number that names one document or release": (
+        "adr.template_contract_from",
+        "toolchain.node_major",
+    ),
+    "days compared with the days to a date": ("dependency_audit.max_review_days",),
+}
 
 
-def _in_unit(row: config_loader.Key, seconds: float) -> Any:
-    """*seconds* in the unit and shape *row* holds: a table gets one entry."""
-    value = seconds / _UNITS.get(row.path[-1].rsplit("_", 1)[-1], 1)
-    whole = math.ceil(value) if row.type != "number" else value
-    return {"a": whole} if row.type == "object" else whole
+def _accepts(row: config_loader.Key, value: float) -> bool:
+    """Whether *row* accepts *value*, in a table as its one entry."""
+    shaped = {"a": value} if row.type == "object" else value
+    return row.accepts is None or bool(row.accepts[0](shaped))
 
 
-_TIMED = [
+def _numeric(row: config_loader.Key) -> bool:
+    """A number, or a table whose every entry must be one."""
+    if row.type == "object":
+        return row.accepts is not None and (
+            _accepts(row, 1) and not row.accepts[0]({"a": "x"})
+        )
+    return row.type.startswith(("int", "number"))
+
+
+def _past_every_wait(rows: Iterable[config_loader.Key]) -> set[str]:
+    """The numeric keys of *rows* that accept a time no pipe wait takes, read in
+    the unit the name ends with, else in seconds."""
+    return {
+        ".".join(row.path)
+        for row in rows
+        if _numeric(row)
+        and _accepts(
+            row,
+            math.ceil(_PAST_POLL / _UNITS.get(row.path[-1].rsplit("_", 1)[-1], 1)),
+        )
+    }
+
+
+def test_every_number_a_wait_cannot_take_is_named_as_no_wait() -> None:
+    listed = [key for keys in _NOT_A_WAIT.values() for key in keys]
+    assert len(listed) == len(set(listed))
+    assert _past_every_wait(config_loader.KEYS) == set(listed), (
+        "give a time limit the bound MOST_SECONDS; list another number in "
+        "_NOT_A_WAIT, and drop a listed key that has gone or has a bound"
+    )
+
+
+@pytest.mark.parametrize(
+    "name, most",
+    [
+        ("grace", None),
+        ("poll_interval", None),
+        ("deadline", 10**9),
+        ("wait_ms", 2147484000),
+        ("step_minutes", config_loader.MOST_SECONDS),
+        ("lease_hours", 597),
+        ("lease_days", 25),
+    ],
+)
+def test_the_walk_catches_a_time_limit_whatever_its_name(
+    name: str, most: int | None
+) -> None:
+    (row,) = config_loader.rows(("canary", "workers"))
+    accepts = (lambda value: most is None or value <= most, "planted")
+    planted = row._replace(path=("x", name), meaning="how long", accepts=accepts)
+    assert _past_every_wait([planted]) == {"x." + name}
+
+
+_BOUNDED = [
     row
     for row in config_loader.KEYS
-    if any(word in row.path[-1] for word in ("timeout", "seconds", "minutes"))
-    or "the seconds" in row.meaning
-    or "the minutes" in row.meaning
+    if _numeric(row) and ".".join(row.path) not in sum(_NOT_A_WAIT.values(), ())
 ]
 
 
-def test_the_walk_finds_the_time_limit_keys() -> None:
-    names = {".".join(row.path) for row in _TIMED}
-    assert "canary.step_timeout_minutes" in names
-    assert "secrets.scanner.download_timeout_seconds" in names
-    assert "models.timeout_seconds" in names
-    assert "make_targets.effect_proof_timeouts" in names
+@pytest.mark.parametrize("row", _BOUNDED, ids=[".".join(r.path) for r in _BOUNDED])
+def test_the_settings_row_states_the_largest_value_its_key_accepts(
+    row: config_loader.Key,
+) -> None:
+    low = next(value for value in range(1, 10) if _accepts(row, value))
+    high = 10**12
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if _accepts(row, middle) else (low, middle)
+    key = ".".join(row.path)
+    parts = _ROOT / "docs" / "reference" / "settings.d" / "01-config-project-json"
+    stated = [
+        line.split(" | ")[3]
+        for part in sorted(parts.glob("*.part"))
+        for line in part.read_text(encoding="utf-8").splitlines()
+        if line.startswith(("| `%s`" % key, "| `%s.<" % key))
+    ]
+    assert len(stated) == 1, stated
+    assert str(low) in [word.strip("`:;,") for word in stated[0].split()], stated[0]
 
 
-@pytest.mark.parametrize("row", _TIMED, ids=[".".join(r.path) for r in _TIMED])
-def test_a_time_limit_past_what_a_wait_takes_is_refused(row: config_loader.Key) -> None:
-    assert row.accepts is not None
-    accepts = row.accepts[0]
-    assert accepts(_in_unit(row, 60)), "the walk asks in the wrong unit or shape"
-    assert not accepts(_in_unit(row, _PAST_POLL))
-    assert not accepts(_in_unit(row, 10**12))
+_JOURNEYS = sorted((_ROOT / "src" / "frontend").glob("*/playwright.config.ts"))
+_MOST_MS = config_loader.MOST_SECONDS * 1000
+
+
+def test_each_journey_config_spells_the_shared_bound() -> None:
+    assert len(_JOURNEYS) == 2, _JOURNEYS
+    for config in _JOURNEYS:
+        line = "const MAX_WAIT_MS = %s\n" % format(_MOST_MS, "_")
+        assert line in config.read_text(encoding="utf-8"), config
+
+
+@pytest.mark.parametrize("milliseconds", [_MOST_MS, _MOST_MS + 1])
+@pytest.mark.parametrize("config", _JOURNEYS, ids=lambda path: path.parent.name)
+def test_a_journey_wait_past_the_shared_bound_is_refused_by_its_key(
+    tmp_path: Path, config: Path, milliseconds: int
+) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not on PATH")
+    runner = tmp_path / "node_modules" / "@playwright" / "test"
+    runner.mkdir(parents=True)
+    (runner / "package.json").write_text(
+        '{"type": "module", "exports": "./index.js"}', encoding="utf-8"
+    )
+    (runner / "index.js").write_text(
+        "export const defineConfig = (c) => c\nexport const devices = {}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (tmp_path / "astro.config.mjs").write_text("export default {}", encoding="utf-8")
+    shutil.copy(config, tmp_path)
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    manifest["layers"]["frontend"]["journey"]["server_timeout_ms"] = milliseconds
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    # Node runs TypeScript by leaving its types out; the flag asks an older one to.
+    done = subprocess.run(
+        [node, "--experimental-strip-types", config.name],
+        cwd=tmp_path,
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if milliseconds == _MOST_MS:
+        assert done.returncode == 0, done.stderr
+    else:
+        assert done.returncode != 0
+        assert "layers.frontend.journey.server_timeout_ms must be" in done.stderr
+        assert str(_MOST_MS) in done.stderr
 
 
 def test_the_canary_step_bound_is_in_minutes() -> None:
-    (row,) = [r for r in _TIMED if r.path[-1] == "step_timeout_minutes"]
+    (row,) = config_loader.rows(("canary", "step_timeout_minutes"))
     assert row.accepts is not None
     most = config_loader.MOST_SECONDS // 60
     assert row.accepts[0](most)

@@ -503,9 +503,11 @@ def _bind_host(value: Any) -> bool:
 # The most seconds a seconds key may hold: 24 days, the most whole days every kind
 # of wait takes, so a key's bound never depends on how its reader waits. poll takes
 # its milliseconds as a C int: from 2147484 seconds subprocess.run on a pipe raises
-# OverflowError (measured on Python 3.8 to 3.14), and on Python 3.10 a socket limit
-# of 4294968 wraps round and ends after 0.7 s. Thread waits and time.sleep fail only
-# near 9.2e9. The longest gate, its grace twice and the margin still fit below it.
+# OverflowError (measured on Python 3.8 to 3.14), and a socket limit of 4294968 wraps
+# round and ends after 0.7 s (on 3.8, 3.10, 3.11 and 3.12; not on 3.13 or 3.14).
+# Thread waits and time.sleep fail only near 9.2e9. The gate keys and the stop grace
+# stop sooner, each for its own reason; the longest gate, its grace twice and the
+# margin still fit below this.
 MOST_SECONDS = 24 * 24 * 60 * 60
 _MOST_SECONDS_TEXT = "%d (24 days)" % MOST_SECONDS
 
