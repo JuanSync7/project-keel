@@ -405,7 +405,8 @@ class ChildSession:
             status = self.proc.poll()
             if status is not None:
                 # The pid just reaped can go to a new process, and the watcher
-                # would signal that one if this runner were killed from here on.
+                # would signal that one if this runner were killed. The poll is
+                # what finds the exit, so the watcher cannot be ended before it.
                 _close_watcher(self)
             return status
         try:
