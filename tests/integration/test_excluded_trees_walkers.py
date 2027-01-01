@@ -1435,6 +1435,16 @@ _INVENTORY = {
         "not-source",
         "snapshots a temporary project",
     ),
+    "tests/integration/test_template_python_floor.py": (
+        (
+            (
+                "test_ruff_leaves_a_pinned_page_out_however_it_is_called",
+                "(_ROOT / '.agents' / 'skills').rglob('*.py')",
+            ),
+        ),
+        "not-source",
+        "lists the pinned pages themselves, to show that ruff reads none of them",
+    ),
     "tests/integration/test_tool_card_drift.py": (
         (("cards", "(Path(root) / _AGENTS_DIR).rglob('*' + _CARD_SUFFIX)"),),
         "reader",
