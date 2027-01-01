@@ -2748,6 +2748,10 @@ version rather than a bare commit:
   which CommonMark 0.31.2 does not, so a heading below such a line inside a
   paragraph was dropped from the page. The two scans name each other and a test
   compares their tags, their lines and where an unclosed fence opens.
+- **A finished run's watcher ends with the process it guards.** On a Python with no
+  `os.waitid`, and on a host with no `/proc`, the watcher stayed armed until the run was
+  closed, and could signal a new process that had been given the finished one's id.
+  Without `os.waitid` only the instant between reading the exit and ending the watcher is left.
 - **The two advisory scanners walk what the gate walks.** `make advise`
   (`scripts/check_generic.py`, `scripts/check_practices.py`) kept a skip list of
   its own, shorter than `check_structure.py`'s, so it read files under build and
