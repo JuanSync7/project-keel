@@ -108,8 +108,8 @@ def test_every_github_workflow_keel_has_pins_each_action_and_keeps_no_token(tmp_
     ],
 )
 def test_a_github_checkout_that_keeps_its_token_is_found_in_every_spelling(
-    tmp_path, name, job, found
-):
+    tmp_path: Path, name: str, job: str, found: tuple[int, list[str]]
+) -> None:
     (tmp_path / name).write_text("jobs:\n  a:\n    %s\n" % job, encoding="utf-8")
     assert _kept_credentials(tmp_path) == found
 

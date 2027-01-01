@@ -1339,7 +1339,9 @@ def test_a_git_call_past_the_limit_is_stopped_and_named(repo, tmp_path, monkeypa
         os.kill(int(started.read_text()), 0)
 
 
-def test_a_status_stopped_at_the_limit_leaves_no_index_lock(repo, tmp_path):
+def test_a_status_stopped_at_the_limit_leaves_no_index_lock(
+    repo: Path, tmp_path: Path
+) -> None:
     """A lock left behind made the user's next `git add` fail."""
     (repo / "held").mkdir()
     # git opens this while it walks untracked files, and no writer ever comes.
@@ -1349,11 +1351,13 @@ def test_a_status_stopped_at_the_limit_leaves_no_index_lock(repo, tmp_path):
     assert not (repo / ".git" / "index.lock").exists()
 
 
-def test_a_hung_git_is_not_called_a_git_that_did_not_start(monkeypatch):
+def test_a_hung_git_is_not_called_a_git_that_did_not_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
     import review_docs
 
-    def hang(root):
+    def hang(root: str) -> None:
         raise git_tree.GitFailedError(None, "raise it", message="git was still running")
 
     monkeypatch.setattr(git_tree, "configured_filter_drivers", hang)
