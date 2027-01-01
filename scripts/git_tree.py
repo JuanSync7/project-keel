@@ -373,7 +373,15 @@ def _bare_or_none(root, env, policy_root=None):
 
 # No personal excludes file, and no program the repository's own config names to
 # watch its files: every git command that reads the index starts that one.
-_QUIET = ("-c", "core.excludesFile=" + os.devnull, "-c", "core.fsmonitor=false")
+# No optional lock: a status stopped at the time limit while it held one left
+# .git/index.lock, and the next `git add` or `git commit` there failed.
+_QUIET = (
+    "--no-optional-locks",
+    "-c",
+    "core.excludesFile=" + os.devnull,
+    "-c",
+    "core.fsmonitor=false",
+)
 
 
 def _run(

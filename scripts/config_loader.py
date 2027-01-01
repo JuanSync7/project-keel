@@ -462,6 +462,12 @@ def _gate_timeout(value: Any) -> bool:
     return bool(1 <= value <= _GATE_TIMEOUT_MAX)
 
 
+def _git_timeout(value: Any) -> bool:
+    # A week too: subprocess.run waits on git's pipes with poll, which raises
+    # OverflowError from 2147484 seconds, long before threading.TIMEOUT_MAX.
+    return bool(0 < value <= _GATE_TIMEOUT_MAX)
+
+
 def _gate_grace(value: Any) -> bool:
     return bool(1 <= value <= _GATE_GRACE_MAX)
 
@@ -2398,8 +2404,8 @@ KEYS = tuple(
                 "the seconds one git call of scripts/git_tree.py may run before it is "
                 "stopped and reported as failed",
                 accepts=(
-                    _over_zero_to_most_seconds,
-                    "0 < value <= %s" % _MOST_SECONDS_TEXT,
+                    _git_timeout,
+                    "0 < value <= %d" % _GATE_TIMEOUT_MAX,
                 ),
             ),
             _row(

@@ -152,8 +152,8 @@ def git_argv(root, *args, filter_drivers=None):
         # A GitConfigError carries no status either, and its callers catch it.
         if exc.returncode is not None or isinstance(exc, GitConfigError):
             raise
-        # The spawn failed for another reason; its message says which.
-        raise OSError("git could not be started: %s" % exc.stderr) from exc
+        # A failed spawn or a call past its time limit; the message says which.
+        raise OSError(str(exc)) from exc
 
 
 def _no_repository(root, env=None):

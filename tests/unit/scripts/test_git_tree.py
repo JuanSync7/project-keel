@@ -1339,8 +1339,32 @@ def test_a_git_call_past_the_limit_is_stopped_and_named(repo, tmp_path, monkeypa
         os.kill(int(started.read_text()), 0)
 
 
-def test_a_refused_git_limit_starts_no_git(repo, tmp_path, monkeypatch):
-    root = _own_project(tmp_path, 0)
+def test_a_status_stopped_at_the_limit_leaves_no_index_lock(repo, tmp_path):
+    """A lock left behind made the user's next `git add` fail."""
+    (repo / "held").mkdir()
+    # git opens this while it walks untracked files, and no writer ever comes.
+    os.mkfifo(str(repo / "held" / ".gitignore"))
+    with pytest.raises(git_tree.GitFailedError, match="still running"):
+        git_tree.tree_snapshot(str(repo), policy_root=_own_project(tmp_path, 1))
+    assert not (repo / ".git" / "index.lock").exists()
+
+
+def test_a_hung_git_is_not_called_a_git_that_did_not_start(monkeypatch):
+    sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+    import review_docs
+
+    def hang(root):
+        raise git_tree.GitFailedError(None, "raise it", message="git was still running")
+
+    monkeypatch.setattr(git_tree, "configured_filter_drivers", hang)
+    with pytest.raises(OSError, match="^git was still running: raise it$"):
+        review_docs.git_argv("unused", "status")
+
+
+@pytest.mark.parametrize("limit", [0, 604801])
+def test_a_refused_git_limit_starts_no_git(repo, tmp_path, monkeypatch, limit):
+    """Past 2147483 seconds subprocess.run raised OverflowError in every gate."""
+    root = _own_project(tmp_path, limit)
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: pytest.fail("git was started")
     )
