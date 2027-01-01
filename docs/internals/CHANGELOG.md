@@ -2689,6 +2689,9 @@ version rather than a bare commit:
   module again. Within one reading a document is scanned once and a module
   parsed once, and a node's neighbours are found without indexing the corpus
   again for every node.
+- **`make gate-baseline` names a process it could not end.** On a Python with no
+  `os.waitid`, a process the gate tests left running outlived the command, which said
+  nothing. The command now names it on stderr and says it was not ended.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
