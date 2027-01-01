@@ -2863,38 +2863,34 @@ J_ROOTS = ["src", "models", "runtimes", "agents"]
 
 _PRACTICE_OK_RE = re.compile(r"^#\s*practice-ok\b")
 
-# What a Python older than 3.10, which cannot list its own standard library,
-# knows of it when config/practices.json (tokens.stdlib_exception_modules) does
-# not say.
-_STDLIB_EXC_FALLBACK = [
-    "json",
-    "urllib",
-    "http",
-    "socket",
-    "ssl",
-    "subprocess",
-    "asyncio",
-    "sqlite3",
-    "struct",
-    "pickle",
-    "xml",
-    "configparser",
-    "argparse",
-    "queue",
-    "threading",
-    "multiprocessing",
-    "concurrent",
-    "decimal",
-    "os",
-    "io",
-    "re",
-    "hashlib",
-    "csv",
-    "zlib",
-    "gzip",
-    "tarfile",
-    "zipfile",
-]
+# The standard library of every Python from 3.6 on, for one older than 3.10, which
+# cannot list its own. A name only a later Python has is here too: the commit hook
+# may run an older Python than the project does.
+_STDLIB_MODULES = """
+abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore
+atexit audioop base64 bdb binascii binhex bisect builtins bz2 cProfile calendar
+cgi cgitb chunk cmath cmd code codecs codeop collections colorsys compileall
+compression concurrent configparser contextlib contextvars copy copyreg crypt
+csv ctypes curses dataclasses datetime dbm decimal difflib dis distutils doctest
+dummy_threading email encodings ensurepip enum errno faulthandler fcntl filecmp
+fileinput fnmatch formatter fractions ftplib functools gc genericpath getopt
+getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib
+imaplib imghdr imp importlib inspect io ipaddress itertools json keyword lib2to3
+linecache locale logging lzma macpath mailbox mailcap marshal math mimetypes
+mmap modulefinder msilib msvcrt multiprocessing netrc nis nntplib nt ntpath
+nturl2path numbers opcode operator optparse os ossaudiodev parser pathlib pdb
+pickle pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint
+profile pstats pty pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri
+random re readline reprlib resource rlcompleter runpy sched secrets select
+selectors shelve shlex shutil signal site smtpd smtplib sndhdr socket
+socketserver spwd sqlite3 sre_compile sre_constants sre_parse ssl stat
+statistics string stringprep struct subprocess sunau symbol symtable sys
+sysconfig syslog tabnanny tarfile telnetlib tempfile termios textwrap this
+threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc
+tty turtle turtledemo types typing unicodedata unittest urllib uu uuid venv
+warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc
+zipapp zipfile zipimport zlib zoneinfo
+"""
 
 
 _BETWEEN_STATEMENTS = (
@@ -2956,10 +2952,10 @@ def _local_top_names():
 
 def _stdlib_exc_modules():
     """The stdlib modules, whose exceptions may be raised unwrapped: Python's own
-    list (3.10 and later) and config/practices.json
-    tokens.stdlib_exception_modules, else the fallback; None when the registry is
-    refused, so no exception boundary is judged."""
-    own = set(getattr(sys, "stdlib_module_names", ()))
+    list (3.10 and later) or _STDLIB_MODULES, and config/practices.json
+    tokens.stdlib_exception_modules; None when the registry is refused, so no
+    exception boundary is judged."""
+    own = set(getattr(sys, "stdlib_module_names", _STDLIB_MODULES.split()))
     data = _read_json_config(os.path.join("config", "practices.json"))
     if data is _REFUSED:
         return None
@@ -2985,7 +2981,7 @@ def _stdlib_exc_modules():
             return None
         if mods:
             return own.union(mods)
-    return own.union(_STDLIB_EXC_FALLBACK)
+    return own
 
 
 def _raised_root_name(exc):

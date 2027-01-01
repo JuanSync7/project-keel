@@ -2689,6 +2689,10 @@ version rather than a bare commit:
   module again. Within one reading a document is scanned once and a module
   parsed once, and a node's neighbours are found without indexing the corpus
   again for every node.
+- **check_J knows the whole standard library on a Python older than 3.10.** It knew
+  only the modules `config/practices.json` `tokens.stdlib_exception_modules` names, so a
+  commit hook run by Python 3.9 reported `raise AddressValueError` from `ipaddress` as a
+  third-party exception. The setting now only adds modules.
 - **`make gate-baseline` names a process it could not end.** On a Python with no
   `os.waitid`, a process the gate tests left running outlived the command, which said
   nothing. The command now names it on stderr and says it was not ended.
