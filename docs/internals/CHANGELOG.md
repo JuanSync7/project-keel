@@ -206,6 +206,10 @@ version rather than a bare commit:
   allowlist through a copy keel writes and verifies. ADR-K-0030 narrows
   ADR-K-0014's rule that no key waives a template check, to a tree git does
   not carry.
+- **ADR-K-0038 and three amendments are accepted** (2027-01-01): a project owes no
+  row, heading or trigger for what it adds; the amendments of ADR-K-0021 (an unlisted
+  package counts as the `src/backend` layer) and ADR-K-0033 (one more gate split),
+  and the `re` allowlist amendment of ADR-K-0027, whose record stays proposed.
 ### Added
 - **Index and practice verdicts require readable tool reports (KEEL-ERR-2,
   CMP-17.S2).** Both agents preserve the shared `ToolReportUnreadable` for

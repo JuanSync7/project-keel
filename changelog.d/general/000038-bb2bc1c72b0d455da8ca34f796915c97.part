@@ -1,0 +1,4 @@
+- **ADR-K-0038 and three amendments are accepted** (2027-01-01): a project owes no
+  row, heading or trigger for what it adds; the amendments of ADR-K-0021 (an unlisted
+  package counts as the `src/backend` layer) and ADR-K-0033 (one more gate split),
+  and the `re` allowlist amendment of ADR-K-0027, whose record stays proposed.
