@@ -1,6 +1,6 @@
 - **The late-import waiver is given once per root.** Ruff `E402` is ignored for
   `tests/`, `scripts/`, `mcp/` and `demo/` in `pyproject.toml`, with the reason, and
-  1,269 `# noqa: E402` comments are gone. After an update, `make lint` calls such a
+  1,305 `# noqa: E402` comments are gone. After an update, `make lint` calls such a
   comment in a project's own file unused (`RUF100`);
   `.venv/bin/ruff check --fix --fixable RUF100 .` removes them and
   keeps every waiver still in use.

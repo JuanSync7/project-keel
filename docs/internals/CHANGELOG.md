@@ -1477,14 +1477,14 @@ version rather than a bare commit:
   keel's copy of each file both repositories have, names
   `commit_subject.adoption_boundary` for the subjects of older commits, and works
   in a second clone, so your own folder is untouched until you merge.
-- **A function over 25 branches fails lint.** Ruff `C901` runs with
+- **A function with a complexity over 25 fails lint.** Ruff `C901` runs with
   `max-complexity = 25`. A project whose own function is over it sees that error
   after an update: split the function, or put `# noqa: C901` on its `def` line until
   it is split. Keel's own 34 such functions carry it, and a test keeps that list
   from growing.
 - **The late-import waiver is given once per root.** Ruff `E402` is ignored for
   `tests/`, `scripts/`, `mcp/` and `demo/` in `pyproject.toml`, with the reason, and
-  1,269 `# noqa: E402` comments are gone. After an update, `make lint` calls such a
+  1,305 `# noqa: E402` comments are gone. After an update, `make lint` calls such a
   comment in a project's own file unused (`RUF100`);
   `.venv/bin/ruff check --fix --fixable RUF100 .` removes them and
   keeps every waiver still in use.

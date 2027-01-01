@@ -152,7 +152,7 @@ extend-select = [
   "TID251",  # a banned API: below, a cache with no maximum from config
   "ERA001",  # commented-out code: a comment says why, it does not keep old code
   "RUF100",  # unused suppressions fail before stale waivers accumulate
-  "C901",    # a function with more than max-complexity branches (below) is split
+  "C901",    # a function whose complexity is over max-complexity (below) is split
 ]
 # External codes preserve waivers for custom gates and deferred rules.
 # tests/integration/test_swallowed_error_gate.py owns DROP001-003 and their reasons.

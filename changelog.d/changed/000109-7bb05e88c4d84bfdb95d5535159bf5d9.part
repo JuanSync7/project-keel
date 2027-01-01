@@ -1,4 +1,4 @@
-- **A function over 25 branches fails lint.** Ruff `C901` runs with
+- **A function with a complexity over 25 fails lint.** Ruff `C901` runs with
   `max-complexity = 25`. A project whose own function is over it sees that error
   after an update: split the function, or put `# noqa: C901` on its `def` line until
   it is split. Keel's own 34 such functions carry it, and a test keeps that list
