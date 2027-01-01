@@ -296,3 +296,21 @@ def test_the_tree_lints_clean_for_every_backend_floor(target):
         text=True,
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
+
+
+def test_ruff_leaves_a_pinned_page_out_however_it_is_called() -> None:
+    """The commit hook names the files it was given, with --force-exclude: without
+    the exclusion ruff-format rewrites a page `make check-agent-kit` then fails."""
+    optional_deps.importorskip("ruff", extra="dev")
+    pinned = sorted(
+        path.relative_to(_ROOT).as_posix()
+        for path in (_ROOT / ".agents" / "skills").rglob("*.py")
+    )
+    assert pinned, "keel pins no page with code -- zero items"
+    for command in (["check"], ["format", "--check"]):
+        argv = [sys.executable, "-m", "ruff", *command, "--no-cache", "--force-exclude"]
+        ran = subprocess.run(
+            [*argv, *pinned], cwd=str(_ROOT), capture_output=True, text=True
+        )
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+        assert "No Python files found" in ran.stderr, ran.stdout + ran.stderr

@@ -34,7 +34,9 @@ import config_loader
 import template_snapshot
 from exit_codes import ExitCode
 
+import hermetic_git
 import optional_deps
+import script_copy
 
 pytestmark = pytest.mark.integration
 
@@ -249,6 +251,76 @@ def test_the_unit_tests_run_weekly_on_the_oldest_python():
     floor = tuple(int(part) for part in printed["python"].split("."))
     configured = config_loader.read(str(_ROOT))["toolchain"]["python"]
     assert floor <= tuple(int(part) for part in configured.split("."))
+
+
+def test_a_pull_request_that_changes_what_compares_the_pages_is_compared() -> None:
+    """The list in the workflow is each module the script loads, the pages, the lock
+    and the workflow itself."""
+    text = (_WORKFLOWS / "pinned-pages.yml").read_text(encoding="utf-8")
+    listed = text.partition('judged="')[2].partition('"')[0].split()
+    loaded = script_copy.imports_closure(str(_ROOT), ["scripts/agent_kit.py"])
+    assert len(loaded) > 1, loaded
+    own = ".github/workflows/pinned-pages.yml"
+    assert sorted(listed) == sorted([".agents", ".agent-kit-lock.json", own, *loaded])
+
+
+@pytest.mark.parametrize(
+    "event, changed, status, green, said",
+    [
+        ("pull_request", "README.md", 1, True, "no pinned page changed"),
+        ("pull_request", ".agents/skills/x/SKILL.md", 0, True, "compared"),
+        ("pull_request", ".agents/skills/x/SKILL.md", 1, False, "compared"),
+        ("pull_request", ".agent-kit-lock.json", 2, False, "compared"),
+        ("pull_request", "scripts/agent_kit.py", 5, True, "::warning::agent-kit"),
+        ("pull_request", "scripts/git_tree.py", 1, False, "compared"),
+        ("schedule", "README.md", 1, False, "compared"),
+        ("schedule", "README.md", 4, True, "::warning::a page"),
+    ],
+)
+def test_the_pinned_pages_are_compared_where_one_changed_and_weekly(
+    tmp_path: Path, event: str, changed: str, status: int, green: object, said: str
+) -> None:
+    """The step really runs, over a merge commit, with a stub for python3."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    text = (_WORKFLOWS / "pinned-pages.yml").read_text(encoding="utf-8")
+    own = yaml.safe_load(text)
+    on = own.get(True, own.get("on"))
+    assert on["pull_request"] == {} and on["schedule"], on
+    [job] = own["jobs"].values()
+    checkout, step = job["steps"]
+    assert checkout["with"]["fetch-depth"] == 2 and "if" not in step
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = hermetic_git.git_env(tmp_path)
+
+    def git(*argv: str) -> None:
+        subprocess.run(["git", *argv], cwd=repo, env=env, check=True)
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "base")
+    git("checkout", "-q", "-b", "topic")
+    (repo / changed).parent.mkdir(parents=True, exist_ok=True)
+    (repo / changed).write_text("x\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "topic")
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--no-ff", "-m", "merge", "topic")
+    stub = tmp_path / "bin" / "python3"
+    stub.parent.mkdir()
+    stub.write_text("#!/bin/sh\necho compared\nexit %d\n" % status, encoding="utf-8")
+    stub.chmod(0o755)
+    env = dict(env, GITHUB_EVENT_NAME=event)
+    env["PATH"] = "%s:%s" % (stub.parent, os.environ["PATH"])
+    ran = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert (ran.returncode == 0) is green, ran.stdout + ran.stderr
+    assert said in ran.stdout
 
 
 _UPLOAD = "actions/upload-artifact"

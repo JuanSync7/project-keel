@@ -4741,7 +4741,8 @@ def _ruff_source_files():
         paths = [
             path
             for path in _once(git_tree.candidate_files, ROOT)
-            if path.endswith(".py") or posixpath.basename(path) == "pyproject.toml"
+            if (path.endswith(".py") or posixpath.basename(path) == "pyproject.toml")
+            and not corpus_level.is_left_out(ROOT, path, _left_out_dirs(ROOT))
         ]
         return sorted(git_tree.tracked(ROOT, paths))
     except child_env.ChildEnvError as exc:

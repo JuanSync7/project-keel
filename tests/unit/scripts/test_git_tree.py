@@ -1136,6 +1136,9 @@ def test_tracked_at_or_under_matches_a_file_or_anything_below_a_directory(
         "dir/kept.py",
     }
     assert git_tree.tracked_at_or_under(str(repo), []) == set()
+    named = ["dir", "tracked.txt", "gone", "*"]
+    assert git_tree.tracked_files(str(repo), named) == ["dir/kept.py", "tracked.txt"]
+    assert git_tree.tracked_files(str(repo), []) == []
     lone = tmp_path / "lone2"
     lone.mkdir()
     with pytest.raises(git_tree.NoGitError):

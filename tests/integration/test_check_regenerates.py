@@ -23,9 +23,11 @@ pytestmark = pytest.mark.integration
 
 _CHECK = " --check"
 
-# A check whose writer has no write mode keel can name yet. The cdmon adapter
-# run without --check still lints, so a target running it would restore nothing.
+# A check no target can put right. The cdmon adapter run without --check still
+# lints, so a target running it would restore nothing.
 _EXCUSED = {
+    "check-agent-kit": "a changed copy is restored with git: agent-kit's tool "
+    "refuses to write over one",
     "check-cdmon": "scripts/cdmon_sync.py runs lint without --check; which "
     "cdmon subcommand heals drift is unverified while cdmon is not installed",
 }

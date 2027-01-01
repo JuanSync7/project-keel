@@ -143,6 +143,7 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 {% if ci_pipeline != 'gitlab' %}├── .github/        # CI definitions (GitHub workflows)
 {% endif %}{% if ci_pipeline != 'github' %}├── .gitlab-ci.yml  # CI definition (GitLab test job)
 {% endif -%}
+├── .agents/        # pages pinned from agent-kit, and the tool that copies them
 ├── .claude/        # agent config shared with the team (settings, skills)
 ├── pyproject.toml  # Python src-layout packaging + tool config
 ├── Makefile        # task runner (test, lint, fmt, run, ...)

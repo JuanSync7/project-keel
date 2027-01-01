@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""agent-kit-sync: copy an item of agent-kit into a project at a tagged version, and check the copy later.
+
+  agent-kit-sync sync ID@VERSION PROJECT [--from SOURCE] [--into DIR] [--timeout SECONDS]
+  agent-kit-sync sync --check PROJECT [--from SOURCE] [--timeout SECONDS]
+
+sync copies the item ID (a standard such as STD-1, a playbook by its folder name, or the rule package) as it is
+at its tag for VERSION into PROJECT/DIR (default: agent-kit/<the item's folder>), writes a stamp file there
+(.agent-kit-stamp) and records the copy in PROJECT/.agent-kit-lock.json: the id, version, tag, commit, source,
+folder and the sha256 and mode of every file. SOURCE is a clone of agent-kit or its git URL (default: the public repo).
+A second sync of the same version changes nothing. Sync refuses to write over a copy that has drifted (a file
+edited, missing or added), so a local change is never lost silently: never edit the copy; report the change as
+an issue on agent-kit, then sync the release that carries it.
+
+sync --check reads the lock and reports, per item: a file edited (its bytes or its mode), missing or added, the
+stamp changed, whether the locked tag still names the locked commit at the source (the lock's source, or SOURCE),
+and whether a newer version is tagged there. A source that cannot be reached, or that does not hold the locked
+tag, makes the answer "unknown", never "current". A SOURCE starting with "-" is refused, and git may reach a
+source only over https, ssh, git or a local path. A git command that takes longer than --timeout (default 300
+seconds) is stopped and counts as a source that cannot be reached; SECONDS is a whole number from 1 to 86400. Run
+it in the project's CI.
+
+Exit codes:
+| Code | Name | What it means |
+|---|---|---|
+| 0 | OK | synced, or already current; check: every copy is intact and no newer version is tagged |
+| 1 | DRIFT | a copy was edited, lost or added to, or its tag names another commit at the source; or sync refused |
+| 2 | USAGE | the command line is wrong |
+| 3 | CANNOT | the lock, the source, the item or its tag cannot be read |
+| 4 | NEWER | every copy is intact, and a newer version of an item is tagged at the source |
+| 5 | UNKNOWN | every copy is intact, but the source could not be reached or does not hold the locked tag |
+
+Needs Python 3.6 or later and git. It uses nothing but the standard library.
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+DEFAULT_SOURCE = "https://github.com/JuanSync7/agent-kit.git"
+LOCK, STAMP, CATALOGUE = ".agent-kit-lock.json", ".agent-kit-stamp", "agent-kit.json"
+LOCK_SCHEMA, CATALOGUE_SCHEMA = "agent-kit-lock/1", "agent-kit/2"
+EXECUTABLE, MODES = "100755", ("100644", "100755")
+DEFAULT_INTO = "agent-kit"
+OK, DRIFT, USAGE, CANNOT, NEWER, UNKNOWN = 0, 1, 2, 3, 4, 5
+EXITS = {OK: ("OK", "synced or current"), DRIFT: ("DRIFT", "a copy drifted; each is listed above"),
+         USAGE: ("USAGE", "the command line is wrong"),
+         CANNOT: ("CANNOT", "the lock, the source, the item or its tag cannot be read"),
+         NEWER: ("NEWER", "every copy is intact; a newer version is tagged at the source"),
+         UNKNOWN: ("UNKNOWN", "every copy is intact; the source could not be reached or lacks the locked tag")}
+# git reaches a source only over these: never ext:: or another transport that runs a command.
+GIT_ENV = dict(os.environ, GIT_ALLOW_PROTOCOL="https:ssh:git:file")
+LIMIT = {"git_seconds": 300}  # the longest one git command may take; --timeout sets it
+MAX_SECONDS = 86400  # the longest --timeout: a day
+STOP_SECONDS = 5  # how long git gets to end its own children before it is killed
+USAGE_TEXT = __doc__.split("\n\n")[1]
+
+
+class Cannot(Exception):
+    """No answer: exit CANNOT with this message."""
+
+
+class Drifted(Exception):
+    """Sync will not write over a drifted copy: exit DRIFT."""
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def version_key(text):
+    """-> the version as a tuple of whole numbers (`1`, `1.2.3`), or None when it is not one."""
+    parts = text.split(".") if isinstance(text, str) else []
+    if not parts or not all(p and all(c in "0123456789" for c in p) and (p == "0" or p[0] != "0") for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def inside(rel):
+    """True for a plain relative path that stays inside the folder it is joined to."""
+    parts = rel.replace("\\", "/").split("/")
+    return bool(rel) and not os.path.isabs(rel) and "\\" not in rel and not any(p in ("", ".", "..") for p in parts)
+
+
+def source_ok(source):
+    """True for a source git may be given: text that does not start with "-" (git would read it as an option)."""
+    return isinstance(source, str) and bool(source) and not source.startswith("-")
+
+
+def _stop(p):
+    """End a child that still runs: asked first, so that git ends its own transport, then killed."""
+    if p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+
+def git(*args):
+    name = args[0] if args[0] != "--git-dir" else args[2]
+    # Files, not pipes: a transport git started can outlive it and would hold a pipe open. It stays in this terminal's
+    # session, since ssh asks for a key's passphrase there.
+    with tempfile.TemporaryFile() as out_file, tempfile.TemporaryFile() as err_file:
+        p = subprocess.Popen(["git"] + list(args), stdout=out_file, stderr=err_file, env=GIT_ENV,
+                             stdin=subprocess.DEVNULL)
+        try:
+            p.wait(timeout=LIMIT["git_seconds"])
+        except subprocess.TimeoutExpired:
+            raise Cannot("git %s did not finish in %d seconds (--timeout)" % (name, LIMIT["git_seconds"]))
+        finally:
+            _stop(p)
+        out_file.seek(0)
+        err_file.seek(0)
+        out, err = out_file.read(), err_file.read()
+    if p.returncode:
+        raise Cannot("git %s failed (exit %d): %s" % (name, p.returncode,
+                                                      err.decode("utf-8", "replace").strip()[:300]))
+    return out
+
+
+# ---- the source --------------------------------------------------------------------------------------------------
+
+class Source(object):
+    """A bare copy of the source repo in a temporary folder, removed on exit."""
+
+    def __init__(self, source):
+        self.source = source
+        self.tmp = tempfile.mkdtemp(prefix="agent-kit-sync.")
+        self.git_dir = os.path.join(self.tmp, "src.git")
+
+    def __enter__(self):
+        if not source_ok(self.source):
+            raise Cannot("the source %r is not a repo path or URL" % self.source)
+        git("clone", "--quiet", "--bare", "--", self.source, self.git_dir)
+        return self
+
+    def __exit__(self, *exc):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def g(self, *args):
+        return git("--git-dir", self.git_dir, *args)
+
+    def catalogue(self, rev):
+        try:
+            data = json.loads(self.g("show", "%s:%s" % (rev, CATALOGUE)).decode("utf-8"))
+        except ValueError:
+            raise Cannot("%s at %s is not JSON" % (CATALOGUE, rev))
+        if not isinstance(data, dict) or data.get("schema") != CATALOGUE_SCHEMA or not isinstance(
+                data.get("items"), list):
+            raise Cannot("%s at %s is not a catalogue of schema %s" % (CATALOGUE, rev, CATALOGUE_SCHEMA))
+        return {i.get("id"): i for i in data["items"] if isinstance(i, dict)}
+
+    def files(self, tag, path):
+        """-> {path inside the item: (bytes, executable)} of the item's folder at `tag`."""
+        out, prefix = {}, path.rstrip("/") + "/"
+        for entry in self.g("ls-tree", "-r", "-z", tag, "--", path).decode("utf-8").split("\0"):
+            if not entry:
+                continue
+            meta, p = entry.split("\t", 1)
+            mode, kind, blob = meta.split(" ")
+            if kind != "blob" or not p.startswith(prefix):
+                raise Cannot("%s at %s holds %s, which is not a file of the item" % (path, tag, p))
+            out[p[len(prefix):]] = (self.g("cat-file", "blob", blob), mode == EXECUTABLE)
+        if not out:
+            raise Cannot("the item's folder %s is empty at %s" % (path, tag))
+        return out
+
+
+def find_item(src, item_id, version):
+    """-> (catalogue entry at the tag, tag, commit) for item_id at version."""
+    head = src.catalogue("HEAD")
+    entry = head.get(item_id)
+    if entry is None:
+        raise Cannot("%s lists no item %s; its items are %s" % (CATALOGUE, item_id, ", ".join(sorted(map(str, head)))))
+    if not source_ok(entry.get("tag_prefix")):
+        raise Cannot("%s lists %s with an invalid tag_prefix; use nonempty text without a leading dash" % (
+            CATALOGUE, item_id))
+    tag = "%s%s" % (entry["tag_prefix"], version)
+    r = subprocess.run(["git", "--git-dir", src.git_dir, "rev-parse", "--verify", "--quiet",
+                        "refs/tags/%s^{commit}" % tag], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=GIT_ENV)
+    if r.returncode:
+        raise Cannot("there is no tag %s at the source: %s has no release %s" % (tag, item_id, version))
+    commit = r.stdout.decode("ascii").strip()
+    at_tag = src.catalogue(commit).get(item_id)
+    if at_tag is None or str(at_tag.get("version")) != version or not inside(str(at_tag.get("path", ""))):
+        raise Cannot("the catalogue at %s does not list %s at version %s" % (tag, item_id, version))
+    return at_tag, tag, commit
+
+
+# ---- the lock and the copy ---------------------------------------------------------------------------------------
+
+def read_lock(project):
+    path = os.path.join(project, LOCK)
+    if not os.path.exists(path):
+        return {"schema": LOCK_SCHEMA, "items": []}
+    try:
+        with open(path, encoding="utf-8") as f:
+            lock = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Cannot("%s cannot be read as JSON (%s)" % (LOCK, type(e).__name__))
+    ok = isinstance(lock, dict) and lock.get("schema") == LOCK_SCHEMA and isinstance(lock.get("items"), list)
+    for e in lock.get("items", []) if ok else []:
+        ok = ok and isinstance(e, dict) and isinstance(e.get("files"), dict) and inside(str(e.get("into", ""))) \
+            and all(isinstance(e.get(k), str) and e[k] for k in ("id", "version", "tag", "commit", "source",
+                                                                  "tag_prefix")) \
+            and version_key(e["version"]) is not None and source_ok(e["source"]) \
+            and e["tag"] == e["tag_prefix"] + e["version"] \
+            and all(inside(p) and isinstance(f, dict) and sorted(f) == ["mode", "sha256"] and f["mode"] in MODES
+                    and isinstance(f["sha256"], str) for p, f in e["files"].items())
+    if not ok:
+        raise Cannot("%s is not a lock of schema %s that this tool wrote" % (LOCK, LOCK_SCHEMA))
+    return lock
+
+
+def write_atomic(path, data, executable=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".agent-kit-tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, 0o755 if executable else 0o644)
+    os.replace(tmp, path)
+
+
+def mode_of(path):
+    """-> the git mode of a file: executable or not."""
+    return EXECUTABLE if os.stat(path).st_mode & 0o111 else MODES[0]
+
+
+def stamp_text(entry):
+    return ("Synced copy of %s %s from %s, tag %s (commit %s).\n"
+            "Never edit these files: report a change as an issue on agent-kit, then sync the release that carries it.\n"
+            % (entry["id"], entry["version"], entry["source"], entry["tag"], entry["commit"]))
+
+
+def drift(project, entry):
+    """-> [problem] of one locked copy: a file edited or missing, a file added, the stamp changed."""
+    base, out = os.path.join(project, entry["into"]), []
+    for rel, held in sorted(entry["files"].items()):
+        p = os.path.join(base, rel)
+        if not os.path.isfile(p):
+            out.append("%s: %s/%s is missing" % (entry["id"], entry["into"], rel))
+            continue
+        with open(p, "rb") as f:
+            if sha256(f.read()) != held["sha256"]:
+                out.append("%s: %s/%s was edited" % (entry["id"], entry["into"], rel))
+            elif mode_of(p) != held["mode"]:
+                out.append("%s: %s/%s changed its mode to %s" % (entry["id"], entry["into"], rel, mode_of(p)))
+    for dp, _dirs, names in os.walk(base):
+        for n in names:
+            rel = os.path.relpath(os.path.join(dp, n), base).replace(os.sep, "/")
+            if rel != STAMP and rel not in entry["files"]:
+                out.append("%s: %s/%s was added; the copy holds only the item's files" % (entry["id"], entry["into"],
+                                                                                          rel))
+    stamp = os.path.join(base, STAMP)
+    try:
+        with open(stamp, encoding="utf-8") as f:
+            same = f.read() == stamp_text(entry)
+    except (OSError, ValueError):
+        same = False
+    if not same:
+        out.append("%s: %s/%s is missing or changed" % (entry["id"], entry["into"], STAMP))
+    return out
+
+
+def sync(project, item_id, version, source, into):
+    """Copy item_id at version into the project -> a one-line report. Drifted when the current copy drifted."""
+    lock = read_lock(project)
+    old = next((e for e in lock["items"] if e["id"] == item_id), None)
+    if old is not None:
+        found = drift(project, old)
+        if found:
+            raise Drifted(found)
+    with Source(source) as src:
+        entry, tag, commit = find_item(src, item_id, version)
+        files = src.files(commit, entry["path"])
+    into = into or (old["into"] if old else "%s/%s" % (DEFAULT_INTO, entry["path"]))
+    if not inside(into):
+        raise Cannot("--into %s is not a plain path inside the project" % into)
+    base = os.path.join(project, into)
+    if old is None and os.path.isdir(base) and os.listdir(base):
+        raise Drifted(["%s: %s already holds files the lock does not list; give an empty --into" % (item_id, into)])
+    if old is not None and old["into"] != into:
+        raise Cannot("%s is locked at %s; sync it there, or remove it from the lock and its folder first" % (
+            item_id, old["into"]))
+    new = {"id": item_id, "kind": entry.get("kind", ""), "version": version, "tag": tag, "commit": commit,
+           "tag_prefix": entry["tag_prefix"], "source": source, "into": into,
+           "files": {rel: {"sha256": sha256(data), "mode": EXECUTABLE if x else MODES[0]}
+                     for rel, (data, x) in sorted(files.items())}}
+    written = 0
+    for rel, (data, executable) in sorted(files.items()):
+        p = os.path.join(base, rel)
+        current = open(p, "rb").read() if os.path.isfile(p) else None
+        if current != data or bool(os.stat(p).st_mode & 0o111) != executable:
+            write_atomic(p, data, executable)
+            written += 1
+    for rel in sorted(set(old["files"]) - set(new["files"])) if old else []:
+        os.remove(os.path.join(base, rel))
+        written += 1
+    stamp = os.path.join(base, STAMP)
+    if not os.path.isfile(stamp) or open(stamp, encoding="utf-8").read() != stamp_text(new):
+        write_atomic(stamp, stamp_text(new).encode("utf-8"))
+        written += 1
+    items = sorted([e for e in lock["items"] if e["id"] != item_id] + [new], key=lambda e: e["id"])
+    text = (json.dumps({"schema": LOCK_SCHEMA, "items": items}, indent=1, sort_keys=True) + "\n").encode("utf-8")
+    lock_path = os.path.join(project, LOCK)
+    if not os.path.isfile(lock_path) or open(lock_path, "rb").read() != text:
+        write_atomic(lock_path, text)
+        written += 1
+    return "%s %s (%s) into %s: %s" % (item_id, version, tag, into,
+                                      "already current" if not written else "%d file(s) written" % written)
+
+
+def remote_tags(source, prefix):
+    """-> {tag name: the commit it names} for the tags `prefix*` at source, or None when the source cannot be
+    reached. An annotated tag names the commit its peeled line (^{}) gives."""
+    if not source_ok(source):
+        return None
+    try:
+        listed = git("ls-remote", "--tags", "--", source, "refs/tags/%s*" % prefix)
+    except Cannot:  # not reached, or not in time: the caller reports UNKNOWN
+        return None
+    plain, peeled = {}, {}
+    for line in listed.decode("utf-8", "replace").splitlines():
+        sha, _, ref = line.partition("\t")
+        name = ref[len("refs/tags/"):]
+        if name.endswith("^{}"):
+            peeled[name[:-3]] = sha
+        else:
+            plain[name] = sha
+    return {name: peeled.get(name, sha) for name, sha in plain.items()}
+
+
+def check(project, source):
+    """-> (exit code, [line])."""
+    lock = read_lock(project)
+    if not lock["items"]:
+        raise Cannot("%s lists no item: there is nothing to check (sync an item first)" % LOCK)
+    lines, drifted, unknown, newer = [], False, False, False
+    for e in lock["items"]:
+        found = drift(project, e)
+        where = source or e["source"]
+        tags = remote_tags(where, e["tag_prefix"])
+        if tags is None:
+            unknown = True
+            lines.append("%s: %s cannot be reached, so whether the tag %s still holds and whether a newer version "
+                         "than %s exists is unknown" % (e["id"], where, e["tag"], e["version"]))
+        elif e["tag"] not in tags:
+            unknown = True
+            lines.append("%s: %s holds no tag %s, so the copy cannot be checked against it (is it the right "
+                         "source?)" % (e["id"], where, e["tag"]))
+        elif tags[e["tag"]] != e["commit"]:
+            found.append("%s: the tag %s at %s now names commit %s, not the locked %s: the release was rewritten"
+                         % (e["id"], e["tag"], where, tags[e["tag"]], e["commit"]))
+        else:
+            versions = [(version_key(n[len(e["tag_prefix"]):]), n[len(e["tag_prefix"]):]) for n in tags]
+            versions = [v for v in versions if v[0] is not None]
+            if not versions:
+                raise Cannot("%s: no tag at %s under %s holds a version" % (e["id"], where, e["tag_prefix"]))
+            top = max(versions)
+            if top[0] > version_key(e["version"]):
+                newer = True
+                lines.append("%s: %s is newer than the copy's %s" % (e["id"], top[1], e["version"]))
+            elif not found:
+                lines.append("%s: %s, intact and current" % (e["id"], e["version"]))
+        lines += found
+        drifted = drifted or bool(found)
+    return (DRIFT if drifted else UNKNOWN if unknown else NEWER if newer else OK), lines
+
+
+def parse(argv):
+    """-> (check?, item id, version, project, source, into) or None."""
+    if not argv or argv[0] != "sync":
+        return None
+    args, opts = [], {}
+    rest = argv[1:]
+    while rest:
+        a = rest.pop(0)
+        if a == "--check":
+            opts["check"] = True
+        elif a in ("--from", "--into", "--timeout"):
+            if not rest:
+                return None
+            opts[a] = rest.pop(0)
+        else:
+            args.append(a)
+    if "--timeout" in opts:
+        text = opts["--timeout"]
+        if len(text) > len(str(MAX_SECONDS)) or not all(c in "0123456789" for c in text) \
+                or not 1 <= int(text or "0") <= MAX_SECONDS:
+            return None
+        LIMIT["git_seconds"] = int(text)
+    if opts.get("check"):
+        if len(args) != 1 or "--into" in opts:
+            return None
+        return True, None, None, args[0], opts.get("--from"), None
+    if len(args) != 2 or args[0].count("@") != 1:
+        return None
+    item_id, version = args[0].split("@")
+    if not item_id or version_key(version) is None:
+        return None
+    return False, item_id, version, args[1], opts.get("--from", DEFAULT_SOURCE), opts.get("--into")
+
+
+def main(argv, out=sys.stdout, err=sys.stderr):
+    got = parse(argv)
+    if got is None:
+        print("usage:\n" + USAGE_TEXT, file=err)
+        return USAGE
+    is_check, item_id, version, project, source, into = got
+    if not os.path.isdir(project):
+        print("agent-kit-sync: no project folder %s" % project, file=err)
+        return USAGE
+    if source is not None and not source_ok(source):
+        print("agent-kit-sync: --from %r is not a repo path or URL" % source, file=err)
+        return USAGE
+    if source and not ("://" in source or source.startswith("git@")) and os.path.isdir(source):
+        source = os.path.abspath(source)
+    try:
+        if is_check:
+            code, lines = check(project, source)
+            for line in lines:
+                print(line, file=out)
+            return code
+        print("agent-kit-sync: " + sync(project, item_id, version, source, into), file=out)
+        return OK
+    except Drifted as e:
+        for line in e.args[0]:
+            print(line, file=out)
+        print("agent-kit-sync: refused: the copy drifted; restore it (or report the change as an issue) first",
+              file=err)
+        return DRIFT
+    except Cannot as e:
+        print("agent-kit-sync: %s" % e, file=err)
+        return CANNOT
+    except OSError as e:  # a file of the project or the lock that cannot be read or written: no answer
+        print("agent-kit-sync: %s cannot be read or written (%s)" % (e.filename or project, e.strerror or e),
+              file=err)
+        return CANNOT
+
+
+def run():
+    try:
+        code = main(sys.argv[1:])
+    except KeyboardInterrupt:
+        code = 130
+    name, means = EXITS.get(code, ("INTERRUPTED", "stopped before it finished"))
+    print("agent-kit-sync: exit %d %s: %s" % (code, name, means), file=sys.stderr)
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    run()

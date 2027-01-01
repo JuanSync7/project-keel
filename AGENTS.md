@@ -23,6 +23,31 @@ Read **`CONVENTIONS.md`** before doing structural work; it is the source
 of truth for labeling and the directory taxonomy. Each directory's own
 `AGENTS.md` adds local rules that override these where more specific.
 
+## Open the pinned page for the work first
+This applies when `.agent-kit-lock.json` exists; without it, no page is pinned, so go to
+"Always". Before the first edit or review, a small one too, find the row that matches the
+request, open its page and follow it. A row counts only while the lock lists its id.
+
+| The request is to | Id | Open first |
+|---|---|---|
+| write or change code | `coding` | `.agents/skills/coding/SKILL.md` |
+| review a change | `review` | `.agents/skills/review/SKILL.md` |
+
+They are copies from the public repository `JuanSync7/agent-kit`
+(`docs/guides/agent-kit.md`); never edit one. This file wins where they differ. They
+are written for a harness this repository does not have, so read them this way:
+
+- The request is the packet, the node contract and the goal; your final message is the
+  hand-over. Write no `work/` folder and no `handover.json`, `findings.json`,
+  `reads.json` or `question.md`: `make check` refuses the folder. Put the findings,
+  what you read and what you did not verify in the message, and ask a question there.
+- Run no page's `checks/run_all.py`: the harness makes its inputs. The smallest
+  sufficient `make` target is the loop. `make verify` is the gate, and its own exit
+  status is the gate record.
+- End a program through `scripts/exit_codes.py`, not the page's `kernel/exits.py`.
+- Review a change even when its author is a model of your own family, and say so in the
+  message.
+
 ## Always
 - **State new features vendor-agnostically.** When you propose or add a
   capability, design it so no single vendor/provider/tool is baked in:

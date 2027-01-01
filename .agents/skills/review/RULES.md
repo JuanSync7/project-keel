@@ -1,0 +1,18 @@
+# Rules: review
+
+Generated from the decks by `playbook_pack.py render`; never edit it. To change a
+rule, change its deck row.
+
+## Staying independent
+
+- **R-AGT-26** (eval: RV-E1; also held by RV-04) Keep the judge independent. A worker never spawns its own reviewer. A prompt to a reviewer never pre-judges a finding ("do not flag", "at most Minor"). Whoever writes the test prompts for a rule does not see the rule. A Codex review counts only when the wrapper has confirmed that the sandbox starts in the lane's folder and that no file changed during the review. Cross-family review covers conflict resolutions and fix rounds too, not only the first build. *Why:* A judge chosen or briefed by the party it judges confirms what it was told.
+
+## Ranking what you find
+
+- **R-AGT-46** (eval: RV-E2; also held by RV-01, RV-02) Rank every review finding by what happens next, not by severity. **STOP**: this change broke something that worked, or the slice promises something (its brief, docs, tests or changelog) that is not true; only STOP fails a review and starts a fix round (R-AGT-27). **NEXT**: a real defect found nearby that predates the change or lies outside the slice's promise; it is recorded wherever the project keeps leftover findings (R-CODE-43), and the slice lands without it; it never opens a new work item by itself. **NOTE**: minor or nice-to-have; one queue line. H/M/L severity is still given but never decides the rank: an old High is NEXT, and a new Low that makes the promise false is STOP. The reviewer names which STOP test each finding meets and shows it: a check that passes before the change and fails after it, or the line of the promise that is now false. How the fixer takes the STOPs is R-AGT-45 and R-CODE-40 to 43. Before ruling a critic's scope cut, check it against the tests that force the work. *Why:* An adversarial reviewer told to hunt siblings always finds one more, and with "any block fails" and no definition of a block, the loop only ends at the cap. Features stall behind hardening. Ranking by "caused by this change, or makes the promise false" keeps what review rounds are for; the proof keeps the rank from becoming an argument between reviewer and builder. Reject when: a finding the slice's own change caused is never NEXT, however old the code around it
+
+## Looking at the change
+
+- **R-CODE-44** (eval: RV-E3) Review a fix against its class. Derive the class and its table yourself before reading the builder's plan; hunt for a sibling input the fix does not cover; write mutants that differ from the builder's; check every equivalence claim with a probe of your own. A fix that only makes the named case pass is a FAIL, even when every test is green. *Why:* A reviewer who reads the plan first checks the builder's class instead of finding the real one. Each of the nine rounds found the neighbour the last fix had missed. Reject when: a sibling input of the reported case still fails, even with every test green
+- **R-CODE-54** (eval: RV-E4) A change builds only what its goal line needs now: no code, config key, option, flag or generalisation that nothing in the change uses. Widening a fix to the class of a confirmed defect (R-CODE-40) is not an extra. *Why:* Unused code is still read, tested and kept in step by everyone after; the owner lets scope creep in, so the reviewer is the layer that can catch it. Reject when: the change adds code, a config key, an option, a flag or a generalisation that nothing in this change uses, or that the brief’s goal line does not need
+- **R-CFG-6** (eval: deck case only (no eval yet)) Every review and verify pass checks code AND docs for hardcoded values and secrets, with the same rigour and idempotently. *Why:* A rule nobody checks drifts.

@@ -1,0 +1,169 @@
+{
+ "items": [
+  {
+   "commit": "170ba963aa3d472b2440e7a74f0368049ffdedc6",
+   "files": {
+    "LOOK.md": {
+     "mode": "100644",
+     "sha256": "194768ea687a95e47fde6a678b96ee78db5c849652a8ec1145b4c3467c1fadc7"
+    },
+    "RULES.md": {
+     "mode": "100644",
+     "sha256": "aba3b734dd5cad4106684fc74bb2df6ec1df9870481a5a26256038feeb0265aa"
+    },
+    "SKILL.md": {
+     "mode": "100644",
+     "sha256": "16db0dbbf49ae66dd47ad4e3be043b5a7826a0d44804c2e955ea411a08291cc0"
+    },
+    "checks/_common.py": {
+     "mode": "100755",
+     "sha256": "26a49451d9694a9eefb9248121303a36988ef4b300ad84074bff69daef75d037"
+    },
+    "checks/ck01_tests_pass.py": {
+     "mode": "100755",
+     "sha256": "ad200c77782421460004ad574fe42a9c244858dd4f4f19dff3052df27e418e62"
+    },
+    "checks/ck05_gate_weakening.py": {
+     "mode": "100755",
+     "sha256": "ec994f1cd3b7f6175397844ea82ff79e3a0828ada7b745f4f0569bc8bedf54c6"
+    },
+    "checks/config.json": {
+     "mode": "100644",
+     "sha256": "0df391d6af6f0617dbb71a0f45845ea02e4633165ad359700b9f2d099db9ed9c"
+    },
+    "checks/run_all.py": {
+     "mode": "100755",
+     "sha256": "e0d4ad03dc5cd46d5ae3fbbbe03a0e25ef0e123cbf31c301a7d43f1cd952c29f"
+    },
+    "kernel/INDEX.md": {
+     "mode": "100644",
+     "sha256": "6e6e5b625680ab172f159810050fe0e3ee9f8d440528a5be232be67a4d3fb57a"
+    }
+   },
+   "id": "agent",
+   "into": ".agents/skills/agent",
+   "kind": "playbook",
+   "source": "https://github.com/JuanSync7/agent-kit.git",
+   "tag": "playbooks/agent/v1.1.0",
+   "tag_prefix": "playbooks/agent/v",
+   "version": "1.1.0"
+  },
+  {
+   "commit": "170ba963aa3d472b2440e7a74f0368049ffdedc6",
+   "files": {
+    "LOOK.md": {
+     "mode": "100644",
+     "sha256": "54b700747a809a5bb3471b4a0f93c97a6759e05691fde99fc40950f07edd53a0"
+    },
+    "RULES.md": {
+     "mode": "100644",
+     "sha256": "ecb65ed92fd5e15d2632c7bbdac3ea4cf79e64f4370c2add43e4da4ff3d1e6ed"
+    },
+    "SKILL.md": {
+     "mode": "100644",
+     "sha256": "8e73f118beaeb509e4497c1fc7db02a62a3c17ab1620579b2b81f44f0cfedec8"
+    },
+    "checks/_common.py": {
+     "mode": "100644",
+     "sha256": "0df6b853b8c1f90753c66d18ee883a475b71e148180f60d404a61274502205f8"
+    },
+    "checks/ck01_tests_pass.py": {
+     "mode": "100755",
+     "sha256": "ad200c77782421460004ad574fe42a9c244858dd4f4f19dff3052df27e418e62"
+    },
+    "checks/ck05_gate_weakening.py": {
+     "mode": "100755",
+     "sha256": "ec994f1cd3b7f6175397844ea82ff79e3a0828ada7b745f4f0569bc8bedf54c6"
+    },
+    "checks/co01_exit_entry.py": {
+     "mode": "100644",
+     "sha256": "d4c595a724cee30e8ebcf06b4716f87546f4b905074ec5bfceaebca1d5d65dc5"
+    },
+    "checks/co02_package_surface.py": {
+     "mode": "100644",
+     "sha256": "d2c03212e40ad4fe05c371b80ae7cbd4d446d2b21c089f24015900d30e238fa1"
+    },
+    "checks/config.json": {
+     "mode": "100644",
+     "sha256": "ddf027f078fd0f331f8e73d2b49dcc45291955d06b2fdf1d4a2196231f5167d1"
+    },
+    "checks/run_all.py": {
+     "mode": "100644",
+     "sha256": "cdf750b9e5f8230ffec4a2e0d108c48e737dd59bb3ed504763e91ab686e92aa9"
+    },
+    "kernel/INDEX.md": {
+     "mode": "100644",
+     "sha256": "8e1866cc746f064cdfdd57948113e138db6f0739dcd55299e4f718d36bdbf439"
+    },
+    "kernel/exits.py": {
+     "mode": "100644",
+     "sha256": "f50b855fe97b6b0e220f01e2371afe56d524842100c03ac14d6dec417e00111c"
+    }
+   },
+   "id": "coding",
+   "into": ".agents/skills/coding",
+   "kind": "playbook",
+   "source": "https://github.com/JuanSync7/agent-kit.git",
+   "tag": "playbooks/coding/v1.2.0",
+   "tag_prefix": "playbooks/coding/v",
+   "version": "1.2.0"
+  },
+  {
+   "commit": "170ba963aa3d472b2440e7a74f0368049ffdedc6",
+   "files": {
+    "LOOK.md": {
+     "mode": "100644",
+     "sha256": "1200729170b50c52e95e906ff4b35da928291b9225d779dafe4dea4cf18b2c98"
+    },
+    "RULES.md": {
+     "mode": "100644",
+     "sha256": "cc01aacd0828a0996419c32ed87cc9bc851a35a5da1feae7509d0e753dfc5546"
+    },
+    "SKILL.md": {
+     "mode": "100644",
+     "sha256": "1c0fecff33da8f320db9c52f98a1fceb010d724104d6c967da8ee5d2cba85b86"
+    },
+    "checks/_common.py": {
+     "mode": "100644",
+     "sha256": "66d3cb935f094cd5a544414291110f8502b70afd733d161283606fa93438c7b7"
+    },
+    "checks/config.json": {
+     "mode": "100644",
+     "sha256": "a133838cc34c2c9642136396dcd85941dc6380b2ae2a73e3f21d1a9423985ea1"
+    },
+    "checks/run_all.py": {
+     "mode": "100644",
+     "sha256": "e0d4ad03dc5cd46d5ae3fbbbe03a0e25ef0e123cbf31c301a7d43f1cd952c29f"
+    },
+    "checks/rv01_ranked.py": {
+     "mode": "100644",
+     "sha256": "1f35e2b1cc2e6ef5a4c596b13c58d304aef5681c8d45c11ef85a5f0f64ae22aa"
+    },
+    "checks/rv02_stop_evidence.py": {
+     "mode": "100644",
+     "sha256": "18ae753207a62a053f8a6673dca17faf5037a88954afe639cafefd349fb3ff95"
+    },
+    "checks/rv03_reads.py": {
+     "mode": "100644",
+     "sha256": "1f00555b70f7af61d115c208d1ba3f1f47c7c36f05335875d0abe550d0f08967"
+    },
+    "checks/rv04_family.py": {
+     "mode": "100644",
+     "sha256": "7b8356166cb69a2de9d24ac83c2b41b9776346cf0d86adae945606d1f53999b5"
+    },
+    "kernel/INDEX.md": {
+     "mode": "100644",
+     "sha256": "e28c80add99a01f10127a1841cca8cd8f055bb65013d2c5e7a7f46c6ea05ae6d"
+    }
+   },
+   "id": "review",
+   "into": ".agents/skills/review",
+   "kind": "playbook",
+   "source": "https://github.com/JuanSync7/agent-kit.git",
+   "tag": "playbooks/review/v1.2.0",
+   "tag_prefix": "playbooks/review/v",
+   "version": "1.2.0"
+  }
+ ],
+ "schema": "agent-kit-lock/1"
+}

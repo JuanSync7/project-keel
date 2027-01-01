@@ -511,6 +511,17 @@ CHECKS: tuple[Check, ...] = (
         "no path declared it is a stated pass.",
     ),
     Check(
+        slug="agent-kit",
+        name="Pinned agent-kit pages",
+        script="scripts/agent_kit.py",
+        gate="error",
+        interpreter=">=3.10",
+        command="make check-agent-kit",
+        when="When a page copied from agent-kit changes; in CI",
+        purpose="Each file copied from agent-kit is as the lock records, judged "
+        "with no network; with no page pinned it is a stated pass.",
+    ),
+    Check(
         slug="doc-freshness",
         name="Doc freshness",
         script="scripts/jobs/review_docs.py",

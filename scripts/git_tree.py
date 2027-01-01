@@ -50,7 +50,7 @@ import json
 import os
 import stat
 import subprocess
-from typing import Optional, Set
+from typing import Iterable, List, Optional, Set
 
 import child_env
 import config_loader
@@ -89,6 +89,7 @@ __all__ = [
     "through_symlink",
     "tracked",
     "tracked_at_or_under",
+    "tracked_files",
     "tree_snapshot",
 ]
 
@@ -842,19 +843,26 @@ def tracked(root, rels):
     return {rel for rel in rels if rel in listed}
 
 
+def tracked_files(root: str, rels: Iterable[str]) -> List[str]:
+    """Every *root*-relative path git tracks at or under one of *rels*, sorted. One
+    `git ls-files` answers for every name, however many there are, and each name is
+    matched literally. Raises NoGitError when there is no git or no repository, and
+    GitFailedError when git ran and failed for another reason."""
+    rels = list(rels)
+    if not rels:
+        return []
+    raw = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", *rels)
+    listed = set(raw.decode("utf-8", "surrogateescape").split("\0"))
+    return sorted(listed - {""})
+
+
 def tracked_at_or_under(root, rels):
     """The set of the *root*-relative paths *rels* that git tracks something at
     or under: the path itself when it is a tracked file, or any tracked file
-    below it when it is a directory. One `git ls-files` answers for every
-    name, however many there are, and each name is matched literally. An
-    untracked, ignored or absent path is not in the set. Raises NoGitError when
-    there is no git or no repository, and GitFailedError when git ran and
-    failed for another reason."""
+    below it when it is a directory. An untracked, ignored or absent path is not
+    in the set. It asks and raises as `tracked_files` does."""
     rels = list(rels)
-    if not rels:
-        return set()
-    raw = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", *rels)
-    listed = [p for p in raw.decode("utf-8", "surrogateescape").split("\0") if p]
+    listed = tracked_files(root, rels)
     return {
         rel
         for rel in rels

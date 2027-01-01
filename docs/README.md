@@ -122,6 +122,7 @@ through index links as well as the descriptive rosters.
 - [Generate and upgrade](guides/generate-and-upgrade.md)
 - [Solving the general case (don't fit the eval)](guides/generic-solution.md)
 - [Idempotency](guides/idempotency.md)
+- [Pages from agent-kit](guides/agent-kit.md)
 - [Limits and troubleshooting](guides/limits-and-troubleshooting.md)
 - [Python style (how code is written here)](guides/python-style.md)
 - [Shell style (how shell scripts are written here)](guides/shell-style.md)
@@ -166,6 +167,7 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0035: a changed source rebuilds its derived files](adr/keel/K-0035-a-changed-source-rebuilds-its-derived-files.md)
 - [ADR-K-0036: a service reads its settings into a dataclass](adr/keel/K-0036-a-service-reads-its-settings-into-a-dataclass.md)
 - [ADR-K-0038: a project owes no row, heading or trigger for what it adds](adr/keel/K-0038-a-project-owes-no-row-for-what-it-adds.md)
+- [ADR-K-0039: keel pins three agent-kit pages, checks them offline, and every walk leaves out an unchanged copy](adr/keel/K-0039-pinned-pages-from-agent-kit.md)
 - [Template ADRs](adr/keel/README.md)
 
 ## Template maintainer records
