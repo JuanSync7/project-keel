@@ -1459,6 +1459,16 @@ version rather than a bare commit:
   keel's copy of each file both repositories have, names
   `commit_subject.adoption_boundary` for the subjects of older commits, and works
   in a second clone, so your own folder is untouched until you merge.
+- **The Makefile reader of the structure check is a module of its own, `scripts/makefile_reader.py`.**
+  `scripts/check_structure.py` still finds the makefiles, judges their targets and
+  reports, and no finding changes. It hands on the names it uses itself,
+  `make_target_rules` and `MakeRule` among them; a project script that reads another
+  name of that reader imports it from `makefile_reader`. A project that copies
+  `check_structure.py` alone to run it elsewhere copies the new file too. If you
+  edited the reader that moved, the update leaves a conflict in
+  `check_structure.py`: take keel's side and make your edit in
+  `makefile_reader.py`. An edit to a function `check_structure.py` still defines
+  stays there.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
