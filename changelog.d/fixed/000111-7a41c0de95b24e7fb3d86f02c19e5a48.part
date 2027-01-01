@@ -1,0 +1,4 @@
+- **A finished run's watcher ends with the process it guards.** On a Python with no
+  `os.waitid`, and on a host with no `/proc`, the watcher stayed armed until the run was
+  closed, and could signal a new process that had been given the finished one's id.
+  Without `os.waitid` only the instant between reading the exit and ending the watcher is left.

@@ -183,6 +183,49 @@ def test_let_exit_keeps_the_leader_unreaped(
         session.end()
 
 
+def _exited_child(session: resource_limits.ChildSession) -> subprocess.Popen[bytes]:
+    """Start a child that exits at once in *session*; return its watcher."""
+    resource_limits.start_child(
+        session, [_PY, "-c", "pass"], None, subprocess.DEVNULL, None
+    )
+    assert session.watcher is not None and session.watcher.poll() is None
+    return session.watcher
+
+
+def test_the_watcher_ends_when_a_poll_without_waitid_reaps_the_leader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A reaped leader's id can be given to a new process, so a runner killed
+    after that must leave no watcher to signal it."""
+    monkeypatch.delattr(os, "waitid", raising=False)
+    session = resource_limits.ChildSession(0)
+    with resource_limits.supervised(session):
+        watcher = _exited_child(session)
+        assert session.wait_exit(time.monotonic() + 30) == 0
+        assert session.proc is not None and session.proc.returncode == 0
+        assert watcher.returncode is not None
+        assert session.watcher is None
+
+
+def test_release_ends_the_watcher_before_it_reaps_the_leader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = resource_limits.ChildSession(0)
+    with resource_limits.supervised(session):
+        watcher = _exited_child(session)
+        assert session.proc is not None
+        reap, ended_first = session.proc.wait, []
+
+        def wait(timeout: float | None = None) -> int:
+            ended_first.append(watcher.returncode is not None)
+            return reap(timeout)
+
+        monkeypatch.setattr(session.proc, "wait", wait)
+        session.release()
+        assert ended_first == [True]
+        assert session.watcher is None
+
+
 def test_default_runner_without_proc_returns_the_exited_leaders_status(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
