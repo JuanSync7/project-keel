@@ -1,0 +1,8 @@
+- **A time limit the loader accepts is one its reader can wait for.** Every key in
+  seconds of `scripts/config_loader.py` `KEYS` stopped near 9.2e9 seconds, but a
+  wait on a child's pipes raises `OverflowError` from 2147484, and on Python 3.10 a
+  socket limit of 4294968 ended after less than a second. Each such key, the
+  `timeout` of `run_bounded` and the limits under `e2e` accept at most 2073600
+  seconds (24 days), `canary.step_timeout_minutes` at most 34560 minutes. A
+  project that holds a larger value is refused, and the line names the key.
+  `structure.git_timeout_seconds` takes the same bound in place of its own.
