@@ -1,0 +1,3 @@
+- **A finished run's watcher cannot signal a reused process id.** On a Python with no
+  `os.waitid`, and on a host with no `/proc`, the watcher stayed armed after the run's
+  first process was reaped. It now ends with that process.

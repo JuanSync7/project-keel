@@ -395,14 +395,19 @@ class ChildSession:
         ended it), else None. Where os.waitid exists the child is left
         unreaped (WNOWAIT): its zombie keeps holding its pid, which is the
         group id, so no new process can take that id while the runner still
-        signals the group. Elsewhere it is reaped here, and held then stops
-        every later signal. Raises ChildReaped when the child is no longer
+        signals the group. Elsewhere it is reaped here, which ends the watcher,
+        and held then stops every later signal. Raises ChildReaped when the child is no longer
         this process's to wait on: SIGCHLD set to ignore makes the kernel
         reap it as it exits, and another waiter in this process can reap it
         first."""
         assert self.proc is not None
         if not hasattr(os, "waitid"):
-            return self.proc.poll()
+            status = self.proc.poll()
+            if status is not None:
+                # The pid just reaped can go to a new process, and the watcher
+                # would signal that one if this runner were killed from here on.
+                _close_watcher(self)
+            return status
         try:
             info = os.waitid(
                 os.P_PID, self.proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT
@@ -573,8 +578,10 @@ class ChildSession:
     def release(self) -> None:
         """Reap the child, after which no stop signal goes to its ids. Called
         after cleanup, or for an exited leader to resolve unknown membership
-        in settled; the child has exited in both cases, so it does not block."""
+        in settled; the child has exited in both cases, so it does not block.
+        The watcher is ended first, so it never holds an id that was reaped."""
         if self.proc is not None:
+            _close_watcher(self)
             self.proc.wait()
 
 

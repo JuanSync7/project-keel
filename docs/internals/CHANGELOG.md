@@ -2708,6 +2708,9 @@ version rather than a bare commit:
 - **`make gate-baseline` names a process it could not end.** On a Python with no
   `os.waitid`, a process the gate tests left running outlived the command, which said
   nothing. The command now names it on stderr and says it was not ended.
+- **A finished run's watcher cannot signal a reused process id.** On a Python with no
+  `os.waitid`, and on a host with no `/proc`, the watcher stayed armed after the run's
+  first process was reaped. It now ends with that process.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
