@@ -3063,7 +3063,9 @@ version rather than a bare commit:
   Dependabot raises the ids in keel, and `copier update` carries them to a
   project. **Action:** a step you added that pushes from one of these
   workflows needs a token of its own. A project's own workflows may still name
-  a platform action by tag.
+  a platform action by tag. When a project's own Dependabot raises an id in
+  `ci.yml`, the pipeline gate fails until the same id is raised in the project's
+  `tests/ci_adapters.py`.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
