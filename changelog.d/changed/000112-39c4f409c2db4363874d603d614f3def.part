@@ -1,0 +1,2 @@
+- **`make new-test` names the test of `_json.py` `test_json.py`,** as the shipped tests do.
+  It wrote `test__json.py`.

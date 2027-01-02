@@ -9,20 +9,36 @@ owner: TBD
 summary: How to add code/tests/docs without breaking the structure.
 id: contributing
 created: 2026-06-17
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
 # Contributing
 
-The steps are one change, from package to green gate. A step cites the
-`CONVENTIONS.md` section (§) that defines it: open that section when you need
-it, not the whole file first. The loops behind the steps are
-`docs/guides/dev-loops.md` and `docs/guides/generic-solution.md`.
+## Your first change
 
-1. New package → a directory under `src/backend/`. Its `__init__.py`, like
-   every module, opens with this docstring (check_O), and re-exports each
-   public symbol from a private `_module.py` (check_C):
+This section is all you need to read before a first commit, after `make setup`. A
+refused commit names the file and prints the line to add.
+
+1. Create the test first, failing: `make new-test SOURCE=src/backend/tally.py`
+   writes `tests/unit/backend/test_tally.py`, or write the file yourself, as an agent
+   does. Put what the code should do in it:
+
+   ```python
+   """
+   title: Tally tests
+   summary: Checks that a text's words are counted.
+   """
+
+   from backend.tally import count_words
+
+
+   def test_count_words_ignores_extra_spaces():
+       assert count_words(" two  words ") == 2
+   ```
+
+2. Write `src/backend/tally.py`. Each module, a test too, opens with a `title:` and
+   a `summary:` of one line each:
 
    ```python
    """
@@ -30,41 +46,33 @@ it, not the whole file first. The loops behind the steps are
    summary: Counts the words of a text.
    """
 
-   from ._count import count_words
 
-   __all__ = ["count_words"]
+   def count_words(text: str) -> int:
+       """Return the number of words in *text*."""
+       return len(text.split())
    ```
 
-   Give each exported symbol its own docstring (check_E).
-2. New `src/` module → write its mirrored test **first**:
-   `make new-test SOURCE=src/backend/tally/_count.py` creates it failing (red).
-   Then write the code (green), and refactor with the suite green.
-3. Commit with the subject `<type>(<scope>): <what>`, such as
-   `feat(tally): count words`. The scope is optional; `config/project.json`
-   `commit_subject.types` lists the types.
-4. New top-level directory → make it a CONVENTIONS §2 row or declare it in
-   `config/project.json` `structure.extra_toplevel`, and add a `README.md` and
-   a `CLAUDE.md` (check_B). A directory directly under `agents/` needs the same
-   two files (§13, §10).
-5. New behavior across components → add a `tests/integration` or
-   `tests/e2e` scenario and (if user-facing) a `test-docs/` plan entry.
-6. Making a failing case pass → fix the **general rule**, never the case: no
-   expected output pasted into `src/` (§18). `make advise` flags literals that
-   are both a test's expected value and hardcoded in `src/`, and fails nothing.
-   Genuine data belongs in a `*_data.py` registry; annotate an intentional
-   literal `# generic-ok: <reason>`.
-7. In keel itself only (a generated project owes no row for what it adds): new
-   setting (a JSON key, copier question, make variable, environment variable or
-   command-line flag) → add its row to
-   `docs/reference/settings.md` in the same change;
-   `tests/integration/test_reference_drift.py` fails until it has one.
-   A new feature of a derived shape (a check letter, make target, checker
-   script, copier job, gate test, scripts module another module imports,
-   agent, MCP server, model or runtime adapter, workflow or skill) gets its
-   row, with its limits, in `docs/reference/features.md`;
-   the same test fails until it has one.
-8. Run `make verify` (the full gate) before pushing; green is the definition of
-   done, not your own assessment.
+3. Commit with the subject `<type>: <what>`, such as `feat: count words`. A refusal
+   lists the types.
+4. Run `make verify` before you push. Done means it exits 0. With a frontend app it
+   needs the Node version `toolchain.node_major` in `config/project.json` sets
+   ([Prerequisites](README.md#prerequisites)).
+
+## When a change is more than that
+
+Read a row when it is what you are doing. A `§` is a section of `CONVENTIONS.md`:
+open that section, not the whole file.
+
+| When you | Do |
+|---|---|
+| add a package | Make a directory under `src/backend/`. Its `__init__.py` opens with the same docstring, imports each public name from a private module (`from ._count import count_words`) and lists it in `__all__`. Give each exported name its own docstring (§3). |
+| add a top-level directory | Declare it in `config/project.json` `structure.extra_toplevel`, and add a `README.md`, an `AGENTS.md` and the one-line `CLAUDE.md`. A directory directly under `agents/` needs the same files (§2). |
+| add behavior across components | Add a `tests/integration` or `tests/e2e` scenario and, if a user sees it, a plan entry in `test-docs/` (§17). |
+| make a failing case pass | Fix the general rule, never the case: no expected output goes in `src/` (§18). `make advise` flags a literal that is both a test's expected value and in `src/`, and fails nothing. Genuine data goes in a `*_data.py` registry; mark an intended literal `# generic-ok: <reason>`. `docs/guides/generic-solution.md` shows how. |
+| write more than a small function | Read `docs/guides/python-style.md`. |
+| write a document | Read `docs/guides/doc-style.md`. |
+| plan work of several commits | Read `docs/guides/dev-loops.md`. |
+| add a setting or a feature to keel itself | Add its row to `docs/reference/settings.md` or `docs/reference/features.md` in the same change. A setting is a JSON key, copier question, make variable, environment variable or command-line flag. A feature is a check letter, make target, checker script, copier job, gate test, scripts module another module imports, agent, MCP server, model or runtime adapter, workflow or skill; its row states its limits. `tests/integration/test_reference_drift.py` fails until the row is there. Of what it adds, a generated project owes a row only for a key in `config/project.json` or a variable with a `KEYS` row (§8, "To add a key"). |
 
 When a merge conflicts only on a document's `updated:` date,
 `python3 scripts/jobs/resolve_stamp_conflicts.py` keeps the later one and names

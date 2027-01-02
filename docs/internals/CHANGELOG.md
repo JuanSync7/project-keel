@@ -1467,7 +1467,7 @@ version rather than a bare commit:
   still a finding keeps warning after the update. An entry for something these rules
   now allow under `src/` matches no finding any more; `make gate-baseline` drops it.
 - **What a project adds owes no row in keel's reference tables.** Your own make target,
-  workflow, script, variable or flag needs no row in `docs/reference/settings.md` or
+  workflow, script or flag, or a variable your own code reads, needs no row in `docs/reference/settings.md` or
   `features.md`, and a setting filled in the shape its row documents passes. A key no
   row covers and a row that is false still fail. Your README's headings and layout tree
   are yours, and `data/` in `.gitignore` is accepted.
@@ -1522,6 +1522,17 @@ version rather than a bare commit:
   run that is the prompt alone, without the `[dry-run]` line, which
   `scripts/hooks/on_stop_triage.py` still prints. The prompt moved to
   `agents/triage/prompt.md`, and the words sent to a model are the same.
+- **A first commit needs one short section read, not 20,000 words.** `README.md` sends a
+  person to `CONTRIBUTING.md` "Your first change": a test, a module, a commit subject and
+  `make verify`, with files to copy. The root `AGENTS.md` falls from 2,314 words to about
+  900: it keeps the rules only review holds, says to read no other document before a first
+  change, and names the page for each later kind of work. What it dropped is on those
+  pages. `tests/AGENTS.md` is shorter the same way. **If you added rules to either
+  file**, `copier update` conflicts there: take the template's side, below `=======`, then
+  add your own rules again under it. Keeping your side leaves the old rules beside the new
+  ones. The upgrade guide gives the commands.
+- **`make new-test` names the test of `_json.py` `test_json.py`,** as the shipped tests do.
+  It wrote `test__json.py`.
 - **Python 3.14 is the release keel's own CI runs on.** `toolchain.python` is 3.14 in
   keel, so the gates, the whole suite, the LangGraph tests, the site, the canary and
   keel's own container image use it. Each pull request also runs the whole suite on
@@ -1532,6 +1543,10 @@ version rather than a bare commit:
   3.11, and an update keeps the recorded answer. If your `config/project.json` has
   `toolchain.python_next`, delete the key, or rename it when your own workflow reads
   it.
+- **The steps to add a key to `config/project.json` are in one place,** CONVENTIONS §8. The
+  settings reference said a project owes no row for a setting it adds; that holds for a
+  flag or a variable your own code reads. A key, or a variable with a `KEYS` row in
+  `scripts/config_loader.py`, needs one, and such a variable its name in `.env.example`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

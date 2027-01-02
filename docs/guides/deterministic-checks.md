@@ -1042,7 +1042,8 @@ runtime adapter, workflow and skill the tree declares, each make target's row
 carries the effect label its help opens with, and every row's Limits cell is
 non-empty. In a generated project both documents describe what keel shipped: a
 feature, variable or flag the project added owes no row, a setting's row covers
-what the project puts inside it, and a row that is false still fails.
+what the project puts inside it, a JSON key no row covers fails, as
+does a variable with a `KEYS` row and no settings row, and a row that is false still fails.
 
 **Run.** `python scripts/jobs/review_docs.py [--json] [--strict] [--today YYYY-MM-DD]`
 · `make advise`
@@ -2064,6 +2065,7 @@ the check exits 1 when the file is stale, and leaving it out declares a git-igno
 | `git commit` | left alone | rebuilt from what is staged; the commit stops, and passes when you add it and commit again; when you staged a part of the source it can stop again, so do what each line says |
 | `CI` or `RALPH` set (`make_targets.unattended_vars`) | rebuilt | never written; a stale one fails its check |
 
+A message about a stale file names no build command.
 It builds no git-ignored file that is absent, and nothing when no source changed. Every
 output of an entry is put back and named when a rebuild would drop a line that no commit or
 recorded build holds, fails, runs past `make_targets.refresh_timeout_seconds` or is stopped.

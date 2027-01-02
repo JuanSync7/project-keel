@@ -1,0 +1,4 @@
+- **The steps to add a key to `config/project.json` are in one place,** CONVENTIONS §8. The
+  settings reference said a project owes no row for a setting it adds; that holds for a
+  flag or a variable your own code reads. A key, or a variable with a `KEYS` row in
+  `scripts/config_loader.py`, needs one, and such a variable its name in `.env.example`.

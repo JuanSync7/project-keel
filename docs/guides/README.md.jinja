@@ -9,7 +9,7 @@ owner: TBD
 summary: User guides, engineering guides, runnable how-tos.
 id: docs-guides-readme
 created: 2026-06-17
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -22,8 +22,9 @@ the root `AGENTS.md`): the rule says what must hold, the guide shows how to
 make it hold, with worked examples. When a guide and its rule disagree, the
 rule wins and the guide is the thing to fix.
 
-Start with `dev-loops.md` (how work is done here) and `python-style.md` (how
-code is written); reach for the rest when you are building the thing they name.
+No guide is needed before a first commit
+([CONTRIBUTING.md](../../CONTRIBUTING.md#your-first-change) is). Open one when you
+are building the thing it names.
 
 ## What ships here
 

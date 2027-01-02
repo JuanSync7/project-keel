@@ -872,11 +872,13 @@ The update brings the config/project.json `toolchain` block,
 ### What you add owes no row, heading or trigger
 
 `docs/reference/settings.md` and `docs/reference/features.md` describe what keel ships.
-Your own make target, workflow, script, variable or flag needs no row in either, and
-nothing you put inside a documented setting does. A key no setting row covers is still
-refused, because it is more often a misspelling. If you removed something keel shipped,
-delete its row. `docs/adr/keel/K-0038-a-project-owes-no-row-for-what-it-adds.md` is the
-proposed decision.
+Your own make target, workflow, script or flag needs no row in either, nor does a
+variable your own code reads, nor anything you put inside a documented setting. A key in
+`config/project.json`, or any variable you give a `KEYS` row in
+`scripts/config_loader.py`, needs a row in `settings.md`; such a variable also needs its
+name in `.env.example`. CONVENTIONS §8 gives the steps, "To add a key". If you removed
+something keel shipped, delete its row. `docs/adr/keel/K-0038-a-project-owes-no-row-for-what-it-adds.md` is the
+accepted decision.
 
 Your CI trigger is a setting. If you changed `on:` in `.github/workflows/ci.yml`, write
 the same events in `ci_pipeline.github_on` in `config/project.json`; the failure prints
@@ -939,6 +941,25 @@ the top of `ci.yml`. You may meet the change three ways.
    `# keel-adapter: gitlab` line. An update that chooses gitlab leaves the file
    conflicted, yours above copier's `=======` line and keel's below it
    (measured with copier 9.19), so resolve it as you would any conflict.
+
+### The agent rules are shorter
+
+The root `AGENTS.md` and `tests/AGENTS.md` keep what only review holds and name the
+page for the rest, so most of their lines changed. If you edited neither, the update
+replaces them. If you added rules of your own, expect one large conflict:
+
+1. Take the template's side, the lines below `=======`:
+   `git checkout --theirs AGENTS.md`.
+2. Add your own rules again under it. `git show HEAD:AGENTS.md` prints your old file.
+3. `git add AGENTS.md`.
+
+In a project whose rules file was still `AGENT.md`, git has no side to check out and step
+1 fails. Delete the lines from `<<<<<<<` to `=======`, and the `>>>>>>>` line; your old
+file is `git show HEAD:AGENT.md`.
+
+Keeping your side leaves the old rules beside the new ones, and an agent reads both.
+`CONTRIBUTING.md` opens with a new section and its numbered steps are now a table, so
+steps you edited there conflict the same way.
 
 ### The comments in `config/project.json` are one line each
 
