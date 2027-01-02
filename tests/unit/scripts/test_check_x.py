@@ -20,6 +20,7 @@ import re
 import sys
 import tokenize
 from pathlib import Path
+from typing import Iterator
 
 import pytest
 
@@ -1439,12 +1440,124 @@ def test_parent_value_to_local_extra_parameter(value, argument):
         "@decorate\ndef build(parent):\n    return build_child_env(extra=parent)\nbuild(os.environ)\n",
         "class A:\n    def build(self, parent):\n        return build_child_env(extra=parent)\na.build(os.environ)\n",
         "def build(parent):\n    return build_child_env(extra=parent)\nbuild({'K': 'v'})\n",
-        "def build(parent):\n    data = {'A': parent}\n"
-        "    return build_child_env(extra=data)\nbuild(os.environ)\n",
     ],
 )
 def test_flow_limits_do_not_guess(source):
     assert cs.spawn_flow_findings(_IMPORTS + source, "scripts/x.py") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    data = {'A': parent}\n",
+        "    value = parent\n    data = {'A': value}\n",
+        "    data = {}\n    data['A'] = parent\n",
+        "    data = {}\n    data.update(A=parent)\n",
+        "    data: dict = {'A': parent}\n",
+        "    data = {}\n    data |= {'A': parent}\n",
+        "    data = {}\n    for value in parent:\n        data['A'] = value\n",
+        "    with parent as data:\n        pass\n",
+        "    data = {}\n    def fill():\n        data['A'] = parent\n    fill()\n",
+        "    global data\n    data = {'A': parent}\n",
+        "    first, data = 'x', {'A': parent}\n",
+        "    data = {}\n    for key, value in parent.items():\n        data[key] = value\n",
+        "    data = {}\n    for key, value in (('A', parent), ('B', 'fixed')):\n"
+        "        data[key] = value\n",
+        "    data = {}\n    data.setdefault('A', parent)\n",
+    ],
+    ids=[
+        "dict",
+        "two-locals",
+        "subscript",
+        "update",
+        "annotated",
+        "augmented",
+        "loop",
+        "with",
+        "nested-def",
+        "module-name",
+        "tuple",
+        "loop-over-items",
+        "loop-over-pairs",
+        "setdefault",
+    ],
+)
+def test_a_parameter_copied_into_a_name_is_followed(body: str) -> None:
+    source = (
+        _IMPORTS
+        + "def build(parent):\n"
+        + body
+        + "    return build_child_env(extra=data)\nbuild(os.environ)\n"
+    )
+    findings = cs.spawn_flow_findings(source, "scripts/x.py")
+    assert len(findings) == 1 and ":%d:" % len(source.splitlines()) in findings[0]
+
+
+def test_a_copied_parameter_is_followed_through_a_forwarder() -> None:
+    source = _IMPORTS + (
+        "def build(extra):\n    return build_child_env(extra=extra)\n"
+        "def forward(parent):\n    data = {'A': parent}\n    return build(data)\n"
+        "forward(os.environ['HOME'])\n"
+    )
+    findings = cs.spawn_flow_findings(source, "scripts/x.py")
+    assert len(findings) == 1 and ":%d:" % len(source.splitlines()) in findings[0]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    data = {'A': 'fixed'}\n",
+        "    other = {'A': parent}\n    data = {'A': 'fixed'}\n",
+        "    parent = 'fixed'\n    data = {'A': parent}\n",
+        "    def inner():\n        data = {'A': parent}\n    data = {}\n",
+        "    data = {}\n    print(data, parent)\n",
+        "    data, other = {'A': 'fixed'}, parent\n",
+        "    data, other = parent\n",
+        "    data = {'A': 'fixed'}\n    data.get(parent)\n",
+        "    data = {}\n    for key, value in (('A', parent), ('B', 'fixed')):\n"
+        "        data['A'] = key\n",
+    ],
+    ids=[
+        "constant",
+        "other-name",
+        "rebound",
+        "inner-name",
+        "shared-call",
+        "other-element",
+        "unpacked-name",
+        "read-method",
+        "loop-other-element",
+    ],
+)
+def test_a_name_that_holds_no_parameter_is_not_reported(body: str) -> None:
+    source = (
+        _IMPORTS
+        + "def build(parent):\n"
+        + body
+        + "    return build_child_env(extra=data)\nbuild(os.environ)\n"
+    )
+    assert cs.spawn_flow_findings(source, "scripts/x.py") == []
+
+
+def test_a_value_bound_to_many_names_is_walked_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chain = " = ".join("a%d" % i for i in range(50))
+    source = _IMPORTS + (
+        "def build(parent):\n    %s = {'A': parent}\n"
+        "    return build_child_env(extra=a0)\nbuild('fixed')\n" % chain
+    )
+    original = ast.walk
+    walks = []
+
+    def counted_walk(node: ast.AST) -> Iterator[ast.AST]:
+        if isinstance(node, ast.Dict):
+            walks.append(id(node))
+        return original(node)
+
+    monkeypatch.setattr(ast, "walk", counted_walk)
+    assert cs.spawn_flow_findings(source, "scripts/x.py") == []
+    assert len(walks) == 1
 
 
 def test_additive_walks_are_bounded():

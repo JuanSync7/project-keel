@@ -9348,7 +9348,12 @@ def spawn_flow_findings(source, relpath, helper_modules=()):
 
     Methods as forwarders, factories, computed names, cross-module calls and
     values, decorated functions and unresolved receivers remain unseen.
-    Parameters copied into locals and rebound parameters are not followed.
+    A parameter copied into another name is followed, through an assignment, a
+    loop, a with or a container method that writes (update, append); order is
+    not read, so a name holds every value written to it. A call that fills one
+    argument from another (`fill(d, p)`), a bare name unpacked into several
+    (`a, b = p`), a container filled through a second name for it
+    (`e = d; e['A'] = p`) and a rebound parameter are not followed.
     Positional mapping stops at the first *arg; keyword arguments still link.
     The direct spawn rule still refuses parameters, *args and **kwargs.
     """

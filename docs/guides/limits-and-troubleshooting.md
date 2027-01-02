@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -82,11 +82,16 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
 - **The allowlist covers resolved Python spawns and walked shell scripts.**
   check_X adds once-bound imported module/attribute receivers and literal
   getattr/importlib/__import__ names, and visible parent-environment values
-  passed through same-module undecorated function parameters to extra=.
+  passed through same-module undecorated function parameters to extra=,
+  directly or through a name the parameter is copied into: an assignment, a
+  loop, a `with`, or a container method that writes (`update`, `append`).
   Direct spawn parameters, *args over env and **kwargs remain errors.
   Methods as forwarders, factories, computed names, cross-module calls/values,
-  decorated functions, unresolved receivers and unpacked arguments remain
-  outside the additive parameter proof. Additions use the spawn-flow tier.
+  decorated functions, unresolved receivers, unpacked arguments, a bare name
+  unpacked into several (`a, b = p`), a container filled through a second name
+  for it (`e = d; e['A'] = p`) and a call that fills one argument from another
+  (`fill(d, p)`) remain outside the additive parameter proof. Additions use the
+  spawn-flow tier.
   Walked shell scripts open with `scripts/child_exec.py` `REEXEC_LINE`.
   A root-level shell file is outside that walk.
   A make recipe that runs `npm` or a shell command directly hands that program
