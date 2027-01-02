@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-16.
 id: docs-internals-campaigns-cmp-16
 created: 2026-10-06
-updated: 2026-12-28
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -18,13 +18,13 @@ canonical: true
 
 CMP-16 brings every reader to one table grammar, the one in `scripts/markdown_reader.py`.
 keel serves engineers who start from the Copier template and keep it healthy with `make verify`; every document check reads a Markdown table through one GFM table grammar, so an escaped pipe, a borderless row or an indented table is read as a GFM renderer reads it, or a user gets a false or a missed finding.
-The cap is three passes, one per slice, with three review fix rounds each. Stop at CMP-16.S3 green or the cap.
+The cap is three passes, one per slice, with three review fix rounds each. The campaign ends at CMP-16.S2, because CMP-16.S3 is dropped.
 
 | Slice | Gap | Status |
 |-------|-----|--------|
 | CMP-16.S1 | `check_S` and `check_R` read tables through the GFM table reader in `scripts/markdown_reader.py`, so a borderless, indented or continuation row is judged and a table with a mismatched delimiter row is not read. No new module, no change to `_anchors` and no empty-column rule: each was measured on c497eea1 and dropped. | done |
 | CMP-16.S2 | `thought_openers`, `roster_rows` and `parse_plan` use shared table rows and cell spans. | done |
-| CMP-16.S3 | Document gates and their mutation selectors use the shared grammar. Name comparisons decode escaped pipes in cell source. | planned |
+| CMP-16.S3 | Document gates and their mutation selectors use the shared grammar. Name comparisons decode escaped pipes in cell source. | dropped |
 
 CMP-16.S1 owns the table reader in `scripts/markdown_reader.py`: `_tables` finds each table's lines and `_text_tables` returns them with their line numbers, outside fences and without quote or list markers. `_row_cells` is the one rule that splits a row, for finding a table and for reading its cells: a pipe splits after an even run of backslashes. `_pipe_table` in `scripts/check_structure.py` gives every row the header's width, and its `widths` argument keeps the written cell count for a caller that reports a short or long row.
 The reader takes optional outer pipes and zero to three leading spaces, needs a delimiter row as wide as the header, and ends a table at a blank line, a new block or a line indented as code. `tests/unit/scripts/test_check_s.py`, `test_check_r.py` and `test_markdown_reader.py` pin those shapes. `tests/integration/test_defence_record_gate.py` still requires edge pipes on every defence record line.
@@ -37,6 +37,8 @@ Not covered: backticks that pair across two cells of a plan row still hide a sli
 Not covered: an HTML comment that holds a pipe inside a roster row shifts the later cells.
 Not covered: in a quoted plan, a paragraph line without its quote mark between the campaign heading and the table is read as the end of the quote, so check_Z reports the table as under no campaign. A tab after the quote mark does the same.
 On the tree S2 starts from, the `check_structure.py` output, the `roster_rows` rows, the change openers and each document's `parse_plan` result are the same before and after. `thought_openers` differs in three `.md.jinja` files only: rows that open with a template tag split into cells, and tag lines and the prose under one table are read as rows.
+
+The owner dropped CMP-16.S3, so its test-side readers keep their own table splits and the text below records the plan that was not built.
 
 CMP-16.S3 starts from S2's commit and rebases on landed CMP-11.S1.
 

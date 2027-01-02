@@ -9,7 +9,7 @@ tags: [adr, template, copier, tasks, trust, freshness, idempotency]
 summary: "A project generated from keel and committed the same day failed its own doc-freshness test on arrival, because every `updated:` was a literal from keel's history. Generation now runs `scripts/jobs/restamp_docs.py` as a copier task and every update ends with the same writer as its last migration, so a document is stamped on the day it arrives. Tasks are unsafe to copier, so `copier copy` and `make new` now require `--trust`, which reverses ADR-K-0006's claim that generation is trust-free."
 id: docs-adr-0010-generation-needs-trust-to-stamp-docs
 created: 2026-10-06
-updated: 2026-11-24
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -108,7 +108,8 @@ moves the stamp when a document arrives.
   gate requires the key, so that trades a stale finding for a missing one.
 - **Tell the task whether it runs on copy or update.** Rejected. Copier's
   `_copier_operation` would say so directly, but it arrived in copier 9.6.0 and
-  keel's floor is 9.3.0. Deriving the mode from git (`--fresh-only`, a no-op in
+  keel's floor was 9.3.0 (raised since: `copier.yml` `_min_copier_version`
+  names it). Deriving the mode from git (`--fresh-only`, a no-op in
   a tree with committed history) was tried and measured wrong twice: it left
   105 of 113 documents stale when generating into a repository with history,
   and one `.rej` per document under `--conflict rej`.
