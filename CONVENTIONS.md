@@ -735,9 +735,10 @@ that only `make test` and `make verify` run fail a missing or wrong row.
 2. Add its row to `KEYS` in `scripts/config_loader.py`: path, type, default and what
    it sets. Use `NONE` in place of a default when an absent key must be refused.
 3. Add its row to the `config/project.json` table of `docs/reference/settings.md`. In
-   the template, add it as a file under `docs/reference/settings.d/`. When the key has
-   a default, the row quotes the line the loader writes when the key is absent,
-   `[using default] <key> = <value>`, as the `tests.durations` row does. A generated project owes this row too.
+   the template that page is built from one file per row, in the folder named
+   `settings.d` beside it, and `python scripts/refresh.py` builds it. When the key has a default, the row quotes the line the loader
+   writes when the key is absent, `[using default] <key> = <value>`, as the
+   `tests.durations` row does. A generated project owes this row too.
 4. Read it with `config_loader.resolve`, or with `scripts/config_get.py` in a shell
    script. Then run `tests/integration/test_reference_drift.py` and
    `tests/integration/test_config_default_lines_docs.py`.
