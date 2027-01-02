@@ -26,7 +26,7 @@ Will not do in CMP-32: change the words any agent sends to a model, edit a pinne
 
 | Slice | Gap | Status |
 |-------|-----|--------|
-| CMP-32.S1 | `agents/triage/` keeps its prompt in Python, has no `prompt.md` or `tools.md`, and returns a bare `str`, so a caller cannot tell a dry run's prompt from a model's answer except by a text prefix. The prompt moves to `prompt.md` with every byte it sends unchanged, `tools.md` states that the agent has no tools, and `triage()` returns a frozen result that says which of the two its text is. | in progress |
+| CMP-32.S1 | `agents/triage/` keeps its prompt in Python, has no `prompt.md` or `tools.md`, and returns a bare `str`, so a caller cannot tell a dry run's prompt from a model's answer except by a text prefix. The prompt moves to `prompt.md` with every byte it sends unchanged, `tools.md` states that the agent has no tools, and `triage()` returns a frozen result that says which of the two its text is. | implemented — the agent returns `Triage` and holds every §13 file |
 | CMP-32.S2 | CONVENTIONS §13 lists the files an agent directory must hold, and no gate requires `prompt.md`, `tools.md` or `__init__.py`. `agents/triage/` lacked two of them without a finding. A check fails an agent directory that lacks one. | proposed, waits on the owner |
 
 ### What becomes of each part of issue 40
