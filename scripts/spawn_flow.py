@@ -139,6 +139,8 @@ _HELPER_MODULES = child_env_copy.HELPER_MODULES
 # other use (a call argument, an alias, a mutating method) lets a value the check
 # cannot follow reach the child, so it fails closed.
 _READS = ("copy", "get", "items", "keys", "values")
+# The dict, list and set methods that put an argument in their receiver.
+_FILLS = ("add", "append", "extend", "insert", "setdefault", "update")
 _PARENT_ENV = ("os.environ", "os.environb", "os.getenv", "os.getenvb")
 ADR_0012 = "docs/adr/keel/K-0012-child-process-environment-allowlist.md"
 ADR_0031 = "docs/adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md"
@@ -152,6 +154,7 @@ _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _SCOPES = _FUNCTION_SCOPES + (ast.ClassDef,) + _COMPREHENSIONS
 # `x := v` is 3.8+; the gate also parses under 3.6, where no such node exists.
 _NAMED_EXPR = tuple(t for t in [getattr(ast, "NamedExpr", None)] if t)
+_LOOPS = (ast.For, ast.AsyncFor, ast.comprehension)
 # Pattern captures (3.10+) bind a plain-string name; read by type name for 3.6.
 _MATCH_NAME = ("MatchAs", "MatchStar")
 
@@ -578,19 +581,23 @@ class Module(object):
                 found.add("`%s` (bound from the parent's environment)" % sub.id)
         return sorted(found)
 
-    def _fed(self, node):
-        """The targets a node writes a parent-environment value into."""
-        pairs = []
+    def _writes(self, node: ast.AST) -> List[Tuple[ast.AST, ast.AST]]:
+        """[(target, value)] for every value a statement binds to a target."""
+        pairs: List[Tuple[ast.AST, ast.AST]] = []
         if isinstance(node, ast.Assign):
             pairs = [(t, node.value) for t in node.targets]
         elif isinstance(node, (ast.AugAssign, ast.AnnAssign) + _NAMED_EXPR):
             if node.value is not None:
                 pairs = [(node.target, node.value)]
-        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+        elif isinstance(node, _LOOPS):
             pairs = [(node.target, node.iter)]
         elif isinstance(node, ast.withitem) and node.optional_vars is not None:
             pairs = [(node.optional_vars, node.context_expr)]
-        elif isinstance(node, ast.Call) and not self.is_helper_call(node):
+        return pairs
+
+    def _fed(self, node):
+        """The targets a node writes a parent-environment value into."""
+        if isinstance(node, ast.Call) and not self.is_helper_call(node):
             # A call handed the parent's environment may copy it into any name it
             # is also handed, or into its receiver (`d.update(os.environ)`,
             # `dict.update(d, os.environ)`).
@@ -600,7 +607,43 @@ class Module(object):
                 if isinstance(node.func, ast.Attribute):
                     outs.append(node.func.value)
                 return outs
-        return [t for t, v in pairs if self.parent_env_in(v)]
+        return [t for t, v in self._writes(node) if self.parent_env_in(v)]
+
+    def names_read(self, expr: ast.AST) -> Set[Tuple[int, str]]:
+        """The key of every name *expr* reads that is not an import."""
+        keys = (self._key(node) for node in ast.walk(expr))
+        return {key for key in keys if key is not None}
+
+    def copies(self) -> List[Tuple[Tuple[int, str], ast.AST]]:
+        """[(key, value)] for every value written into a name or its container.
+
+        A container method that writes (`_FILLS`) puts its arguments in its
+        receiver. An argument is never read as written into another one:
+        `log(d, p)` is ordinary code, and reading it as a copy would report it.
+        """
+        out = []
+        for node in nodes(self.tree):
+            pairs = self._writes(node)
+            if isinstance(node, _LOOPS) and _elements(node.iter) is not None:
+                # Each turn binds the target to one element, never to the whole.
+                pairs = [(node.target, e) for e in _elements(node.iter) or ()]
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _FILLS
+            ):
+                values = list(node.args) + [k.value for k in node.keywords]
+                if node.func.attr == "insert":
+                    values = values[1:]  # the first says where, and is not kept
+                pairs = [(node.func.value, value) for value in values]
+            pairs = _matched(pairs)
+            pairs += [pair for target, _ in pairs for pair in _keys_written(target)]
+            for target, value in pairs:
+                for name in _written_names(target):
+                    key = self._key(name)
+                    if key is not None:
+                        out.append((key, value))
+        return out
 
     @property
     def tainted(self):
@@ -716,6 +759,68 @@ class Module(object):
                 found.append((node, origin))
         typed = self._type_positions() if found else ()
         return [(n.lineno, origin) for n, origin in found if id(n) not in typed]
+
+
+def _elements(node: ast.AST) -> Optional[List[ast.AST]]:
+    """What iterating a literal gives, a dict's keys included; None for any
+    other expression."""
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return list(node.elts)
+    if isinstance(node, ast.Dict):
+        # `{**d}` has no key of its own: what it holds comes from d.
+        return [node.values[i] if k is None else k for i, k in enumerate(node.keys)]
+    return None
+
+
+def _keys_written(target: ast.AST) -> List[Tuple[ast.AST, ast.AST]]:
+    """[(container, k)] for every `container[k]` an assignment target writes:
+    a dict keeps its key as well as its value."""
+    out: List[Tuple[ast.AST, ast.AST]] = []
+    todo = [target]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (ast.Tuple, ast.List)):
+            todo.extend(node.elts)
+        elif isinstance(node, (ast.Starred, ast.Subscript, ast.Attribute)):
+            todo.append(node.value)
+            if isinstance(node, ast.Subscript):
+                out.append((node.value, node.slice))
+    return out
+
+
+def _matched(
+    pairs: List[Tuple[ast.AST, ast.AST]],
+) -> List[Tuple[ast.AST, ast.AST]]:
+    """*pairs* with `a, b = x, y` read as `a = x` and `b = y`, and
+    `a, *b = x, y, z` as `a = x`, `b = y` and `b = z`.
+
+    A bare name or a starred value unpacked into several is left out, in an
+    assignment or a loop: nothing says which of them holds the value.
+    """
+    out = []
+    todo = list(pairs)
+    while todo:
+        target, value = todo.pop()
+        if isinstance(target, (ast.Tuple, ast.List)):
+            # A set, and a dict with `**d` in it, give no order to match by.
+            ordered = not isinstance(value, ast.Set) and None not in getattr(
+                value, "keys", ()
+            )
+            values = _elements(value) if ordered else None
+            if isinstance(value, ast.Name) or any(
+                isinstance(v, ast.Starred) for v in values or ()
+            ):
+                continue
+            if values is not None:
+                extra = len(values) - len(target.elts)
+                for one in target.elts:
+                    # A starred target takes what the others leave.
+                    size = extra + 1 if isinstance(one, ast.Starred) else 1
+                    todo.extend((one, v) for v in values[:size])
+                    values = values[size:]
+                continue
+        out.append((target, value))
+    return out
 
 
 def _written_names(target):
@@ -1001,7 +1106,7 @@ class _SpawnAliases(object):
         return self.cache.get(id(root))
 
 
-def spawn_flow_module(mod, relpath):  # noqa: C901
+def spawn_flow_module(mod, relpath):
     """Add receiver findings and parent-to-extra parameter reachability only.
     What it leaves unseen is stated once, on check_structure's spawn_flow_findings."""
     calls = nodes(mod.tree, ast.Call)
@@ -1019,7 +1124,7 @@ def spawn_flow_module(mod, relpath):  # noqa: C901
         relpath + m[len(relpath) :].replace(": `", ": X-FLOW — `", 1)
         for m in spawn_module_findings(proxy, relpath, resolved, references=False)
     ]
-    functions, parameters, defaults, homes = {}, {}, {}, {}
+    functions, parameters, defaults, scope_ids = {}, {}, {}, {}
     stable_parameters, positional_only = {}, {}
     for scope in mod.scopes:
         fn = scope.node
@@ -1029,7 +1134,7 @@ def spawn_flow_module(mod, relpath):  # noqa: C901
             or isinstance(scope.parent.node, ast.ClassDef)
         ):
             continue
-        functions[id(fn)], homes[id(scope)] = fn, fn
+        functions[id(fn)], scope_ids[id(fn)] = fn, id(scope)
         leading = list(getattr(fn.args, "posonlyargs", []))
         positional_only[id(fn)] = {a.arg for a in leading}
         positional = leading + fn.args.args
@@ -1091,23 +1196,19 @@ def spawn_flow_module(mod, relpath):  # noqa: C901
         else:
             continue
         for name, value in values.items():
-            target = (id(fn), name) if fn else None
             # Defaults are shared AST nodes: callers reuse their dependency proof.
             if id(value) not in dependencies:
-                sources = set()
-                for node in ast.walk(value):
-                    key = mod._key(node)
-                    if key is None or key[0] not in homes:
-                        continue
-                    source = (id(homes[key[0]]), node.id)
-                    if node.id in stable_parameters[source[0]]:
-                        sources.add(source)
-                dependencies[id(value)] = sources
-            for source in dependencies[id(value)]:
-                if target is None:
-                    marked.add(source)
-                else:
-                    edges.setdefault(target, set()).add(source)
+                dependencies[id(value)] = mod.names_read(value)
+            if fn:
+                target = (scope_ids[id(fn)], name)
+                edges.setdefault(target, set()).update(dependencies[id(value)])
+            else:
+                marked.update(dependencies[id(value)])
+    if marked and bindings:
+        for target, value in mod.copies():
+            if id(value) not in dependencies:
+                dependencies[id(value)] = mod.names_read(value)
+            edges.setdefault(target, set()).update(dependencies[id(value)])
     todo = list(marked)
     while todo:
         for source in edges.get(todo.pop(), ()):
@@ -1117,7 +1218,7 @@ def spawn_flow_module(mod, relpath):  # noqa: C901
     for call, fn, values in bindings:
         bad = False
         for name, value in values.items():
-            if (id(fn), name) not in marked:
+            if (scope_ids[id(fn)], name) not in marked:
                 continue
             if id(value) not in parent_values:
                 parent_values[id(value)] = bool(mod.parent_env_in(value))

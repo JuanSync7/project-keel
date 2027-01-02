@@ -2768,6 +2768,11 @@ version rather than a bare commit:
   which CommonMark 0.31.2 does not, so a heading below such a line inside a
   paragraph was dropped from the page. The two scans name each other and a test
   compares their tags, their lines and where an unclosed fence opens.
+- **check_X follows a parameter that is copied into another name.** A function
+  that put a caller's environment value in a dictionary before it called
+  `build_child_env(extra=...)` passed the gate. The value is now followed through
+  assignments, loops, `with` and container methods that write, such as `update`.
+  `docs/guides/limits-and-troubleshooting.md` names what is still unseen.
 - **A finished run's watcher ends with the process it guards.** On a Python with no
   `os.waitid`, and on a host with no `/proc`, the watcher stayed armed until the run was
   closed, and could signal a new process that had been given the finished one's id.
