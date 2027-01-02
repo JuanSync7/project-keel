@@ -407,7 +407,8 @@ def merge(ours, base, theirs):
 def _merged(project, src, ref, rel, newrel, ours, answers_rel):
     """(bytes, None): *ours*, the project's text of the renamed *rel*, merged
     with the file the template at HEAD of *src* renders at *newrel*, over what
-    *ref* rendered at *rel*; or (*ours*, why) when the two cannot be merged."""
+    *ref* rendered at *rel*; or (*ours*, why) when the two cannot be merged.
+    Raises GuardError for a git stopped at its time limit."""
     try:
         rev = _resolve(src, ref)
         base, _why = _keel_render(
@@ -426,6 +427,10 @@ def _merged(project, src, ref, rel, newrel, ours, answers_rel):
             return ours, "the template's text of one of the two cannot be read"
         return merge(ours, base, theirs), None
     except GuardError as e:
+        # A stopped git is no verdict on the two texts. Taken for one, it put the
+        # file back at its old name, where no later run merges it.
+        if git_tree.timed_out(e):
+            raise
         return ours, "the two cannot be merged (%s)" % e
 
 
@@ -527,6 +532,12 @@ def carry(project, kept, pairs, src, answers_rel=None, ref=None):
                 _restore(project, newrel, mode, text, replace=True)
         except (GuardError, OSError, PathEscape) as e:
             location = rel if os.path.lexists(full) else "HEAD:" + rel
+            if git_tree.timed_out(e) and location != rel:
+                failures[rel] = (
+                    "%s: cannot carry it to %s: %s; it is at %s, and a rerun "
+                    "carries it" % (rel, newrel, e, location)
+                )
+                continue
             failures[rel] = (
                 "%s: cannot carry it to %s: %s; it is at %s, so move its text "
                 "into %s by hand, then remove %s"
@@ -1625,8 +1636,8 @@ def main(argv=None):
         steps.append("restore each file named as not put back from git by hand")
     if carry_failed:
         steps.append(
-            "move the text of each file named as not carried into its new name "
-            "by hand (read it from the location named above) and remove any old copy"
+            "move the text of each file named as not carried, unless its line says "
+            "a rerun carries it, into its new name by hand (read it from the location named above) and remove any old copy"
         )
     if pruned_failed:
         steps.append(

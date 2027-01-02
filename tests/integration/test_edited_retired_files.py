@@ -1517,3 +1517,62 @@ def test_a_kept_link_says_so_when_it_points_at_nothing(tmp_path):
     assert "git rm d/dangling" in lines["dangling"], r.stderr
     assert "points at nothing" not in lines["live"], r.stderr
     assert os.path.islink(str(project / "d" / "dangling"))
+
+
+def test_a_git_stopped_at_any_call_of_a_carry_loses_nothing_and_a_rerun_merges_it(
+    tmp_path, monkeypatch, capsys
+):
+    """A merge stopped at the time limit counted as one git refused: exit 0, the
+    text back at its old name, and no later run merged it."""
+    for folder in ("jobs", ""):
+        monkeypatch.syspath_prepend(str(_ROOT / "scripts" / folder))
+    import git_tree
+    import keep_edited_retired
+
+    template, project, env = _rename_setup(tmp_path)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(project)
+    argv = ["--template", str(template), "--from", "v1", "--carry=AGENT.md:AGENTS.md"]
+    before = _state(project)
+    merged = {name: value for name, value in before.items() if name != "a/AGENTS.md"}
+    real = git_tree._run
+    calls = []
+    answers = {}
+
+    def run(root, args, **kwargs):
+        calls.append(args)
+        if len(calls) == stop_at:
+            raise git_tree.GitTimedOutError(1, ["git"])
+        asked = (root, *kwargs["command"])
+        if not {"diff-index", "ls-files", "merge-file"}.isdisjoint(asked):
+            return real(root, args, **kwargs)
+        # The rest read what no run changes, so each is asked of git once.
+        if asked not in answers:
+            answers[asked] = real(root, args, **kwargs)
+        return answers[asked]
+
+    monkeypatch.setattr(git_tree, "_run", run)
+    stopped = 0
+    for stop_at in range(1, 200):
+        del calls[:]
+        status = keep_edited_retired.main(argv)
+        said = capsys.readouterr().err
+        if len(calls) < stop_at:
+            break
+        if status == 0:  # a call whose answer only words a message
+            assert "carried a/AGENT.md to a/AGENTS.md" in said, (stop_at, said)
+        else:
+            stopped += 1
+            assert status == 2 and "still running after 1 seconds" in said, said
+            assert _state(project) == before, stop_at
+            calls.extend([None] * stop_at)  # past the stop: this run is whole
+            assert keep_edited_retired.main(argv) == 0, stop_at
+        target = project / "a/AGENTS.md"
+        assert target.read_text() == _RULES_V2 + "Ours.\n", stop_at
+        after = _state(project)
+        del after["a/AGENTS.md"]
+        assert after == merged, stop_at
+        target.write_text(_RULES_V2, encoding="utf-8")
+        capsys.readouterr()
+    assert stopped > 30, stopped
