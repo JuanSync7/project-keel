@@ -25,8 +25,12 @@ const ENTRY = {
 test('hostile Markdown in an entry is shown without its script, handler or link target', async ({
   page,
 }) => {
-  await page.route('**/api/wiki/tree', (route) => route.fulfill({ json: [] }))
-  await page.route('**/api/wiki/node?*', (route) => route.fulfill({ json: ENTRY }))
+  // The .json paths are the snapshot a static build reads.
+  await page.route(/\/api\/wiki\/tree(\.json)?$/, (route) => route.fulfill({ json: [] }))
+  await page.route(/\/api\/wiki\/node\?/, (route) => route.fulfill({ json: ENTRY }))
+  await page.route(/\/api\/wiki\/nodes\.json$/, (route) =>
+    route.fulfill({ json: { [ENTRY.node_id]: ENTRY } }),
+  )
   await page.goto(`${base}/wiki?id=hostile`)
 
   const body = page.locator('#content .prose')
