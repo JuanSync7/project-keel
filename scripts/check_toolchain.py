@@ -3,7 +3,7 @@
 title: check_toolchain — the configured Node major, and the versions CI installs
 kind: script
 layer: n/a
-summary: Checks that the installed Node has the major version config/project.json `toolchain` asks for, before npm installs anything. The mode `versions` prints the Node and Python versions for CI to install, and `python_next` when `toolchain.python_next` is set.
+summary: Checks that the installed Node has the major version config/project.json `toolchain` asks for, before npm installs anything. The mode `versions` prints the Node and Python versions for CI to install, and `python_second` when `toolchain.python_second` is set.
 
 A wrong, absent or unreadable Node is FAILED, a refused setting is CONFIG and an
 unknown mode is USAGE. The CI step appends the printed lines to `$GITHUB_OUTPUT`, so
@@ -31,7 +31,7 @@ ROOT = os.path.dirname(_SCRIPTS)
 _KEYS = (
     ("toolchain", "node_major"),
     ("toolchain", "python"),
-    ("toolchain", "python_next"),
+    ("toolchain", "python_second"),
 )
 _NODE = ["node", "--version"]
 # `node --version` prints `v<major>.<minor>.<patch>`, a pre-release or build
@@ -58,7 +58,7 @@ def _parse(argv):
         "mode",
         choices=("node", "versions"),
         help="node: refuse a Node whose major is not toolchain.node_major; "
-        "versions: print node=<major>, python=<version>, and python_next=<version> when set for $GITHUB_OUTPUT.",
+        "versions: print node=<major>, python=<version>, and python_second=<version> when set for $GITHUB_OUTPUT.",
     )
     parser.add_argument(
         "--python",
@@ -132,7 +132,7 @@ def main(argv=None, runner=None, loaded=None):
     if args.mode == "versions":
         sys.stdout.write("node=%d\npython=%s\n" % (major, python))
         if values[_KEYS[2]] is not None:
-            sys.stdout.write("python_next=%s\n" % values[_KEYS[2]])
+            sys.stdout.write("python_second=%s\n" % values[_KEYS[2]])
         return ExitCode.OK
     return _node(major, _run if runner is None else runner)
 

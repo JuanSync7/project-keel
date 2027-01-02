@@ -3,7 +3,7 @@
 # Dockerfile.dockerignore decides what this file can copy; README.md says how to run it.
 # tests/integration/test_container_image.py starts what this file copies and asks the
 # HEALTHCHECK; the release and the port are config/project.json's.
-FROM python:3.11-slim
+FROM python:3.14-slim
 
 # Without it Python holds back the request log until a buffer is full.
 ENV PYTHONUNBUFFERED=1

@@ -301,7 +301,10 @@
       "/reference_fragments/sets": {
         "reason": "Keel assembles its two references from template-only fragments; generated projects edit the assembled Markdown by hand and list no fragment sets."
       },
-      "/toolchain/python_next": {
+      "/toolchain/python": {
+        "reason": "Keel's own CI runs on a newer release; a generated project's is its copier answer toolchain_python, whose default is a release Keel's whole suite also runs on."
+      },
+      "/toolchain/python_second": {
         "reason": "Keel tests its suite on a second Python release in its own workflow; generated projects ship no such workflow and name no second release."
       },
       "/shell/no_scripts": {
@@ -797,8 +800,8 @@
     "_comment": "The Node, Python and runner versions CI uses. See `toolchain.*` in docs/reference/settings.md.",
 
     "node_major": 24,
-    "python": "3.11",
-    "python_next": "3.14",
+    "python": "3.14",
+    "python_second": "3.11",
     "runner_images": ["ubuntu-24.04"]
   },
   "venv": {

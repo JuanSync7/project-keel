@@ -29,7 +29,7 @@ dependencies = []
 # the corpus re-linted at the new version — and move .pre-commit-config.yaml's rev
 # in the same change (tests/integration/test_gate_scope.py pins the two together).
 dev = [
-  "pytest>=7.3",
+  "pytest>=7.3.2",
   "pytest-cov",
   # `make test` and `make test-ship` use config/project.json tests.workers workers
   # (`-n auto`, answered by tests/conftest.py: by default one for each CPU), with work stealing (`--dist worksteal`).
@@ -224,6 +224,8 @@ files = ["src", "models", "demo", "agents", "evals"]
 # would make its app.py a top-level `app` and collide with src/app/.
 explicit_package_bases = true
 mypy_path = ["src"]
+# The floor, whatever release runs mypy: an API newer than it is a type error.
+python_version = "3.10"
 strict = true                  # the whole strict set (implies no_implicit_optional, disallow_any_generics, warn_return_any, warn_unused_ignores, disallow_untyped_defs, ...)
 warn_unreachable = true        # not in --strict: flag code mypy proves can never run
 

@@ -1,0 +1,4 @@
+- **The `dev` extra asks for pytest 7.3.2 or newer.** pytest 7.3.0 and 7.3.1, which
+  `pytest>=7.3` allowed, stop at their first test module on Python 3.14. An
+  environment that holds one of them fails `make check-venv` after the update: run
+  its install command again.

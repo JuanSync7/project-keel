@@ -2512,20 +2512,20 @@ def test_no_path_setting_accepts_a_nul_byte():
 
 
 @pytest.mark.parametrize("value", [None, "3.14", "3.14.2", "4.0"])
-def test_python_next_accepts_null_or_a_dotted_release(value):
-    path = ("toolchain", "python_next")
+def test_python_second_accepts_null_or_a_dotted_release(value):
+    path = ("toolchain", "python_second")
     row = config_loader.rows(path)
     assert row[0].default is None
-    got = resolve({"toolchain": {"python_next": value}}, row, _WHERE)
+    got = resolve({"toolchain": {"python_second": value}}, row, _WHERE)
     assert got[path] == value
     assert resolve({"toolchain": {}}, row, _WHERE)[path] is None
 
 
 @pytest.mark.parametrize("value", ["", "3", "3.x", "3.14.0.1", "3.１４", 314, False])
-def test_python_next_refuses_values_that_are_not_dotted_releases(value):
-    with pytest.raises(ConfigError, match="toolchain.python_next"):
+def test_python_second_refuses_values_that_are_not_dotted_releases(value):
+    with pytest.raises(ConfigError, match="toolchain.python_second"):
         resolve(
-            {"toolchain": {"python_next": value}},
-            config_loader.rows(("toolchain", "python_next")),
+            {"toolchain": {"python_second": value}},
+            config_loader.rows(("toolchain", "python_second")),
             _WHERE,
         )

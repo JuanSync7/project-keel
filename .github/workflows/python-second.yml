@@ -1,9 +1,9 @@
-name: python-next
+name: python-second
 # Keel's suite on a second Python release, config/project.json
-# `toolchain.python_next`, to expose interpreter differences. Dealt over several
+# `toolchain.python_second`: an older one keel still supports. Dealt over several
 # jobs as suite-shards.yml deals it, because one job ran into GitHub's six-hour
 # limit. Keel-only (copier.yml `_exclude`).
-# tests/integration/test_python_next_wiring.py holds this file to suite-shards.yml.
+# tests/integration/test_python_second_wiring.py holds this file to suite-shards.yml.
 # Pushes are limited to main, so a pull request branch does not run it twice.
 on:
   pull_request:
@@ -30,14 +30,14 @@ jobs:
     # Ends a hung step before GitHub's own six hours.
     timeout-minutes: 120
     steps:
-      # Everything up to the run is suite-shards.yml's own setup, on the newer release.
+      # Everything up to the run is suite-shards.yml's own setup, on the other release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { fetch-depth: 0, persist-credentials: false }
       - id: toolchain
         run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "${{ steps.toolchain.outputs.python_next }}"
+          python-version: "${{ steps.toolchain.outputs.python_second }}"
           cache: pip
           cache-dependency-path: pyproject.toml
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -55,7 +55,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: python-next-shard-${{ matrix.shard }}
+          name: python-second-shard-${{ matrix.shard }}
           path: shard-${{ matrix.shard }}.json
           if-no-files-found: error
           # A re-run of one failed shard replaces its own record.
@@ -64,7 +64,7 @@ jobs:
   # `always()`, because GitHub counts a skipped check as passed: it runs and
   # fails when a shard failed, was cancelled or never ran. Its name is not
   # `suite`, so a required check of that name is never met by this release.
-  suite-next:
+  suite-second:
     needs: [shard]
     if: always()
     runs-on: ubuntu-24.04
@@ -78,7 +78,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: python-next-shard-*
+          pattern: python-second-shard-*
           path: shards
           merge-multiple: true
       - run: python3 tests/suite_shards.py judge shards

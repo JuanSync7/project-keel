@@ -53,7 +53,7 @@ host), so the checks split in two:
   dependencies: `check_structure.py`. It never uses
   f-strings/`from __future__ import annotations`, so it parses under 3.6.
 - **Project-interpreter (≥3.10 / app deps)** — the corpus jobs (need ≥3.7) and
-  the contract checks (need FastAPI/pydantic). They run in **CI** (Python 3.11)
+  the contract checks (need FastAPI/pydantic). They run in **CI** (`toolchain.python`)
   and locally under your venv. The `derived-files` commit hook
   uses `scripts/project_python.py` to select the project venv before importing
   those dependencies. A contract check that cannot run (FastAPI or
@@ -1533,7 +1533,7 @@ config/project.json `toolchain`, and three checks hold the tree to it:
   or prints no `v<major>.<minor>.<patch>`. `make fe-install` runs it before
   any `npm install`, and only when the Makefile's `FE_APPS` names an app.
   `scripts/check_toolchain.py versions` prints `node=<toolchain.node_major>`
-  and `python=<toolchain.python>`, plus `python_next=<toolchain.python_next>`
+  and `python=<toolchain.python>`, plus `python_second=<toolchain.python_second>`
   only when set; every workflow job that installs either
   runs it first as the step with id `toolchain`, appending to
   `$GITHUB_OUTPUT`.
@@ -1542,15 +1542,16 @@ config/project.json `toolchain`, and three checks hold the tree to it:
   moves under the project, is refused there by the loader), a setup-node or
   setup-python step whose version is not `${{ steps.toolchain.outputs.node }}`
   or, for Python, `${{ steps.toolchain.outputs.python }}` or
-  `${{ steps.toolchain.outputs.python_next }}` from an earlier `toolchain` step
+  `${{ steps.toolchain.outputs.python_second }}` from an earlier `toolchain` step
   of the same job, a `toolchain.python` below `layers.backend.python` or
   `pyproject.toml` `requires-python` (judged by `packaging`, the specifier
   library pytest depends on), and an `fe-install` recipe that reaches
   `npm install` before the Node check; it then runs `make fe-install` in a
   scratch copy against a stub `node` of the wrong major and of the configured
   one, and holds that the first never reaches npm.
-  A set `toolchain.python_next` satisfies both Python constraints and is newer
-  than `toolchain.python`. At least one GitHub workflow installs it when set, and
+  A set `toolchain.python_second` satisfies both Python constraints and names
+  another MAJOR.MINOR than `toolchain.python`, older or newer. At least one GitHub
+  workflow installs it when set, and
   keel's GitLab adapter has no such job; an
   installer reading its output while the key is null fails the gate.
   Null means no second release is tested.

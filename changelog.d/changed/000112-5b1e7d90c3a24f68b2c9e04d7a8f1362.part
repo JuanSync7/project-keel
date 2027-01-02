@@ -1,0 +1,10 @@
+- **Python 3.14 is the release keel's own CI runs on.** `toolchain.python` is 3.14 in
+  keel, so the gates, the whole suite, the LangGraph tests, the site, the canary and
+  keel's own container image use it. Each pull request also runs the whole suite on
+  3.11 (`toolchain.python_second`, which an unreleased template named `python_next`),
+  and the weekly run keeps the unit tests and the gates' proofs on 3.10, the oldest
+  Python keel supports. Keel's `make typecheck` judges for 3.10 on every release. A
+  generated project does not change: the `toolchain_python` question still offers
+  3.11, and an update keeps the recorded answer. If your `config/project.json` has
+  `toolchain.python_next`, delete the key, or rename it when your own workflow reads
+  it.

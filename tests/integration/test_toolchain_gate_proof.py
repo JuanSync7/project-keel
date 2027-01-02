@@ -14,11 +14,11 @@ from test_toolchain_gate import (
     _expression,
     _floors,
     _toolchain,
-    next_python_faults,
-    next_workflow_faults,
     python_faults,
     recipe_faults,
     runner_faults,
+    second_python_faults,
+    second_workflow_faults,
     setup_faults,
 )
 
@@ -81,7 +81,7 @@ def test_a_setup_step_without_its_toolchain_source_is_reported():
     assert setup_faults(job(fed, toolchain))[1], "a setup before its source passed"
     assert setup_faults(job(fed))[1], "a setup with no toolchain step passed"
     assert setup_faults(job(toolchain, fed)) == (1, [])
-    for output in ("python", "python_next"):
+    for output in ("python", "python_second"):
         python = {
             "uses": "actions/setup-python@v6",
             "with": {"python-version": _expression(output)},
@@ -109,29 +109,32 @@ def test_an_install_before_the_node_check_is_reported():
 
 def test_a_second_release_outside_the_floors_is_reported():
     floors = _floors()
-    assert next_python_faults("3.11", None, floors) == []
-    assert next_python_faults("3.11", "3.14", [("backend", ">=3.10,<3.14")])
-    assert next_python_faults("3.11", "3.14", [("requires-python", ">=3.15")])
-    for value in ("3.10", "3.11", "3.11.0"):
-        assert next_python_faults("3.11", value, floors)
-    assert next_python_faults("3.11", "3.14", [])
-    assert next_python_faults("3.9", "3.10", [("backend", ">=3.10")]) == []
+    assert second_python_faults("3.11", None, floors) == []
+    assert second_python_faults("3.11", "3.14", [("backend", ">=3.10,<3.14")])
+    assert second_python_faults("3.11", "3.14", [("requires-python", ">=3.15")])
+    assert second_python_faults("3.14", "3.11", [("backend", ">=3.12")])
+    for value in ("3.11", "3.11.0", "3.11.9"):
+        assert second_python_faults("3.11", value, floors)
+    for value in ("3.10", "3.14"):
+        assert second_python_faults("3.11", value, floors) == []
+    assert second_python_faults("3.11", "3.14", [])
+    assert second_python_faults("3.9", "3.10", [("backend", ">=3.10")]) == []
 
 
 def test_a_release_and_its_installer_configured_apart_are_reported():
     installer = {
         "uses": "actions/setup-python@v6",
-        "with": {"python-version": _expression("python_next")},
+        "with": {"python-version": _expression("python_second")},
     }
     installing = {"w.yml": {"jobs": {"test": {"steps": [installer]}}}}
     absent = {"w.yml": {"jobs": {"test": {"steps": []}}}}
-    assert next_workflow_faults(installing, None)
-    assert next_workflow_faults(absent, "3.14")
-    assert next_workflow_faults({}, None)
+    assert second_workflow_faults(installing, None)
+    assert second_workflow_faults(absent, "3.14")
+    assert second_workflow_faults({}, None)
     # A project that chose GitLab alone ships no workflow: only a release set
     # with nothing to install it is a fault there.
-    assert next_workflow_faults({}, None, may_ship_none=True) == []
-    assert next_workflow_faults({}, "3.14", may_ship_none=True)
-    assert next_workflow_faults(installing, None, may_ship_none=True)
-    assert next_workflow_faults(installing, "3.14") == []
-    assert next_workflow_faults(absent, None) == []
+    assert second_workflow_faults({}, None, may_ship_none=True) == []
+    assert second_workflow_faults({}, "3.14", may_ship_none=True)
+    assert second_workflow_faults(installing, None, may_ship_none=True)
+    assert second_workflow_faults(installing, "3.14") == []
+    assert second_workflow_faults(absent, None) == []

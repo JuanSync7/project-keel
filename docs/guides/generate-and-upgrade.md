@@ -231,8 +231,8 @@ exactly the files this judgment says arrive.
 | `tests/suite_shards.py` | never | deals out keel's suite for that workflow |
 | `tests/integration/test_suite_shards.py` | never | a test of that workflow |
 | `tests/integration/test_corpus_ranking.py` | never | asks keel's own corpus questions about keel |
-| `tests/integration/test_python_next_wiring.py` | never | a test of keel's additional Python release job |
-| `.github/workflows/python-next.yml` | never | keel's release coverage; generated projects choose their own |
+| `tests/integration/test_python_second_wiring.py` | never | a test of keel's additional Python release job |
+| `.github/workflows/python-second.yml` | never | keel's release coverage; generated projects choose their own |
 | `.github/workflows/commit-hooks.yml` | never | sets up a clone of keel and runs every commit hook; a project's `ci.yml` runs the same checks through `make` |
 | `tests/integration/test_commit_hooks_workflow.py` | never | a test of that workflow |
 | `.github/dependabot.yml` | never | raises keel's workflow action commits; yours arrive with `copier update`, and a bot raising the same lines would make each update conflict |

@@ -643,10 +643,10 @@ version rather than a bare commit:
 - `config/project.json` `e2e.apps` declares an HTTP app beyond a transport's own (a second FastAPI app, an MCP server's HTTP mode) as a name, the directory its module is imported from (a link that leads outside the project is refused), its `module:attribute` (its module must be found under that directory: a name that clashes with an already imported module such as `json` is refused), a `factory` flag and a `kind`, the deriver that reads its routes (`fastapi-openapi` is the only one; any other word is refused). `tests/integration/test_e2e_coverage.py` derives its operations from the app's OpenAPI document under that name, as `<name> <METHOD> <path>`, and fails one that no `@pytest.mark.endpoint` scenario names or `e2e.exempt` excuses. A declared app is never skipped: a missing framework, a missing directory or a module that fails to import fails the gate naming the app, the cause and the fix. The key is optional and defaults to no apps, so a project that does not declare one changes nothing.
 - BREAKING for a package whose `__all__` lists a name that the module does not bind. `scripts/standard_checks.py` judges the `__all__` rule from the syntax tree on any repository root, with `--root DIR` and `--roots DIR...` and no `config/project.json` needed. It exits 13 when it finds nothing to judge and when a folder or `__init__.py` it cannot read is left unjudged, and 1 when a file fails. `check_C` calls the same function, so it no longer finds `__all__` by substring: a comment or a string that holds the word fails it, as do an `__all__` that is computed or not a list or tuple of string literals, and one that lists a name twice. A name passes when an import, def, class or assignment with a value binds it in the module body or in an `if`, `try` or `with` block there, including `if TYPE_CHECKING:` and `except ImportError: x = None`, or a module-level `__getattr__` serves it, and nothing can unbind it; a submodule file or folder beside the `__init__.py` passes too. A name that nothing in the module binds fails as "does not bind". These newly fail as "cannot be judged", each with its line, because the tree cannot show the name bound on every path (fix: bind the name by a plain top-level statement, or remove it from `__all__`): a name bound only by a loop, a `match`, a `with` target or a walrus, or by a function that says `global`; and a name that is the target of a `del` or of `except ... as`. A name only a star import may supply is a warning, not an error. An arbitrary namespace edit can remove a name, so when the module holds one every listed name, plainly bound or not, cannot be judged, with the line of the edit and the fix of removing the dynamic namespace edit or keeping the `__init__.py` free of it: any reference to `exec`, `eval`, `globals`, `vars` or `locals` at any depth, in a def or class body too, and a store, delete or method call, a `setattr` or a `delattr` on `sys.modules` or a module taken from it. `__all__` itself is judged only when the name occurs exactly once in the module, at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function or lambda, a comprehension, a parameter or a local of that name, a `global` or `nonlocal` line, an import or def of it) cannot be judged, with its line and the fix of writing it once as one literal, so a local named `__all__` is not told from the module's.
 - **A second Python release tests keel's suite.** The keel-only GitHub
-  `python-next` workflow tests Python 3.14 on pull requests and pushes to main.
-  `toolchain.python_next` is optional and defaults to null in generated projects;
-  the toolchain gate requires a newer compatible release and a matching installer.
-
+  `python-second` workflow tests another Python release on pull requests and pushes
+  to main. `toolchain.python_second` names it, is optional and is null in generated
+  projects; the toolchain gate requires a compatible release of another MAJOR.MINOR
+  than `toolchain.python` and a matching installer.
 - **Recorded optional surfaces** — `optional_surfaces` keeps container labels by default and lets a project decline them through Copier; matching exclusions, document conditions and keep-edited retirement preserve that answer across updates. Retirement judges top-level directories before removing files, removes labels last only after other removals succeed, and restores missing HEAD labels with their saved bytes and mode whenever any project file, edited label, link or unreadable file stays. Existing files and links are never overwritten, labels HEAD lacks are not invented, and failed restorations are reported. Nested paths retain per-file pruning and reruns preserve the tree. Copier validates the available choices. The showcase directs projects to record their selection through Copier. Wiki and evals remain required pending changes to their corpus and configuration contracts. See [Generate and upgrade](../guides/generate-and-upgrade.md#optional-surfaces).
 - **`make check` refuses a leftover merge-conflict marker.** `copier update`
   exits 0 after it leaves conflicts, and the gate passed a tree that still held
@@ -1522,6 +1522,16 @@ version rather than a bare commit:
   run that is the prompt alone, without the `[dry-run]` line, which
   `scripts/hooks/on_stop_triage.py` still prints. The prompt moved to
   `agents/triage/prompt.md`, and the words sent to a model are the same.
+- **Python 3.14 is the release keel's own CI runs on.** `toolchain.python` is 3.14 in
+  keel, so the gates, the whole suite, the LangGraph tests, the site, the canary and
+  keel's own container image use it. Each pull request also runs the whole suite on
+  3.11 (`toolchain.python_second`, which an unreleased template named `python_next`),
+  and the weekly run keeps the unit tests and the gates' proofs on 3.10, the oldest
+  Python keel supports. Keel's `make typecheck` judges for 3.10 on every release. A
+  generated project does not change: the `toolchain_python` question still offers
+  3.11, and an update keeps the recorded answer. If your `config/project.json` has
+  `toolchain.python_next`, delete the key, or rename it when your own workflow reads
+  it.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -2801,6 +2811,10 @@ version rather than a bare commit:
   `pyproject.toml` names all of `.agents/`. In keel's own repository a `commit-hooks`
   workflow sets up a new clone and runs every hook over every file, which is how it
   was found.
+- **The `dev` extra asks for pytest 7.3.2 or newer.** pytest 7.3.0 and 7.3.1, which
+  `pytest>=7.3` allowed, stop at their first test module on Python 3.14. An
+  environment that holds one of them fails `make check-venv` after the update: run
+  its install command again.
 - **A git that never answers no longer holds a hook or a `copier update` job for ever.**
   `scripts/project_python.py`, which starts the hooks, and the jobs
   `keep_edited_retired.py`, `declare_no_app.py`, `resolve_stamp_conflicts.py` and
