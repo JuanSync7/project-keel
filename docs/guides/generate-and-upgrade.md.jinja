@@ -945,6 +945,10 @@ replaces them. If you added rules of your own, expect one large conflict:
 2. Add your own rules again under it. `git show HEAD:AGENTS.md` prints your old file.
 3. `git add AGENTS.md`.
 
+In a project whose rules file was still `AGENT.md`, git has no side to check out and step
+1 fails. Delete the lines from `<<<<<<<` to `=======`, and the `>>>>>>>` line; your old
+file is `git show HEAD:AGENT.md`.
+
 Keeping your side leaves the old rules beside the new ones, and an agent reads both.
 `CONTRIBUTING.md` opens with a new section and its numbered steps are now a table, so
 steps you edited there conflict the same way.
