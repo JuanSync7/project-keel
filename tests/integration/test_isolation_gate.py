@@ -273,7 +273,9 @@ def test_the_worker_count_is_tests_workers(tmp_path, workers):
     assert _created(out) == (workers or None), out[-3000:]
 
 
-def test_auto_starts_a_worker_for_each_cpu_and_says_why(tmp_path):
+def test_auto_starts_a_worker_for_each_cpu_and_says_why(tmp_path, monkeypatch):
+    # Beside this suite's own workers it would start its share of them instead.
+    monkeypatch.delenv("PYTEST_XDIST_WORKER_COUNT", raising=False)
     root = _project(tmp_path, ["reach"], workers="auto")
     code, out, _ = _run(tmp_path, root, *_WORKERS, "-k", "inside")
     cpus, why = launch.usable_cpus()
