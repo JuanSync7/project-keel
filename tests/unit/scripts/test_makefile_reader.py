@@ -17,17 +17,17 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import child_env  # noqa: E402
-import makefile_reader  # noqa: E402
-from jobs import conflict_guard  # noqa: E402
+import check_structure as cs
+import child_env
+import makefile_reader
+from jobs import conflict_guard
 
 pytestmark = pytest.mark.unit
 
 _TEXT = "all: lint ## [local] everything\n\t$(MAKE) test\n\nlint:\n\truff check\n"
 
 
-def test_rules_and_the_goals_they_run_come_from_text_alone():
+def test_rules_and_the_goals_they_run_come_from_text_alone() -> None:
     rules = makefile_reader.make_target_rules(_TEXT)
     assert [(r.target, list(r.prereqs)) for r in rules] == [
         ("all", ["lint"]),
@@ -38,18 +38,18 @@ def test_rules_and_the_goals_they_run_come_from_text_alone():
     ]
 
 
-def test_a_rule_it_cannot_read_is_handed_back():
-    unmodelled = []
+def test_a_rule_it_cannot_read_is_handed_back() -> None:
+    unmodelled: list[tuple[int, str, str]] = []
     makefile_reader.make_target_rules("helper: ; rm -rf out\n", unmodelled=unmodelled)
     assert unmodelled == [(1, "inline", "helper")]
 
 
-def test_the_structure_check_hands_on_the_same_objects():
+def test_the_structure_check_hands_on_the_same_objects() -> None:
     for name in ("make_target_rules", "MakeRule", "_recursions", "_logical_lines"):
         assert getattr(cs, name) is getattr(makefile_reader, name), name
 
 
-def test_the_reader_reaches_no_check_structure():
+def test_the_reader_reaches_no_check_structure() -> None:
     closure = conflict_guard.job_closure(
         str(_ROOT / "scripts/makefile_reader.py"), str(_ROOT)
     )
@@ -58,7 +58,7 @@ def test_the_reader_reaches_no_check_structure():
     assert "check_structure.py" not in names
 
 
-def test_it_imports_alone_and_prints_nothing(tmp_path):
+def test_it_imports_alone_and_prints_nothing(tmp_path: Path) -> None:
     done = subprocess.run(
         [sys.executable, "-c", "import makefile_reader"],
         cwd=str(tmp_path),

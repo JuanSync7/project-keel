@@ -21,18 +21,18 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import declare_no_app  # noqa: E402
-import finish_update  # noqa: E402
-import git_tree  # noqa: E402
-import keep_edited_retired  # noqa: E402
-import resolve_stamp_conflicts  # noqa: E402
-import review_docs  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+import corpus_level
+import declare_no_app
+import finish_update
+import git_tree
+import keep_edited_retired
+import resolve_stamp_conflicts
+import review_docs
+from child_env import build_child_env
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 

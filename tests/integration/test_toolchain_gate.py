@@ -30,8 +30,8 @@ import optional_deps
 
 yaml = optional_deps.importorskip("yaml", extra="template")
 # packaging is pytest's own dependency, so wherever this suite runs it is there.
-from packaging.specifiers import SpecifierSet  # noqa: E402
-from packaging.version import Version  # noqa: E402
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 
 try:
     import tomllib
@@ -41,9 +41,9 @@ except ModuleNotFoundError:  # before 3.11; pytest itself depends on tomli there
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import check_structure as cs
+import config_loader
+from child_env import build_child_env
 
 pytestmark = pytest.mark.integration
 

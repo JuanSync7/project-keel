@@ -43,8 +43,8 @@ yaml = optional_deps.importorskip("yaml", extra="template")
 plumbum = optional_deps.importorskip("plumbum", extra="template")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "jobs"))
 
-import conflict_guard  # noqa: E402
-import review_docs  # noqa: E402
+import conflict_guard
+import review_docs
 
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [

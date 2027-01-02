@@ -14,13 +14,13 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 
-from test_change_comment_gate import (  # noqa: E402
+from test_change_comment_gate import (
     _BLOCK,
     change_findings,
     opening_phrase,
 )
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

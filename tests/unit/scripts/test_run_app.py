@@ -18,8 +18,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import run_app  # noqa: E402
-from exit_codes import ExitCode, PassedThrough  # noqa: E402
+import run_app
+from exit_codes import ExitCode, PassedThrough
 
 pytestmark = pytest.mark.unit
 

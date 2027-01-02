@@ -24,7 +24,7 @@ import makefile_copy
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import run_make_target as rmt  # noqa: E402
+import run_make_target as rmt
 
 pytestmark = [
     pytest.mark.integration,

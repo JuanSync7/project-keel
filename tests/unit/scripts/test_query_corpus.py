@@ -21,9 +21,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import query_corpus as qc  # noqa: E402
+import query_corpus as qc
 
-import reclassify  # noqa: E402
+import reclassify
 
 pytestmark = pytest.mark.unit
 

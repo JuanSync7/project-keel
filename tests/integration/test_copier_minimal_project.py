@@ -30,10 +30,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import record_shipped_targets as shipped  # noqa: E402
-import test_make_target_effects as effects  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import check_structure as cs
+import record_shipped_targets as shipped
+import test_make_target_effects as effects
+from child_env import build_child_env
 
 pytestmark = [
     pytest.mark.integration,

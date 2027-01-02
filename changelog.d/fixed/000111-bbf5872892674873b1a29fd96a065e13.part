@@ -1,0 +1,5 @@
+- **The two advisory scanners walk what the gate walks.** `make advise`
+  (`scripts/check_generic.py`, `scripts/check_practices.py`) kept a skip list of
+  its own, shorter than `check_structure.py`'s, so it read files under build and
+  cache directories the gate leaves out. Both take the gate's walk. A folder whose
+  name starts with a dot is skipped only when that walk skips it.

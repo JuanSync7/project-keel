@@ -22,10 +22,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import build_corpus as bc  # noqa: E402
-import check_corpus as cc  # noqa: E402
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
+import build_corpus as bc
+import check_corpus as cc
+import check_structure as cs
+import config_loader
 
 pytestmark = pytest.mark.unit
 

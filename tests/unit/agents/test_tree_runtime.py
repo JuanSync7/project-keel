@@ -19,14 +19,14 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents import gated_edits  # noqa: E402
-from agents.doc_reviewer import review  # noqa: E402
-from agents.index_enforcer import enforce  # noqa: E402
-from agents.practice_refactor import refactor  # noqa: E402
-from agents.tree_runtime import runtime_for  # noqa: E402
-from agents.wiki_navigator import answer  # noqa: E402
-from runtimes import READ_ONLY, Edge, Plan, Step, get_runtime  # noqa: E402
-from scripts import config_loader  # noqa: E402
+from agents import gated_edits
+from agents.doc_reviewer import review
+from agents.index_enforcer import enforce
+from agents.practice_refactor import refactor
+from agents.tree_runtime import runtime_for
+from agents.wiki_navigator import answer
+from runtimes import READ_ONLY, Edge, Plan, Step, get_runtime
+from scripts import config_loader
 
 pytestmark = pytest.mark.unit
 

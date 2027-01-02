@@ -15,7 +15,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from scripts import config_loader  # noqa: E402
+from scripts import config_loader
 
 pytestmark = pytest.mark.unit
 

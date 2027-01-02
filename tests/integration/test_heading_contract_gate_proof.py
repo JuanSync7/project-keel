@@ -17,11 +17,11 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
-from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
-from test_heading_contract_gate import (  # noqa: E402
+import check_structure as cs
+import config_loader
+import expiring_tier
+from document_kinds_data import DOCUMENT_KINDS
+from test_heading_contract_gate import (
     _findings,
     _skeleton,
 )

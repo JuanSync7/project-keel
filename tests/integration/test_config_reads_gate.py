@@ -31,13 +31,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import child_env_copy  # noqa: E402
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
-import shell_gate  # noqa: E402
+import check_structure as cs
+import child_env_copy
+import config_loader
+import expiring_tier
+import shell_gate
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

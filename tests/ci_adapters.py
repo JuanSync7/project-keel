@@ -38,7 +38,9 @@ holds its reading of the GitLab twin equal to what YAML reads. A GitLab `NAME=va
 prefix reaches only the command on its own line, so a line of nothing else is a fault.
 
 workflow_faults judges every workflow present for write permissions and unpinned
-references. Platform actions may use major tags and local references are allowed.
+references. Local references are allowed, and so are platform actions on a major tag:
+a project's own workflows are its own, and the ones keel ships are held to commits by
+test_ci_pipeline_gate_proof.py.
 """
 
 import json
@@ -55,7 +57,7 @@ _SCRIPTS = str(_ROOT / "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
+import config_loader
 
 CONFIG = Path("config") / "project.json"
 ANSWERS = Path(".copier-answers.yml")
@@ -66,13 +68,16 @@ ANSWERS = Path(".copier-answers.yml")
 GITHUB_CONSTANTS = {
     "name": "ci",
     "setup_steps": [
-        {"uses": "actions/checkout@v7", "with": {"fetch-depth": 0}},
+        {
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {"fetch-depth": 0, "persist-credentials": False},
+        },
         {
             "id": "toolchain",
             "run": 'python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"',
         },
         {
-            "uses": "actions/setup-python@v6",
+            "uses": "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
             "with": {
                 "python-version": "${{ steps.toolchain.outputs.python }}",
                 "cache": "pip",
@@ -80,7 +85,7 @@ GITHUB_CONSTANTS = {
             },
         },
         {
-            "uses": "actions/setup-node@v6",
+            "uses": "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
             "with": {"node-version": "${{ steps.toolchain.outputs.node }}"},
         },
     ],
@@ -544,8 +549,9 @@ def github_document(root):
     }
 
 
-def workflow_faults(root: Path) -> list[str]:
-    """Name unsafe permissions and unpinned action/workflow references.
+def workflow_faults(root: Path, *, platform_tags: bool = True) -> list[str]:
+    """Name unsafe permissions and unpinned action/workflow references; without
+    *platform_tags*, an `actions/<repo>` reference on a tag is unpinned too.
 
     Optional workflows need not exist, but an empty workflow set in the
     template is a fault.
@@ -620,7 +626,7 @@ def workflow_faults(root: Path) -> list[str]:
             value = reference.value
             if value.startswith("./"):
                 continue
-            platform = _PLATFORM_ACTION.fullmatch(value)
+            platform = platform_tags and _PLATFORM_ACTION.fullmatch(value)
             image = _PINNED_IMAGE.fullmatch(value)
             pinned = _PINNED_ACTION.fullmatch(value)
             tail = (

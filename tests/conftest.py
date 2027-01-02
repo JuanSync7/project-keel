@@ -37,8 +37,8 @@ import selection_guard
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import config_loader
+from child_env import build_child_env
 
 # Test scratch, at import: before pytest makes its basetemp (from
 # tempfile.gettempdir()), before the hermetic git directory below and the

@@ -30,7 +30,7 @@ plumbum = optional_deps.importorskip("plumbum", extra="template")
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 pytestmark = [
     pytest.mark.integration,

@@ -13,7 +13,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 
-from test_makefile_docs_gate import (  # noqa: E402
+from test_makefile_docs_gate import (
     _frozen_record,
     _runs_workers,
     _verify_goal_lists,

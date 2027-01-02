@@ -19,9 +19,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "mcp"))
 
-import action_server  # noqa: E402
-from protocol import handle_message  # noqa: E402
-from scripts.jobs import rebuild_index as index_job  # noqa: E402
+import action_server
+from protocol import handle_message
+from scripts.jobs import rebuild_index as index_job
 
 pytestmark = pytest.mark.unit
 

@@ -25,7 +25,7 @@ from typing import IO, Any, BinaryIO, Callable, Optional, Tuple
 # `scripts.resource_limits` whichever directory started the server.
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(1, str(_ROOT))
-from scripts import config_loader, resource_limits  # noqa: E402
+from scripts import config_loader, resource_limits
 
 __all__ = [
     "InvalidSchema",

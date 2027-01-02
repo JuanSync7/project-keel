@@ -16,13 +16,13 @@ import posixpath
 import re
 import shlex
 import sys
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from markdown_reader import _once  # noqa: E402
+from markdown_reader import _once
 
 _MAKE_ASSIGN = re.compile(
     r"^ *(?:(?:export|override) +)*([A-Za-z_][A-Za-z0-9_]*)\s*(:::=|::=|[:?+!]?=)\s*(.*?)\s*$",
@@ -124,7 +124,7 @@ _ASSIGNS = "KEELASSIGNS"
 # Programs that run the command in their own arguments: the options that take a
 # value, the options that take none, and how many operands come before it. An
 # option in neither list leaves the command unread, which a caller refuses.
-_WRAPPERS = {
+_WRAPPERS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...], int]] = {
     "builtin": ((), (), 0),
     "command": ((), ("-p",), 0),
     "doas": (("-u",), ("-n",), 0),
@@ -146,7 +146,7 @@ _WRAPPERS = {
         ("-v", "--verbose", "--foreground", "--preserve-status"),
         1,
     ),
-}  # type: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...], int]]
+}
 
 
 def _shell_operators(token):
@@ -177,7 +177,7 @@ def _shell_operators(token):
     return found
 
 
-def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
+def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:  # noqa: C901
     """Return shell command argv lists and whether every part was understood.
 
     Make references stay whole while shell substitutions and command-string
@@ -186,7 +186,7 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
     """
     commands = []  # type: List[List[str]]
     complete = True
-    make_variables = {}  # type: Dict[str, str]
+    make_variables: Dict[str, str] = {}
 
     def make_reference(match: Any) -> str:
         key = "KEELMAKEVARIABLE%dTOKEN" % len(make_variables)
@@ -200,15 +200,15 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
             word = word.replace(key, value)
         return word
 
-    def parse(source: str, depth: int = 0) -> None:
+    def parse(source: str, depth: int = 0) -> None:  # noqa: C901
         nonlocal complete
         if depth > 64:
             complete = False
             return
         source = source.lstrip("\t ").lstrip("@-+").lstrip()
         masked = []  # type: List[str]
-        substitutions = {}  # type: Dict[str, str]
-        quote = None  # type: Optional[str]
+        substitutions: Dict[str, str] = {}
+        quote: Optional[str] = None
         i, word_start = 0, True
 
         def protect(value: str) -> str:
@@ -252,7 +252,7 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
                 tick = ch == "`"
                 start = i + (1 if tick else 2)
                 end, level = start, 1
-                inner_quote = None  # type: Optional[str]
+                inner_quote: Optional[str] = None
                 closer = "`" if tick else ("}" if opening == "${" else ")")
                 while end < len(source) and level:
                     char = source[end]
@@ -648,7 +648,7 @@ def _make_arguments(text, opening, most=0):
     return found + [text[start:]]
 
 
-def _make_readings(source, variables):
+def _make_readings(source, variables):  # noqa: C901
     """(texts, shell texts): every text make can hand on for *source* once its
     functions and the relevant variables are expanded, and every command a
     `$(shell ...)` in it runs. Both branches of a condition count. `$$` and a

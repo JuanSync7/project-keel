@@ -19,11 +19,11 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
-import child_env_copy  # noqa: E402
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from test_pattern_allowlist_gate import (  # noqa: E402
+import child_env_copy
+import config_loader
+import expiring_tier
+from exit_codes import ExitCode
+from test_pattern_allowlist_gate import (
     _FILE_CEILING,
     _SITE_CEILING,
     _judged,
@@ -31,8 +31,8 @@ from test_pattern_allowlist_gate import (  # noqa: E402
     reference_sites,
 )
 
-import script_copy  # noqa: E402
-import source_tree as st  # noqa: E402
+import script_copy
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

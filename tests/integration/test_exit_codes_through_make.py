@@ -24,12 +24,12 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import check_structure as cs  # noqa: E402
-import child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import check_structure as cs
+import child_env
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
-import script_copy  # noqa: E402
+import hermetic_git
+import script_copy
 
 pytestmark = pytest.mark.integration
 

@@ -27,14 +27,14 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-import scan_secrets  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from test_committed_secrets_gate import scanner_hooks  # noqa: E402
+import config_loader
+import git_tree
+import scan_secrets
+from exit_codes import ExitCode
+from test_committed_secrets_gate import scanner_hooks
 
-import hermetic_git  # noqa: E402
-import optional_deps  # noqa: E402
+import hermetic_git
+import optional_deps
 
 pytestmark = pytest.mark.integration
 

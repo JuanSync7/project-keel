@@ -20,9 +20,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
-import child_env  # noqa: E402
-import commit_subject  # noqa: E402
-from test_work_trailers import (  # noqa: E402
+import child_env
+import commit_subject
+from test_work_trailers import (
     TrailerGateError,
     _subject_failure,
     _trailer_failure,
@@ -30,7 +30,7 @@ from test_work_trailers import (  # noqa: E402
     trailer_findings,
 )
 
-from hermetic_git import git_env  # noqa: E402
+from hermetic_git import git_env
 
 pytestmark = pytest.mark.integration
 

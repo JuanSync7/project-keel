@@ -26,16 +26,16 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from test_idempotence import (  # noqa: E402
+import config_loader
+from child_env import build_child_env
+from test_idempotence import (
     _assert_second_run_changes_nothing,
     _covered_here,
     _modules_proved_here,
     _run,
 )
 
-from child_read import read_child  # noqa: E402
+from child_read import read_child
 
 pytestmark = pytest.mark.integration
 

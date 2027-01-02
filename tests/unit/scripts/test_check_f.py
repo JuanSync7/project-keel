@@ -22,7 +22,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import check_structure as cs  # noqa: E402
+import check_structure as cs
 
 pytestmark = pytest.mark.unit
 

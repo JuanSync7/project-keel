@@ -13,12 +13,12 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 
-from test_banned_api_gate import (  # noqa: E402
+from test_banned_api_gate import (
     banned_findings,
     banned_policy,
 )
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

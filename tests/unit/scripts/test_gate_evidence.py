@@ -29,10 +29,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import gate_evidence as ge  # noqa: E402
+import gate_evidence as ge
 
-import hermetic_git  # noqa: E402
-import process_state  # noqa: E402
+import hermetic_git
+import process_state
 
 pytestmark = pytest.mark.unit
 

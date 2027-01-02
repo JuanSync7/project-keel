@@ -24,7 +24,7 @@ import reclassify
 optional_deps.importorskip("fastapi", extra="transport")  # optional transport dep
 optional_deps.importorskip("httpx", extra="dev")  # backs FastAPI's TestClient
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "src"))

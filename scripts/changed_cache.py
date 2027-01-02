@@ -14,6 +14,7 @@ writes there. 3.6-safe, because the evidence writer imports it.
 import collections
 import ntpath
 import os
+from typing import Any, Callable, Mapping, Optional
 
 import agent_kit
 import child_env
@@ -202,7 +203,12 @@ def _judged_by_git(root, shaped, *, on_unverified=None):
     return accepted, refused, False
 
 
-def left_out_trees(root, manifest=None, *, on_unverified=None):
+def left_out_trees(
+    root: str,
+    manifest: Optional[Mapping[str, Any]] = None,
+    *,
+    on_unverified: Optional[Callable[[str], object]] = None,
+) -> LeftOut:
     """The one answer to which directories a walk of the checkout *root* leaves
     out: LeftOut(dirs, refused). dirs holds what `declared_trees` accepts and each
     folder scripts/agent_kit.py `intact_folders` names, a page pinned from agent-kit
@@ -213,7 +219,12 @@ def left_out_trees(root, manifest=None, *, on_unverified=None):
     return LeftOut(tuple(sorted({*declared.dirs, *pinned})), declared.refused)
 
 
-def declared_trees(root, manifest=None, *, on_unverified=None):
+def declared_trees(
+    root: str,
+    manifest: Optional[Mapping[str, Any]] = None,
+    *,
+    on_unverified: Optional[Callable[[str], object]] = None,
+) -> LeftOut:
     """The directories the manifest of *root* declares left out: LeftOut(dirs,
     refused).
 

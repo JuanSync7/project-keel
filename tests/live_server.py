@@ -37,10 +37,10 @@ _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from scripts.child_env import build_child_env  # noqa: E402
-from scripts.resource_limits import ChildSession  # noqa: E402
+import config_loader
+import git_tree
+from scripts.child_env import build_child_env
+from scripts.resource_limits import ChildSession
 
 __all__ = [
     "APP_KINDS",

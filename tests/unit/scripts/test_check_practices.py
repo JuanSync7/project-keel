@@ -15,9 +15,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_practices as cp  # noqa: E402
-import config_loader  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import check_practices as cp
+import config_loader
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 
@@ -534,3 +534,15 @@ def test_a_dataclass_imported_under_another_name_declares_slots():
         "# hot-path\n@dc(slots=True)\nclass A:\n    x: int\n"
     )
     assert cp.find_hotpath_no_slots(ast.parse(source), [2]) == []
+
+
+def test_the_advisors_walk_what_the_gate_walks(tmp_path):
+    """One list of skipped folders: a virtual environment or a coverage report
+    inside a scanned root is neither advisor's code to judge."""
+    skipped = sorted(cp.check_structure.IGNORE_DIRS)
+    assert {"venv", "htmlcov"} <= set(skipped)
+    for folder in skipped + ["kept"]:
+        (tmp_path / "src" / folder).mkdir(parents=True)
+        (tmp_path / "src" / folder / "mod.py").write_text("x = 1\n")
+    found = cp.py_files(str(tmp_path / "src"), str(tmp_path))
+    assert [cp.rel_path(path, str(tmp_path)) for path in found] == ["src/kept/mod.py"]

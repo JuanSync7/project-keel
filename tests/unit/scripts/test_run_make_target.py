@@ -43,9 +43,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import run_make_target as rmt  # noqa: E402
+import run_make_target as rmt
 
-import process_state  # noqa: E402
+import process_state
 
 pytestmark = pytest.mark.unit
 
@@ -915,10 +915,10 @@ def test_a_tree_that_cannot_be_reread_after_the_run_is_red(proj, exc):
 # (its own pid and the grandchild's) once the grandchild is ready, so a case
 # never signals a process that has not finished starting.
 
-import signal  # noqa: E402
-import subprocess  # noqa: E402
-import threading  # noqa: E402
-import time  # noqa: E402
+import signal
+import subprocess
+import threading
+import time
 
 # A grandchild that sleeps until it is ended, one that ignores SIGTERM, and one
 # that records SIGTERM and exits, as a server with a shutdown handler does.

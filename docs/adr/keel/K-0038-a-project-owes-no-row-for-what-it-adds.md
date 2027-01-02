@@ -3,20 +3,20 @@ schema: keel-doc/1
 title: "ADR-K-0038: a project owes no row, heading or trigger for what it adds"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, template, reference, readme, ci]
 summary: "keel's settings reference, feature catalogue, README headings and .gitignore rule describe keel. In the template each stays as strict as it was. In a generated project a feature, variable or flag the project added owes no row, a setting's row covers what is put inside it, the README's headings and the ignored names are the project's, and config/project.json ci_pipeline.github_on holds the events its CI starts on."
 id: docs-adr-0038-a-project-owes-no-row-for-what-it-adds
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0038: a project owes no row, heading or trigger for what it adds
 
-**Status:** proposed 2026-12-31. It narrows one line of
+**Status:** accepted 2027-01-01 by the maintainer. It narrows one line of
 [ADR-K-0033](K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md), which kept
 `tests/integration/test_ignore_patterns.py` in a project.
 

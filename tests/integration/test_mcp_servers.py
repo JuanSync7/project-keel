@@ -20,15 +20,15 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "mcp"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import action_server  # noqa: E402
-import protocol  # noqa: E402
-import qa_server  # noqa: E402
-from action_server import build_action_server  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from models import registry  # noqa: E402
-from models.fake import FakeModel  # noqa: E402
-from qa_server import build_qa_server  # noqa: E402
-from scripts import config_loader  # noqa: E402
+import action_server
+import protocol
+import qa_server
+from action_server import build_action_server
+from exit_codes import ExitCode
+from models import registry
+from models.fake import FakeModel
+from qa_server import build_qa_server
+from scripts import config_loader
 
 pytestmark = pytest.mark.integration
 

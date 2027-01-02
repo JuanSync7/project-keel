@@ -35,12 +35,12 @@ ROOT = os.path.dirname(_SCRIPTS)
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import exit_codes as _helper  # noqa: E402
-import git_tree  # noqa: E402
-import shell_gate  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
+import check_structure as cs
+import config_loader
+import exit_codes as _helper
+import git_tree
+import shell_gate
+from atomic_write import write_if_changed
 
 __all__ = [
     "BEGIN",
@@ -86,6 +86,8 @@ HELPER_SH = shell_gate.HELPER_SH
 HELPER_MODULE = "exit_codes"
 ENUM = "ExitCode"
 _REPORT, _PASSTHROUGH, _FINISH, _FAIL = "report", "passthrough", "finish", "fail"
+# What the helper returns for an argparse exit: OK after --help, else USAGE.
+_REFUSED_ARGUMENTS, _ARGUMENT_CODES = "refused_arguments", ("OK", "USAGE")
 # The keyword `report` and `fail` take their code under.
 _CODE = "code"
 # Statements that bind their own name, and the `match` patterns that capture
@@ -526,6 +528,8 @@ class _Reader:
             target = node.func.id if isinstance(node.func, ast.Name) else None
             if symbol == _REPORT:
                 self.reported_call(node, symbol)
+            elif symbol == _REFUSED_ARGUMENTS:
+                self.names.update(_ARGUMENT_CODES)
             elif symbol == _PASSTHROUGH:
                 if node.args and self.own_status(node.args[0], scope, set()):
                     self._finding(node, _OWN_STATUS)
@@ -596,7 +600,7 @@ class _Reader:
             return any(self.own_status(value, where, seen) for value in fresh)
         if not isinstance(node, ast.Call):
             return False
-        if helper_symbol(node.func, self.bindings) == _REPORT:
+        if helper_symbol(node.func, self.bindings) in (_REPORT, _REFUSED_ARGUMENTS):
             return True
         target = node.func.id if isinstance(node.func, ast.Name) else None
         if target in self.entries:
@@ -670,7 +674,11 @@ class _Reader:
             )
         if not isinstance(node, ast.Call):
             return False
-        if helper_symbol(node.func, self.bindings) in (_REPORT, _PASSTHROUGH):
+        if helper_symbol(node.func, self.bindings) in (
+            _REPORT,
+            _PASSTHROUGH,
+            _REFUSED_ARGUMENTS,
+        ):
             return True
         target = node.func.id if isinstance(node.func, ast.Name) else None
         func = self._resolve_function(target, scope)

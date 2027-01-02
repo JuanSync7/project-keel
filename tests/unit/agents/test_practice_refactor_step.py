@@ -18,10 +18,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents.practice_refactor import propose  # noqa: E402
-from models import ModelBackend  # noqa: E402
+from agents.practice_refactor import propose
+from models import ModelBackend
 
-from backend.util import JSON_MAX_DEPTH  # noqa: E402
+from backend.util import JSON_MAX_DEPTH
 
 pytestmark = pytest.mark.unit
 

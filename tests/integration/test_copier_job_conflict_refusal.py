@@ -36,9 +36,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import child_env  # noqa: E402
-import conflict_guard  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import child_env
+import conflict_guard
+from child_env import build_child_env
 
 pytestmark = [
     pytest.mark.integration,

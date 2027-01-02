@@ -20,10 +20,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 sys.path.insert(0, str(_ROOT / "tests"))
-import exit_line  # noqa: E402
+import exit_line
 
 pytestmark = pytest.mark.unit
 

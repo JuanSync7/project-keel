@@ -37,10 +37,10 @@ ROOT = os.path.dirname(_SCRIPTS)
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import atomic_write  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import exit_codes as _helper  # noqa: E402
+import atomic_write
+import child_env
+import config_loader
+import exit_codes as _helper
 
 __all__ = [
     "COPIED",

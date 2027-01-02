@@ -34,13 +34,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import git_tree  # noqa: E402
-import launch  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import git_tree
+import launch
+from exit_codes import ExitCode
 
-import exit_line  # noqa: E402
-import hermetic_git  # noqa: E402
-import script_copy  # noqa: E402
+import exit_line
+import hermetic_git
+import script_copy
 
 pytestmark = [
     pytest.mark.integration,

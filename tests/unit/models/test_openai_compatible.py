@@ -26,9 +26,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import ModelError, ModelUnavailable, get_model  # noqa: E402
-from models.openai_compatible import _checked_key_env  # noqa: E402
-from scripts.child_env import load_policy  # noqa: E402
+from models import ModelError, ModelUnavailable, get_model
+from models.openai_compatible import _checked_key_env
+from scripts.child_env import load_policy
 
 pytestmark = pytest.mark.unit
 

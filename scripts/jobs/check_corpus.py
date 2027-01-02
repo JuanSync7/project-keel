@@ -21,14 +21,14 @@ if _HERE not in sys.path:
 
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-import config_loader  # noqa: E402
-from build_corpus import build_corpus, config_fault  # noqa: E402
-from check_structure import VISIBILITY_ORDER  # noqa: E402
-from child_env import ChildEnvError, build_child_env  # noqa: E402
-from corpus_level import ChainWalkRefused, shape_fault  # noqa: E402
-from corpus_vocabulary import OWNER_SOURCES  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
-from link_corpus import DEFAULT_MAX_LINKS, link_corpus  # noqa: E402
+import config_loader
+from build_corpus import build_corpus, config_fault
+from check_structure import VISIBILITY_ORDER
+from child_env import ChildEnvError, build_child_env
+from corpus_level import ChainWalkRefused, shape_fault
+from corpus_vocabulary import OWNER_SOURCES
+from exit_codes import ExitCode, finish, path_argument, report
+from link_corpus import DEFAULT_MAX_LINKS, link_corpus
 
 # Allowed enum values for the corpus contract (CONVENTIONS section 11/12).
 KINDS = {"doc", "section", "module", "symbol"}
@@ -113,7 +113,7 @@ def _deterministic_projection(corpus: dict) -> dict:
     return proj
 
 
-def validate(corpus: dict) -> list:
+def validate(corpus: dict) -> list:  # noqa: C901
     """Return a list of human-readable integrity errors ([] when the graph is valid)."""
     errs = []
 

@@ -15,8 +15,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import run_make_target as runner  # noqa: E402
+import check_structure as cs
+import run_make_target as runner
 
 pytestmark = pytest.mark.unit
 

@@ -23,9 +23,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from test_committed_secrets_gate import (  # noqa: E402
+import config_loader
+import git_tree
+from test_committed_secrets_gate import (
     _LOADER,
     SecretGateError,
     format_finding,
@@ -37,7 +37,7 @@ from test_committed_secrets_gate import (  # noqa: E402
     secret_names,
 )
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.integration
 

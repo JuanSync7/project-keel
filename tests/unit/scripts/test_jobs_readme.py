@@ -12,8 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tests"))
 
-import optional_deps  # noqa: E402
-import source_tree  # noqa: E402
+import optional_deps
+import source_tree
 
 _TEMPLATE_ONLY = "not a copier template — this is a generated project"
 pytestmark = [

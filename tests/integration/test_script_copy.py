@@ -32,8 +32,8 @@ from child_read import child_timeout
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import check_structure as cs
+from child_env import build_child_env
 
 pytestmark = pytest.mark.integration
 
@@ -914,7 +914,7 @@ def _source_tokens(
 _DEFINITIONS = weakref.WeakKeyDictionary()
 
 
-def _definitions(scope):
+def _definitions(scope):  # noqa: C901
     """{name: the nodes that bind it in *scope*}, read once per scope: one scan
     asks for the same helper at each of its call sites. The caller changes
     neither the answer nor *scope*."""

@@ -29,6 +29,8 @@ excludes file for listing calls; `read_only_argv` keeps that file and switches o
 every filter command the repository's config names. The allowlist is this module's
 own project's; `tree_snapshot`, `repository_kind` and `inside_a_repository` also
 take `policy_root`, the project whose `child_env` policy their git calls run under.
+A git call past that project's `structure.git_timeout_seconds` is stopped and raises
+GitFailedError.
 
 It writes nothing and decides nothing about which gates run.
 scripts/gate_evidence.py imports it under the old interpreter, so it stays 3.6-safe.
@@ -48,9 +50,10 @@ import json
 import os
 import stat
 import subprocess
-from typing import Optional, Set
+from typing import Iterable, List, Optional, Set
 
 import child_env
+import config_loader
 
 __all__ = [
     "STDERR_MAX",
@@ -215,9 +218,10 @@ class GitFailedError(Exception):
 
     Not a NoGitError on purpose: a caller that reads "no git" as "nothing is
     tracked, so nothing needs protecting" must not read an unreadable
-    repository that way. *returncode* is git's exit status, or None when no failed status exists
-    (a spawn failure or a repository discovery mismatch); *stderr* is what git wrote, one line, cut to
-    STDERR_MAX characters. An explicit message names a discovery mismatch
+    repository that way. *returncode* is git's exit status, or None when no failed
+    status exists (a spawn failure, a call past its time limit or a repository
+    discovery mismatch); *stderr* is what git wrote, one line, cut to STDERR_MAX
+    characters. An explicit message names a discovery mismatch
     without claiming a successful git status was a failure."""
 
     def __init__(self, returncode, stderr, *, message=None):
@@ -329,6 +333,18 @@ def _policy(policy_root):
     return {} if policy_root is None else {"root": policy_root}
 
 
+def _limit(policy_root):
+    """The seconds one git call may run, from the project the allowlist is from."""
+    root = policy_root
+    if root is None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        return config_loader.git_timeout_seconds(root)
+    except config_loader.ConfigError as exc:
+        # What every caller of a git call already answers for this file.
+        raise child_env.ChildEnvError("; ".join(exc.lines)) from exc
+
+
 def _bare_or_none(root, env, policy_root=None):
     """BARE when git says *root*'s repository is bare, else NO_REPOSITORY."""
     # Only the two variables that bound git's discovery are carried over, so git
@@ -358,7 +374,15 @@ def _bare_or_none(root, env, policy_root=None):
 
 # No personal excludes file, and no program the repository's own config names to
 # watch its files: every git command that reads the index starts that one.
-_QUIET = ("-c", "core.excludesFile=" + os.devnull, "-c", "core.fsmonitor=false")
+# No optional lock: a status stopped at the time limit while it held one left
+# .git/index.lock, and the next `git add` or `git commit` there failed.
+_QUIET = (
+    "--no-optional-locks",
+    "-c",
+    "core.excludesFile=" + os.devnull,
+    "-c",
+    "core.fsmonitor=false",
+)
 
 
 def _run(
@@ -382,16 +406,27 @@ def _run(
         env = child_env.build_child_env(repo_context=True, **scope)
     else:
         env = child_env.build_child_env(**scope)
+    limit = _limit(policy_root)
+    argv = command if command is not None else ["git", *_QUIET] + list(argv)
     try:
         return subprocess.run(  # noqa: S603 — argv list, never a shell string
-            command if command is not None else ["git", *_QUIET] + list(argv),
+            argv,
             cwd=root,
             input=stdin,
             universal_newlines=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
+            timeout=limit,
         )
+    except subprocess.TimeoutExpired as exc:
+        raise GitFailedError(
+            None,
+            "raise structure.git_timeout_seconds in config/project.json if the "
+            "repository needs longer",
+            message="git was still running after %g seconds and was stopped (%s)"
+            % (limit, " ".join(map(str, argv))[:STDERR_MAX]),
+        ) from exc
     except FileNotFoundError as exc:
         # The spawn reports a missing program and a missing working directory
         # with the same error; only the first is "git is not installed".
@@ -808,7 +843,7 @@ def tracked(root, rels):
     return {rel for rel in rels if rel in listed}
 
 
-def tracked_files(root, rels):
+def tracked_files(root: str, rels: Iterable[str]) -> List[str]:
     """Every *root*-relative path git tracks at or under one of *rels*, sorted. One
     `git ls-files` answers for every name, however many there are, and each name is
     matched literally. Raises NoGitError when there is no git or no repository, and

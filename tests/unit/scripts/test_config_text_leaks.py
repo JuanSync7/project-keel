@@ -21,22 +21,22 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import apply_refactor  # noqa: E402
-import check_venv  # noqa: E402
-import config_loader  # noqa: E402
-import exit_code_table  # noqa: E402
-import gate_evidence  # noqa: E402
-import git_tree  # noqa: E402
-import install_scanner  # noqa: E402
-import launch  # noqa: E402
-import run_date  # noqa: E402
-import run_evals  # noqa: E402
-import scan_secrets  # noqa: E402
-import shell_gate  # noqa: E402
-from evals import ConfigError, parse_config, run_live  # noqa: E402
-from models import openai_compatible  # noqa: E402
+import apply_refactor
+import check_venv
+import config_loader
+import exit_code_table
+import gate_evidence
+import git_tree
+import install_scanner
+import launch
+import run_date
+import run_evals
+import scan_secrets
+import shell_gate
+from evals import ConfigError, parse_config, run_live
+from models import openai_compatible
 
-import isolation_guard  # noqa: E402
+import isolation_guard
 
 pytestmark = pytest.mark.unit
 

@@ -18,8 +18,8 @@ jobs:
     timeout-minutes: 10
     steps:
       # A pull request is checked out as its merge, whose first parent is the base.
-      - uses: actions/checkout@v7
-        with: { fetch-depth: 2 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { fetch-depth: 2, persist-credentials: false }
       # The paths are asked here and not in a `paths:` filter: GitHub reads only the
       # first 300 files of a pull request for one, and a run it skips never reports.
       - run: |

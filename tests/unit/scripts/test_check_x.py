@@ -26,7 +26,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
+import check_structure as cs
 
 pytestmark = pytest.mark.unit
 
@@ -875,7 +875,7 @@ def test_keel_itself_is_clean_and_not_vacuous(monkeypatch):
 
 # --- a shell script opens with the child environment re-exec line ----------------
 
-import child_exec  # noqa: E402
+import child_exec
 
 _SH_LINE = child_exec.REEXEC_LINE
 _SH_HEAD = "#!/bin/sh\n# title: s\n# summary: s\n\n"

@@ -25,10 +25,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import child_env  # noqa: E402
-import traceability as tr  # noqa: E402
+import child_env
+import traceability as tr
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 pytestmark = pytest.mark.unit
 

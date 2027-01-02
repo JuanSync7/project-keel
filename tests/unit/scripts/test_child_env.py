@@ -30,8 +30,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import child_env  # noqa: E402
-import config_loader  # noqa: E402 -- child_env's loader, one module under both names
+import child_env
+import config_loader  # child_env's loader, one module under both names
 
 pytestmark = pytest.mark.unit
 

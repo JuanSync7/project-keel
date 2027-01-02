@@ -37,9 +37,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from scripts import config_loader, resource_limits  # noqa: E402
+from scripts import config_loader, resource_limits
 
-import process_state  # noqa: E402
+import process_state
 
 pytestmark = pytest.mark.unit
 

@@ -16,8 +16,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "mcp"))
 
-import qa_server  # noqa: E402
-from models import ModelBackend, limits, registry  # noqa: E402
+import qa_server
+from models import ModelBackend, limits, registry
 
 pytestmark = pytest.mark.unit
 

@@ -41,15 +41,15 @@ _SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import changed_cache  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import git_tree  # noqa: E402
-import run_date  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from markdown_reader import (  # noqa: E402
+import changed_cache
+import child_env
+import config_loader
+import corpus_level
+import git_tree
+import run_date
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, report
+from markdown_reader import (
     INLINE_CODE,
     _row_cells,
     _text_tables,
@@ -152,8 +152,8 @@ def git_argv(root, *args, filter_drivers=None):
         # A GitConfigError carries no status either, and its callers catch it.
         if exc.returncode is not None or isinstance(exc, GitConfigError):
             raise
-        # The spawn failed for another reason; its message says which.
-        raise OSError("git could not be started: %s" % exc.stderr) from exc
+        # A failed spawn or a call past its time limit; the message says which.
+        raise OSError(str(exc)) from exc
 
 
 def _no_repository(root, env=None):

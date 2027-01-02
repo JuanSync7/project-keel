@@ -22,12 +22,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-from exit_codes import ExitCode  # noqa: E402
-from scripts import config_loader, resource_limits  # noqa: E402
+from exit_codes import ExitCode
+from scripts import config_loader, resource_limits
 
-import script_copy  # noqa: E402
-from backend.shared import IdentityUnreadable  # noqa: E402
-from backend.util import JSON_MAX_DEPTH  # noqa: E402
+import script_copy
+from backend.shared import IdentityUnreadable
+from backend.util import JSON_MAX_DEPTH
 
 pytestmark = pytest.mark.unit
 

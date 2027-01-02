@@ -23,9 +23,9 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 
 sys.path.insert(0, _HERE)
-import config_loader  # noqa: E402
-from check_structure import composition_root  # noqa: E402
-from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
+import config_loader
+from check_structure import composition_root
+from exit_codes import ExitCode, finish, passthrough, report
 
 del sys.path[0]
 

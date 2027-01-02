@@ -18,9 +18,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-import install_sources  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+import install_sources
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

@@ -27,9 +27,9 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import config_loader  # noqa: E402
-import test_gate_scope as gate_scope  # noqa: E402
-from config_loader import (  # noqa: E402
+import config_loader
+import test_gate_scope as gate_scope
+from config_loader import (
     CONFIG_FILE,
     KEYS,
     NONE,
@@ -728,6 +728,37 @@ def test_every_missing_required_key_is_listed_sorted_before_it_raises():
     assert exc.value.lines == buf.getvalue().splitlines()
 
 
+@pytest.mark.parametrize(
+    "block", [{"max_concurrent_calls": 500}, {"max_concurrent_calls": None}]
+)
+@pytest.mark.parametrize("path", sorted(config_loader.FORMER_NAMES))
+def test_a_key_under_its_former_name_is_refused_naming_both(path, block):
+    """Left alone, the old key would do nothing and the default would apply."""
+    assert config_loader.FORMER_NAMES[path] == "max_concurrent_calls"
+    stream = io.StringIO()
+    with pytest.raises(config_loader.WrongValue) as caught:
+        config_loader.resolve(
+            {"transports": {"grpc": block}},
+            config_loader.rows(path),
+            config_loader.CONFIG_FILE,
+            environ={},
+            stream=stream,
+        )
+    line = (
+        "config/project.json: transports.grpc.max_concurrent_calls is not read; "
+        "its name is transports.grpc.maximum_concurrent_rpcs: rename or delete it"
+    )
+    assert line in str(caught.value)
+    assert stream.getvalue() == line + "\n"
+
+
+def test_every_former_name_belongs_to_a_declared_row_and_is_not_one():
+    declared = {key.path for key in config_loader.KEYS}
+    for path, former in config_loader.FORMER_NAMES.items():
+        assert path in declared
+        assert path[:-1] + (former,) not in declared
+
+
 def test_a_wrong_and_a_missing_key_write_every_line_and_raise_wrong_value():
     rows = (_key(("b",), "int"), _key(("a",), "str"))
     buf = io.StringIO()
@@ -1226,6 +1257,7 @@ def test_the_agents_policy_rows_are_required_and_the_templates_block_resolves():
 _SECONDS_KEYS = (
     ("models", "timeout_seconds"),
     ("tests", "child_timeout_seconds"),
+    ("transports", "rest", "ready_seconds"),
     ("transports", "serve", "shutdown_grace_seconds"),
 )
 

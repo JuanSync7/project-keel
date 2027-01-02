@@ -28,13 +28,14 @@ jobs:
       # (tests/optional_deps.py).
       KEEL_REQUIRED_EXTRAS: "langgraph"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
       # The versions come from config/project.json `toolchain`, one home each,
       # printed by the checker into this step's outputs; the runner's own python3
       # runs it, because it is stdlib-only and 3.6-safe.
       - id: toolchain
         run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "${{ steps.toolchain.outputs.python }}"
           cache: pip

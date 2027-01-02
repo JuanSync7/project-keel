@@ -21,15 +21,15 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import apply_refactor  # noqa: E402
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from test_doc_drift import _backticked, entry_policy, load_manifest  # noqa: E402
-from test_isolation_docs import symptom_section  # noqa: E402
-from test_reference_drift import feature_rows  # noqa: E402
-from test_tool_card_drift import cards  # noqa: E402
+import apply_refactor
+import config_loader
+import git_tree
+from test_doc_drift import _backticked, entry_policy, load_manifest
+from test_isolation_docs import symptom_section
+from test_reference_drift import feature_rows
+from test_tool_card_drift import cards
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.integration
 

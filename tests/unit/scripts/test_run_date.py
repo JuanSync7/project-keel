@@ -23,8 +23,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-import run_date  # noqa: E402
+import config_loader
+import run_date
 
 pytestmark = pytest.mark.unit
 

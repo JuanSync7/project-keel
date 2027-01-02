@@ -13,12 +13,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import review_docs  # noqa: E402
-import setup_machine  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode, path_argument  # noqa: E402
+import config_loader
+import corpus_level
+import review_docs
+import setup_machine
+from child_env import build_child_env
+from exit_codes import ExitCode, path_argument
 
 pytestmark = pytest.mark.unit
 

@@ -18,10 +18,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-from test_reference_drift import _first_span, cli_flags  # noqa: E402
+import check_structure as cs
+from test_reference_drift import _first_span, cli_flags
 
-import source_tree  # noqa: E402
+import source_tree
 
 pytestmark = pytest.mark.integration
 

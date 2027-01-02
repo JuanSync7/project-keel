@@ -14,8 +14,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import limits  # noqa: E402
-from scripts import config_loader  # noqa: E402
+from models import limits
+from scripts import config_loader
 
 pytestmark = pytest.mark.unit
 

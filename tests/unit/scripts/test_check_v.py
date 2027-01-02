@@ -22,9 +22,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from atomic_write import __all__ as atomic_writers  # noqa: E402
+import check_structure as cs
+import config_loader
+from atomic_write import __all__ as atomic_writers
 
 pytestmark = pytest.mark.unit
 
@@ -93,6 +93,42 @@ def test_a_mode_the_check_cannot_read_counts_as_a_write():
     guesses 'read' there goes dark on exactly the case it exists to catch. Costs
     nothing today — no module in the tree opens with a non-literal mode."""
     assert _what("open(p, mode)") == ["open(<computed>)"]
+
+
+_DEVNULL = [
+    ("import os\n", "os.devnull"),
+    ("import os as o\n", "o.devnull"),
+    ("import os\n", "os.path.devnull"),
+    ("from os import devnull\n", "devnull"),
+    ("from os import devnull as sink\n", "sink"),
+    ("", "'/dev/null'"),
+]
+
+
+@pytest.mark.parametrize("imports,null", _DEVNULL)
+@pytest.mark.parametrize(
+    "call",
+    [
+        "import os\nos.open(%s, os.O_WRONLY)",
+        "from os import open as raw, O_RDWR\nraw(path=%s, flags=O_RDWR)",
+        "open(%s, 'w')",
+        "open(file=%s, mode='a')",
+        "import io\nio.open(%s, 'wb')",
+    ],
+)
+def test_opening_the_null_device_is_not_a_write(imports, null, call):
+    """It discards what it is given. The recipe Python's `signal` documentation
+    gives for a closed pipe opens it, and a script that does so stays read-only."""
+    assert _what(imports + call % null) == []
+
+
+def test_a_name_that_is_not_the_null_device_stays_a_write():
+    assert _what("open(devnull, 'w')") == ["open('w')"]
+    assert _what("from os import devnull\ndevnull = p\nopen(devnull, 'w')") == [
+        "open('w')"
+    ]
+    assert _what("import os\nopen(os.devnull + '.log', 'w')") == ["open('w')"]
+    assert _what("open('/dev/nullable', 'w')") == ["open('w')"]
 
 
 def test_a_string_replace_is_not_a_filesystem_write():

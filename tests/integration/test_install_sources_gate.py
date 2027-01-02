@@ -36,9 +36,9 @@ import optional_deps
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+from child_env import build_child_env
+from exit_codes import ExitCode
 
 pytestmark = [
     pytest.mark.integration,

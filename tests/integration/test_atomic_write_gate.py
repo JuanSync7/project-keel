@@ -29,8 +29,8 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import hermetic_git  # noqa: E402
-import source_tree as st  # noqa: E402
+import hermetic_git
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

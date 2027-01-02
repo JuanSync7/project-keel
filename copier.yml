@@ -156,6 +156,7 @@ _exclude:
   - "tests/integration/test_check_twins_gate.py"
   - "tests/integration/test_advisories.py"
   - "tests/integration/test_agent_resume_approval.py"
+  - "tests/integration/test_agent_stop_exits.py"
   - "tests/integration/test_atomic_write_gate.py"
   - "tests/integration/test_changed_tests_loop.py"
   - "tests/integration/test_check_structure_manifest_refusal.py"
@@ -200,15 +201,9 @@ _exclude:
   - "tests/integration/test_shell_style_sample.py"
   - "tests/integration/test_stamp_conflicts.py"
   - "tests/integration/test_transport_edges.py"
+  - "tests/integration/test_type_debt.py"
   - "tests/integration/test_update_without_app.py"
   - "tests/integration/test_write_guard.py"
-  # The end-to-end runs of the document reviewer and the practice refactorer,
-  # their commands and stop hooks, with the tools and the model replaced on
-  # scratch trees. tests/unit/agents ships and judges each agent's steps.
-  - "tests/integration/test_agent_resume_approval.py"
-  - "tests/integration/test_agent_stop_exits.py"
-  - "tests/integration/test_doc_reviewer.py"
-  - "tests/integration/test_practice_refactor.py"
   # Never shipped: split from test_idempotence.py, which does ship.
   - "tests/integration/test_idempotence_keel.py"
   # The other half of a gate that ships: `test_<name>.py` judges the project's
@@ -263,6 +258,10 @@ _exclude:
   # coverage. Never shipped, so no `_migrations` removal.
   - "tests/integration/test_python_next_wiring.py"
   - ".github/workflows/python-next.yml"
+  # Keel raises the action commits its workflows name; a project gets them from
+  # `copier update`, and a bot raising the same lines would make each one
+  # conflict. Never shipped, so no `_migrations` removal.
+  - ".github/dependabot.yml"
   # Answer-driven pruning: keep only the chosen frontend stack (the two reference
   # apps are self-contained under src/frontend/<stack>/, so pruning one is clean).
   - "{% if frontend_stack != 'react-vite' %}src/frontend/react-vite{% endif %}"

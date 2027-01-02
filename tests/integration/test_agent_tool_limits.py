@@ -17,7 +17,7 @@ sys.path.insert(0, str(_ROOT / "mcp"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 
-import source_tree  # noqa: E402
+import source_tree
 
 pytestmark = pytest.mark.integration
 

@@ -31,25 +31,25 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)  # make top-level `agents`/`models` importable
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-import config_loader  # noqa: E402
-import exit_codes  # noqa: E402
-import model_budget  # noqa: E402
-from agents.doc_reviewer import (  # noqa: E402
+import config_loader
+import exit_codes
+import model_budget
+from agents.doc_reviewer import (
     ApplyStopped,
     RulesRefused,
     ToolReportUnreadable,
     review,
 )
-from child_env_entry import child_env_errors  # noqa: E402
-from models import (  # noqa: E402
+from child_env_entry import child_env_errors
+from models import (
     CallCapReached,
     ModelError,
     ModelUnavailable,
     RunNotApproved,
 )
-from module_identity import register_module  # noqa: E402
-from runtimes import ResumeRefused, StepCapReached  # noqa: E402
-from scripts.resource_limits import (  # noqa: E402
+from module_identity import register_module
+from runtimes import ResumeRefused, StepCapReached
+from scripts.resource_limits import (
     ChildOutputTooLarge,
     ChildTimedOut,
 )

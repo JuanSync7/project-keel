@@ -19,7 +19,7 @@ from typing import BinaryIO, TextIO
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
+import config_loader
 
 __all__ = ["child_timeout", "read_child"]
 

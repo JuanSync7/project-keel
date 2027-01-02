@@ -54,7 +54,7 @@ for _dir in (_JOBS, _SCRIPTS):
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 # Before every import below: copier runs this in a project mid-update,
 # where a module it imports may hold conflict markers, and that import
@@ -74,12 +74,12 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import review_docs  # noqa: E402
-from atomic_write import write_atomic  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+import child_env
+import config_loader
+import review_docs
+from atomic_write import write_atomic
+from exit_codes import ExitCode, finish, path_argument, report
+from git_tree import PathEscape, confined_path
 
 # git tree modes this job can put back. Any other mode (a submodule, 160000)
 # is not a file the template ships, so it is a stated failure, never a guess.

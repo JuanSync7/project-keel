@@ -23,9 +23,9 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from install_sources import python_index, wanted_extras  # noqa: E402
+import config_loader
+from exit_codes import ExitCode, finish, report
+from install_sources import python_index, wanted_extras
 
 ROOT = os.path.dirname(_SCRIPTS)
 _PYPROJECT = "pyproject.toml"

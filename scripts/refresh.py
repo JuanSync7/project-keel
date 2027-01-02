@@ -33,7 +33,7 @@ from exit_codes import ExitCode, finish, report
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(ROOT)
-from scripts import resource_limits  # noqa: E402
+from scripts import resource_limits
 
 _KEYS = (
     ("derived_files",),

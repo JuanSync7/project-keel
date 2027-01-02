@@ -19,14 +19,14 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import (  # noqa: E402
+from models import (
     ModelBackend,
     ModelError,
     choose_model,
     get_model,
     list_models,
 )
-from models.registry import DEFAULT_MODEL  # noqa: E402
+from models.registry import DEFAULT_MODEL
 
 pytestmark = pytest.mark.unit
 

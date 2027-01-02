@@ -27,12 +27,12 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts/jobs"))
 sys.path.insert(0, str(_ROOT / "scripts/hooks"))
 
-import config_loader  # noqa: E402
-import launch  # noqa: E402
-import on_stop_doc_review  # noqa: E402
-import on_stop_triage  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+import launch
+import on_stop_doc_review
+import on_stop_triage
+from child_env import build_child_env
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 
@@ -244,6 +244,17 @@ _READERS = (
         "no-read",
         (),
         (0, "no corpus at wiki/corpus.json; run build_corpus.py first.\n", ""),
+    ),
+    (
+        # It takes only git_tree's path checks, which start no git.
+        "scripts/jobs/link_corpus.py",
+        "no-read",
+        (),
+        (
+            0,
+            "no corpus at wiki/corpus.json; run build_corpus.py first (skipping).\n",
+            "",
+        ),
     ),
     (
         # Only required_min is called from optional_import; its config reader
@@ -956,7 +967,7 @@ def _is_main_guard(stmt):
     )
 
 
-def _manifest_readers():
+def _manifest_readers():  # noqa: C901
     """Follow local symbols from every main guard, independent of reporters.
 
     Resolve absolute, relative and namespace-package imports against the entry's
@@ -993,7 +1004,7 @@ def _manifest_readers():
                     return path.resolve()
         return None
 
-    def walk(entry):
+    def walk(entry):  # noqa: C901
         search = (
             entry.parent,
             _ROOT / "scripts/jobs",

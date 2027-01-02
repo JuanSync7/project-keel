@@ -16,11 +16,11 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents.index_enforcer import enforce, summarize_gap  # noqa: E402
-from models import ModelBackend  # noqa: E402
-from runtimes import FileCheckpointer, MemoryCheckpointer  # noqa: E402
-from scripts import config_loader  # noqa: E402
-from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
+from agents.index_enforcer import enforce, summarize_gap
+from models import ModelBackend
+from runtimes import FileCheckpointer, MemoryCheckpointer
+from scripts import config_loader
+from scripts.tool_reports import ToolReportUnreadable
 
 pytestmark = pytest.mark.unit
 

@@ -413,7 +413,7 @@ def _apply_edit(text: str, edit: Mapping[str, object], index: int) -> str:
     raise RefactorError("edit %d needs 'find'+'replace' or 'content'" % index)
 
 
-def plan_edits(
+def plan_edits(  # noqa: C901
     spec: dict[str, object],
     root: str,
     allow: Sequence[str] | None = None,
@@ -1195,11 +1195,7 @@ def _refusal_json(
         and state.settled
         and not isinstance(
             error,
-            (
-                config_loader.ConfigError,
-                run_make_target.child_env.ChildEnvError,
-                run_make_target.spawn_env.ChildEnvError,
-            ),
+            (config_loader.ConfigError, run_make_target.child_env.ChildEnvError),
         )
     ):
         result["applied"] = False
@@ -1213,7 +1209,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 @child_env_errors
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = _Parser(
         description="Recover interrupted edits, then apply one journalled refactor and commit after a green gate.",
@@ -1381,10 +1377,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "restore each named file from the retained journal or version control "
             "and inspect the tree before running another refactor",
         )
-    except (
-        run_make_target.child_env.ChildEnvError,
-        run_make_target.spawn_env.ChildEnvError,
-    ) as exc:
+    except run_make_target.child_env.ChildEnvError as exc:
         if args.json:
             _refusal_json(exc, recovered)
         env_status: int = report(

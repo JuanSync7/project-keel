@@ -36,12 +36,12 @@ _REPO = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 sys.path.insert(0, _REPO)
 
-import config_loader  # noqa: E402
-import exit_codes  # noqa: E402 -- The module, not its names: `report` here is the eval report.
-import git_tree  # noqa: E402 — the one definition of what git ignores
-from atomic_write import write_if_changed  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from evals import (  # noqa: E402
+import config_loader
+import exit_codes  # The module, not its names: `report` here is the eval report.
+import git_tree  # the one definition of what git ignores
+from atomic_write import write_if_changed
+from child_env_entry import child_env_errors
+from evals import (
     ConfigError,
     DatasetError,
     EvalConfig,
@@ -55,7 +55,7 @@ from evals import (  # noqa: E402
     replay,
     run_live,
 )
-from models import using_root  # noqa: E402
+from models import using_root
 
 if TYPE_CHECKING or __package__:
     from .module_identity import register_module
