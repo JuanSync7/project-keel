@@ -22,7 +22,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from evals import (  # noqa: E402
+from evals import (
     SCORERS,
     Case,
     DatasetError,
@@ -31,7 +31,7 @@ from evals import (  # noqa: E402
     load_suites,
     parse_cases,
 )
-from scripts import config_loader  # noqa: E402
+from scripts import config_loader
 
 pytestmark = pytest.mark.unit
 

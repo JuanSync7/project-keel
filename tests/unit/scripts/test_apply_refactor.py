@@ -29,13 +29,13 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import apply_refactor as ar  # noqa: E402
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from agents import gated_edits  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import apply_refactor as ar
+import check_structure as cs
+import config_loader
+from agents import gated_edits
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 
@@ -105,7 +105,7 @@ def test_json_flag_with_a_value_emits_a_usage_refusal(
     assert result["recovered"] == []
 
 
-@pytest.mark.parametrize("module", ["child_env", "spawn_env"])
+@pytest.mark.parametrize("module", ["child_env", "scripts.child_env"])
 def test_json_child_environment_refusal_emits_the_object(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -113,9 +113,7 @@ def test_json_child_environment_refusal_emits_the_object(
     module: str,
 ) -> None:
     def refused(*args: object, **kwargs: object) -> None:
-        raise getattr(ar.run_make_target, module).ChildEnvError(
-            "child_env.names: refused"
-        )
+        raise sys.modules[module].ChildEnvError("child_env.names: refused")
 
     monkeypatch.setattr(ar, "_run", refused)
     assert ar.main(["--root", str(tmp_path), "--json"]) == ExitCode.CONFIG
@@ -2378,7 +2376,7 @@ def test_a_failed_startup_recovery_is_reported_as_that(tmp_path, monkeypatch, ca
     assert f.read_bytes() == b"keep = 1\n"
 
 
-@pytest.mark.parametrize("module", ["child_env", "spawn_env"])
+@pytest.mark.parametrize("module", ["child_env", "scripts.child_env"])
 def test_a_child_environment_refused_while_planning_stops_the_agents_run(
     tmp_path, monkeypatch, capsys, module
 ):
@@ -2387,9 +2385,7 @@ def test_a_child_environment_refused_while_planning_stops_the_agents_run(
     f, spec = _spec(tmp_path)
 
     def refused(*args: object, **kwargs: object) -> None:
-        raise getattr(ar.run_make_target, module).ChildEnvError(
-            "child_env.names: refused"
-        )
+        raise sys.modules[module].ChildEnvError("child_env.names: refused")
 
     monkeypatch.setattr(ar.git_tree, "tracked", refused)
 

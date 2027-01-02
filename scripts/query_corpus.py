@@ -26,9 +26,9 @@ from collections.abc import Collection
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
+import config_loader
+import corpus_level
+from exit_codes import ExitCode, finish, path_argument, report
 
 # A letter, then letters, digits, `_` and the marks scripts such as Hindi write on
 # them, which \w leaves out. _query.py and build_corpus.py read words the same way.

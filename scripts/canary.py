@@ -61,16 +61,16 @@ for _dir in (os.path.dirname(_SCRIPTS), _SCRIPTS, os.path.join(_SCRIPTS, "jobs")
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
-import check_venv  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import conflict_guard  # noqa: E402
-import run_date  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
-from scripts import resource_limits  # noqa: E402
-from template_snapshot import (  # noqa: E402
+import check_venv
+import child_env
+import config_loader
+import conflict_guard
+import run_date
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, report
+from git_tree import PathEscape, confined_entry, confined_path
+from scripts import resource_limits
+from template_snapshot import (
     SnapshotError,
     scratch_env,
     snapshot_working_tree,

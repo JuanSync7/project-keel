@@ -18,9 +18,9 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import build_corpus as bc  # noqa: E402
-import check_corpus as cc  # noqa: E402
-import link_corpus as lc  # noqa: E402
+import build_corpus as bc
+import check_corpus as cc
+import link_corpus as lc
 
 pytestmark = pytest.mark.unit
 

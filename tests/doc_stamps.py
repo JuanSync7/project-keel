@@ -19,9 +19,9 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 sys.path.insert(0, os.path.join(_ROOT, "scripts", "jobs"))
 
-import check_structure  # noqa: E402
-import config_loader  # noqa: E402
-import review_docs  # noqa: E402
+import check_structure
+import config_loader
+import review_docs
 
 
 def newest_stamp(root):

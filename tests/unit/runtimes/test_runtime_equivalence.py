@@ -17,7 +17,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from runtimes import (  # noqa: E402
+from runtimes import (
     COMPLETED,
     END,
     MODEL_CALL,
@@ -33,7 +33,7 @@ from runtimes import (  # noqa: E402
     interrupt,
 )
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 pytestmark = pytest.mark.unit
 

@@ -22,12 +22,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import build_corpus as bc  # noqa: E402
-import build_llms_txt as llms  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import export_showcase_static as export  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import build_corpus as bc
+import build_llms_txt as llms
+import config_loader
+import corpus_level
+import export_showcase_static as export
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

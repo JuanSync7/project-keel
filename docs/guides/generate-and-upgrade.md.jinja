@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with checklist rows for public tasks and migrations an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-31
+updated: 2027-01-01
 visibility: internal
 canonical: true
 ---
@@ -211,6 +211,7 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_child_process_environment.py` `tests/integration/test_hermetic_git_clone.py` `tests/integration/test_isolation_gate.py` `tests/integration/test_live_server.py` `tests/integration/test_live_server_launcher.py` `tests/integration/test_makefile_copy.py` `tests/integration/test_scratch_root_gate.py` `tests/integration/test_script_copy.py` | never | the tests of keel's test helpers and of its pytest guards; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_atomic_write_gate.py` `tests/integration/test_doc_index.py` `tests/integration/test_edit_policy_docs.py` `tests/integration/test_ignore_patterns.py` `tests/integration/test_isolation_docs.py` `tests/integration/test_shell_style_sample.py` | never | hold keel's own documents and writers to keel's own code; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_transport_edges.py` | never | rare failures of the servers keel ships (a port in use, a client that leaves early), which keel's suite proves; the tests of your own endpoints and tools are yours |
+| `tests/integration/test_type_debt.py` | never | counts the type errors of keel's own unchecked code against keel's record |
 | `tests/integration/test_idempotence_keel.py` | never | the second runs of keel's own writers; `tests/integration/test_idempotence.py` arrives, for yours |
 | `tests/integration/test_*_proof.py` | never | the planted faults that prove a gate which arrives: `test_<name>.py` judges your files, and `test_<name>_proof.py` proves that gate in keel's suite, with the tests that read what only the template has |
 | `tests/copier_collection.py` `tests/doc_stamps.py` `tests/fixtures/isolation` `tests/requirement_fixture.py` `tests/stub_model_server.py` `tests/root_config_cli.py` | never | read only by tests that stay in the template |
@@ -229,6 +230,7 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_corpus_ranking.py` | never | asks keel's own corpus questions about keel |
 | `tests/integration/test_python_next_wiring.py` | never | a test of keel's additional Python release job |
 | `.github/workflows/python-next.yml` | never | keel's release coverage; generated projects choose their own |
+| `.github/dependabot.yml` | never | raises keel's workflow action commits; yours arrive with `copier update`, and a bot raising the same lines would make each update conflict |
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |
 | `src/frontend` | not when `frontend_stack` is `none` | no frontend |

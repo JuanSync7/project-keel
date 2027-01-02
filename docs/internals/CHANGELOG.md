@@ -206,6 +206,10 @@ version rather than a bare commit:
   allowlist through a copy keel writes and verifies. ADR-K-0030 narrows
   ADR-K-0014's rule that no key waives a template check, to a tree git does
   not carry.
+- **ADR-K-0038 and three amendments are accepted** (2027-01-01): a project owes no
+  row, heading or trigger for what it adds; the amendments of ADR-K-0021 (an unlisted
+  package counts as the `src/backend` layer) and ADR-K-0033 (one more gate split),
+  and the `re` allowlist amendment of ADR-K-0027, whose record stays proposed.
 ### Added
 - **Index and practice verdicts require readable tool reports (KEEL-ERR-2,
   CMP-17.S2).** Both agents preserve the shared `ToolReportUnreadable` for
@@ -720,12 +724,28 @@ version rather than a bare commit:
   and its health check asks `/health`. Only four folders and `pyproject.toml` can enter
   the build, and the showcase's `/api/*` stays out because it answers without a token. A
   project with its own `containers/Dockerfile` meets a conflict there on update: `docs/guides/generate-and-upgrade.md`, "Optional surfaces", says what to do.
+- **`transports.rest.ready_seconds` sets how long `GET /ready` waits.** It
+  defaults to 2, the number that stood in `api/rest_fastapi/app.py`, a file
+  each update rewrites. A service whose database check needs longer sets the
+  key in `config/project.json`; a refused value is exit 14 before the server
+  starts.
 - **Pages from agent-kit, pinned and checked.** `make agent-kit ITEM=<id>@<version>` copies a
   playbook from the public repository `JuanSync7/agent-kit` into `.agents/skills/`, and
   `make verify` fails a copy that was edited, with no network. A project starts with
   none. keel pins three for its own work, and the root `AGENTS.md` says which page to
   open for which request. It says
-  nothing to a project that pins none (ADR K-0039, proposed).
+  nothing to a project that pins none (ADR K-0039).
+- **A git that never answers no longer holds a gate for ever.** Each git call
+  of `scripts/git_tree.py` ends after `structure.git_timeout_seconds`, 300 unless
+  the project sets it, and the failure names the command and the key. An existing
+  project without the key gets 300 and one line on stderr that says so.
+- **Keel's own type-check debt cannot grow unseen.** `tests/integration/test_type_debt.py`
+  counts the strict mypy errors of each root in `rulesets.mypy.ratchet`: more than
+  the recorded number fails, fewer asks for the lower one.
+  The places that hide such an error, a `# type: ignore` for one, have a recorded
+  number of their own.
+  `rulesets.mypy.measured_with` names the mypy the numbers belong to. The test stays
+  in the template.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -1432,7 +1452,7 @@ version rather than a bare commit:
   `transports.serve.shutdown_grace_seconds` when you never edited that line, and asks you
   to resolve a conflict when you did. To keep 10, write it back, and stop the server with
   more time than that: `docker stop -t 15`.
-- BREAKING: the gRPC server refuses calls past `transports.grpc.maximum_concurrent_rpcs` instead of queuing them without end. Left out, the limit is 32 or the worker count if that is higher; a set value below the worker count is refused. **Action:** if your project sets `transports.grpc.workers` above 32, set `maximum_concurrent_rpcs` to at least that value when you update, or leave the key out.
+- BREAKING: the gRPC server refuses calls past `transports.grpc.maximum_concurrent_rpcs` instead of queuing them without end. Left out, the limit is 32 or the worker count if that is higher; a set value below the worker count is refused. **Action:** if your project sets `transports.grpc.workers` above 32, set `maximum_concurrent_rpcs` to at least that value when you update, or leave the key out. The key was `transports.grpc.max_concurrent_calls`, with a default of 64, on the main branch between releases (no release had it). The old name is not read: a file that still sets it makes the server refuse to start with a line that names both keys. **Action:** rename it, or delete it to take the default.
 - A generated project no longer receives the tests that only prove keel's own tools: the planted-fault cases of its gates, the end-to-end runs of the doc reviewer, the practice refactorer and the agent resume and stop paths, and, without the `edge_nginx` transport, the nginx edge test; the gates that judge your files still ship.
 - A finding no baseline records says to fix it first, and only then that code which existed before the rule may be recorded with `make gate-baseline` until the expiry date.
 - `config/project.json` gives each REST and gRPC server setting a line of its own, so a project that changed only a port takes the next update's new setting with no conflict. A project that changed either server before this update resolves one conflict there: take the `after updating` side and write its own value back.
@@ -1465,6 +1485,11 @@ version rather than a bare commit:
   keel's copy of each file both repositories have, names
   `commit_subject.adoption_boundary` for the subjects of older commits, and works
   in a second clone, so your own folder is untouched until you merge.
+- **A function with a complexity over 25 fails lint.** Ruff `C901` runs with
+  `max-complexity = 25`. A project whose own function is over it sees that error
+  after an update: split the function, or put `# noqa: C901` on its `def` line until
+  it is split. Keel's own 34 such functions carry it, and a test keeps that list
+  from growing.
 - **The Makefile reader of the structure check is a module of its own, `scripts/makefile_reader.py`.**
   `scripts/check_structure.py` still finds the makefiles, judges their targets and
   reports, and no finding changes. It hands on the names it uses itself,
@@ -1476,6 +1501,12 @@ version rather than a bare commit:
   `check_structure.py`: take keel's side and make your edit in
   `makefile_reader.py`. An edit to a function `check_structure.py` still defines
   stays there.
+- **The late-import waiver is given once per root.** Ruff `E402` is ignored for
+  `tests/`, `scripts/`, `mcp/` and `demo/` in `pyproject.toml`, with the reason, and
+  1,305 `# noqa: E402` comments are gone. After an update, `make lint` calls such a
+  comment in a project's own file unused (`RUF100`);
+  `.venv/bin/ruff check --fix --fixable RUF100 .` removes them and
+  keeps every waiver still in use.
 - `agents.triage.triage()` returns a frozen `Triage` with `text` and `dry_run`
   instead of a bare `str`, so a caller can tell a dry run's prompt from a model's
   answer. Code of yours that uses the returned string reads `.text`; in a dry
@@ -2717,13 +2748,27 @@ version rather than a bare commit:
   commit hook run by Python 3.9 reported `raise AddressValueError` from `ipaddress` as a
   third-party exception. The setting now only adds modules: there, one whose name opens
   with an underscore, such as `_thread`, still needs it.
+- **Opening the null device is not a write (`check_V`).** A script that states
+  `effect: read-only` and opens `os.devnull` or `/dev/null` through `open`,
+  `io.open` or `os.open`, as Python's own advice for a closed pipe does, passes
+  the gate.
 - **`make gate-baseline` names a process it could not end.** On a Python with no
   `os.waitid`, a process the gate tests left running outlived the command, which said
   nothing. The command now names it on stderr and says it was not ended.
+- **The showcase reads a `<source>` line as the gates do.** Its copy of the
+  Markdown scan still counted `source` among the tags that start an HTML block,
+  which CommonMark 0.31.2 does not, so a heading below such a line inside a
+  paragraph was dropped from the page. The two scans name each other and a test
+  compares their tags, their lines and where an unclosed fence opens.
 - **A finished run's watcher ends with the process it guards.** On a Python with no
   `os.waitid`, and on a host with no `/proc`, the watcher stayed armed until the run was
   closed, and could signal a new process that had been given the finished one's id.
   Without `os.waitid` only the instant between reading the exit and ending the watcher is left.
+- **The two advisory scanners walk what the gate walks.** `make advise`
+  (`scripts/check_generic.py`, `scripts/check_practices.py`) kept a skip list of
+  its own, shorter than `check_structure.py`'s, so it read files under build and
+  cache directories the gate leaves out. Both take the gate's walk. A folder whose
+  name starts with a dot is skipped only when that walk skips it.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -3047,6 +3092,17 @@ version rather than a bare commit:
   as the bytes that arrived pass the limit. `api/edge_nginx/nginx.conf` now
   states the same number. A project whose clients send larger bodies raises
   both, or gets 413 after the update.
+- **Every action in keel's workflows is pinned to a commit.** The workflows a
+  project receives (`ci.yml`, `pages.yml`, `scheduled.yml`) and keel's own
+  named `actions/*` by a major tag, which can be moved to other code. Each now
+  names the full commit id with its version in a comment, and no checkout
+  keeps the run's token for later steps (`persist-credentials: false`).
+  Dependabot raises the ids in keel, and `copier update` carries them to a
+  project. **Action:** a step you added that pushes from one of these
+  workflows needs a token of its own. A project's own workflows may still name
+  a platform action by tag. When a project's own Dependabot raises an id in
+  `ci.yml`, the pipeline gate fails until the same id is raised in the project's
+  `tests/ci_adapters.py`.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

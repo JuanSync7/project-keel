@@ -16,10 +16,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-from corpus_level import docstring_meta  # noqa: E402
+import check_structure as cs
+from corpus_level import docstring_meta
 
-from hermetic_git import git_env  # noqa: E402
+from hermetic_git import git_env
 
 pytestmark = pytest.mark.unit
 

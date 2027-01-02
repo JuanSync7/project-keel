@@ -23,10 +23,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-from atomic_write import write_if_changed  # noqa: E402
-from corpus_level import shape_fault  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
+from atomic_write import write_if_changed
+from corpus_level import shape_fault
+from exit_codes import ExitCode, finish, path_argument, report
+from git_tree import PathEscape, confined_entry
 
 DEFAULT_MAX_LINKS = 8
 DEFAULT_CORPUS = os.path.join("wiki", "corpus.json")

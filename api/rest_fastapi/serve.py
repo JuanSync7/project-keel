@@ -86,6 +86,7 @@ def main(argv=None):
     try:
         config_loader.cors_origins(_ROOT)
         config_loader.max_request_bytes(_ROOT)
+        config_loader.ready_seconds(_ROOT)
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,

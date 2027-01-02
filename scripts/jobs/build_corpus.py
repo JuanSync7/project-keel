@@ -37,11 +37,11 @@ SCHEMA_VERSION = 1
 _SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
-from urllib.parse import unquote  # noqa: E402
+from urllib.parse import unquote
 
-import config_loader  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
-from check_structure import (  # noqa: E402
+import config_loader
+from atomic_write import write_if_changed
+from check_structure import (
     _SECTION_CITE,
     CODE_ROOTS,
     kept_markdown,
@@ -49,7 +49,7 @@ from check_structure import (  # noqa: E402
     served_chain,
     walked_paths,
 )
-from corpus_level import (  # noqa: E402
+from corpus_level import (
     UNREADABLE_README,
     ChainWalkRefused,
     docstring_meta,
@@ -61,10 +61,10 @@ from corpus_level import (  # noqa: E402
     sorted_tree,
     split_frontmatter,
 )
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
-from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
-from link_corpus import link_corpus  # noqa: E402
-from markdown_reader import (  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report
+from git_tree import PathEscape, confined_entry, confined_path
+from link_corpus import link_corpus
+from markdown_reader import (
     MD_LINK,
     URL_SCHEME,
     code_spans,
@@ -76,7 +76,7 @@ from markdown_reader import (  # noqa: E402
     resolve_link,
     unfenced_lines,
 )
-from module_identity import register_module  # noqa: E402
+from module_identity import register_module
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.

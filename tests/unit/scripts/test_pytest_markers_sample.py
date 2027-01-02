@@ -19,10 +19,10 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import pytest_markers as pm  # noqa: E402
-import traceability as tr  # noqa: E402
+import child_env
+import config_loader
+import pytest_markers as pm
+import traceability as tr
 
 SEED = 20261228
 FILES = 240

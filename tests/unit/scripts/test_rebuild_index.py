@@ -13,8 +13,8 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import rebuild_index as job  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import rebuild_index as job
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

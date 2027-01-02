@@ -462,6 +462,12 @@ def _gate_timeout(value: Any) -> bool:
     return bool(1 <= value <= _GATE_TIMEOUT_MAX)
 
 
+def _git_timeout(value: Any) -> bool:
+    # A week too: subprocess.run waits on git's pipes with poll, which raises
+    # OverflowError from 2147484 seconds, long before threading.TIMEOUT_MAX.
+    return bool(0 < value <= _GATE_TIMEOUT_MAX)
+
+
 def _gate_grace(value: Any) -> bool:
     return bool(1 <= value <= _GATE_GRACE_MAX)
 
@@ -528,6 +534,10 @@ def _one_to_most_bytes(value: Any) -> bool:
 
 def _zero_to_most_seconds(value: Any) -> bool:
     return bool(0 <= value <= _MOST_SECONDS)
+
+
+def _over_zero_to_most_seconds(value: Any) -> bool:
+    return bool(0 < value <= _MOST_SECONDS)
 
 
 def _seconds_by_adapter(value: Any) -> bool:
@@ -2388,6 +2398,17 @@ KEYS = tuple(
                 "and a refused entry is left out of nothing",
             ),
             _row(
+                ("structure", "git_timeout_seconds"),
+                "number",
+                300,
+                "the seconds one git call of scripts/git_tree.py may run before it is "
+                "stopped and reported as failed",
+                accepts=(
+                    _git_timeout,
+                    "0 < value <= %d" % _GATE_TIMEOUT_MAX,
+                ),
+            ),
+            _row(
                 ("shell", "enabled"),
                 "bool",
                 default=True,
@@ -2881,6 +2902,17 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("transports", "rest", "ready_seconds"),
+                "number",
+                2,
+                "the seconds GET /ready waits for the project's ready checks; one "
+                "that has not answered by then is named as not ready",
+                accepts=(
+                    _over_zero_to_most_seconds,
+                    "0 < value <= %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
+            _row(
                 ("transports", "serve", "memory_cap_mb"),
                 "int_or_null",
                 4096,
@@ -2917,6 +2949,13 @@ KEYS = tuple(
         key=lambda k: k.path,
     )
 )
+
+# {path: the last part of the name the key had before}. A file that still sets
+# the old name is refused: the key would do nothing, and a default would stand in
+# for the number its owner wrote. A renamed key gets its row here.
+FORMER_NAMES = {
+    ("transports", "grpc", "maximum_concurrent_rpcs"): "max_concurrent_calls",
+}
 
 # Where the config declares a variable that carries a value this process may
 # read: (path, shape). `name` is one name, `names` a list of names, `values`
@@ -3308,7 +3347,7 @@ _LIST_TYPES = ("list_of_str", "list_of_str" + _NULLABLE)
 _DIAGNOSTIC_MAX_CHARS = 256
 
 
-def refusal_value(
+def refusal_value(  # noqa: C901
     value: object, loaded: Optional[Mapping[str, Any]], *, bare: bool = False
 ) -> str:
     """Show short configured text only when neither it nor its tokens match the
@@ -3539,6 +3578,14 @@ def resolve(
                         )
                     )
                 continue
+            if key.path in FORMER_NAMES:
+                former = key.path[:-1] + (FORMER_NAMES[key.path],)
+                if _lookup(loaded, former)[0] is not NONE:
+                    wrong.append(
+                        "%s: %s is not read; its name is %s: rename or delete it"
+                        % (where, _dotted(former), name)
+                    )
+                    continue
         if value is not NONE:
             if not TYPES[key.type][0](value):
                 wrong.append(_wrong_line(source, name, key, value, loaded, bound=False))
@@ -3704,6 +3751,18 @@ def max_request_bytes(root: str) -> int:
     """*root*'s `transports.rest.max_request_bytes`; read as cors_origins is."""
     path = ("transports", "rest", "max_request_bytes")
     return int(resolve(read(root), rows(path), CONFIG_FILE)[path])
+
+
+def ready_seconds(root: str) -> float:
+    """*root*'s `transports.rest.ready_seconds`; read as cors_origins is."""
+    path = ("transports", "rest", "ready_seconds")
+    return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
+
+
+def git_timeout_seconds(root: str) -> float:
+    """*root*'s `structure.git_timeout_seconds`; read as cors_origins is."""
+    path = ("structure", "git_timeout_seconds")
+    return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

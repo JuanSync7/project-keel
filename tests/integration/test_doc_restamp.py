@@ -26,7 +26,7 @@ _SCRIPT = _ROOT / "scripts" / "jobs" / "restamp_docs.py"
 _JUDGE = _ROOT / "scripts" / "jobs" / "review_docs.py"
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import review_docs  # noqa: E402
+import review_docs
 
 pytestmark = pytest.mark.integration
 

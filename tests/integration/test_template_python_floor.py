@@ -26,7 +26,7 @@ except ImportError:
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-from child_env import build_child_env  # noqa: E402
+from child_env import build_child_env
 
 _TEMPLATE_ONLY = not (_ROOT / "copier.yml").is_file()
 pytestmark = [
@@ -298,7 +298,7 @@ def test_the_tree_lints_clean_for_every_backend_floor(target):
     assert ran.returncode == 0, ran.stdout + ran.stderr
 
 
-def test_ruff_leaves_a_pinned_page_out_however_it_is_called():
+def test_ruff_leaves_a_pinned_page_out_however_it_is_called() -> None:
     """The commit hook names the files it was given, with --force-exclude: without
     the exclusion ruff-format rewrites a page `make check-agent-kit` then fails."""
     optional_deps.importorskip("ruff", extra="dev")

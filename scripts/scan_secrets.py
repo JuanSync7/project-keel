@@ -39,11 +39,11 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import atomic_write  # noqa: E402
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from child_env import ChildEnvError, build_child_env  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+import atomic_write
+import config_loader
+import git_tree
+from child_env import ChildEnvError, build_child_env
+from exit_codes import ExitCode, finish, refused_arguments, report
 
 ROOT = os.path.dirname(_SCRIPTS)
 _BLOCK = ("secrets", "scanner")
@@ -500,14 +500,8 @@ def main(argv=None, root=None):
     try:
         args = _parse(sys.argv[1:] if argv is None else argv)
     except SystemExit as exc:
-        # argparse ends the process itself: status 0 after --help, and a usage
-        # error it has already written to stderr otherwise.
-        if not exc.code:
-            return ExitCode.OK
-        return report(
-            ExitCode.USAGE,
-            "argparse refused the arguments above",
-            "the command line",
+        return refused_arguments(
+            exc,
             "call it with exactly one of --staged, --history or --staged-or-history",
         )
     root = os.path.abspath(ROOT if root is None else root)

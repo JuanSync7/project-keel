@@ -25,9 +25,9 @@ import optional_deps
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import apply_refactor as ar  # noqa: E402
-import run_make_target as rmt  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import apply_refactor as ar
+import run_make_target as rmt
+from child_env import build_child_env
 
 pytestmark = pytest.mark.integration
 

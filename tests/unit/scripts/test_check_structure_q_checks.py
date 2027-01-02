@@ -18,8 +18,8 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import check_structure as cs  # noqa: E402
-import config_loader as loader  # noqa: E402
+import check_structure as cs
+import config_loader as loader
 
 pytestmark = pytest.mark.unit
 

@@ -477,10 +477,11 @@
     }
   },
   "structure": {
-    "_comment": "Top-level directories beyond the CONVENTIONS section 2 taxonomy, and trees no gate walks. See `structure.*` in docs/reference/settings.md.",
+    "_comment": "Top-level directories beyond CONVENTIONS section 2, trees no gate walks, and the time limit of a git call. See `structure.*` in docs/reference/settings.md.",
 
     "extra_toplevel": ["changelog.d"],
-    "excluded_trees": {}
+    "excluded_trees": {},
+    "git_timeout_seconds": 300
   },
   "rosters": {
     "_comment": "The README.md files check_S holds to the contents of their directories. See `rosters.*` in docs/reference/settings.md.",
@@ -990,6 +991,7 @@
     "rest": {
       "port": 8000,
       "max_request_bytes": 1048576,
+      "ready_seconds": 2,
       "cors_origins": ["http://localhost:4321", "http://127.0.0.1:4321"]
     },
     "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 8}

@@ -258,7 +258,7 @@ and [the model overview](../../models/README.md) for backend selection.
 ## Playbooks
 
 keel pins three pages of agent-kit for its own work and ships none to a generated project
-([ADR-K-0039](../adr/keel/K-0039-pinned-pages-from-agent-kit.md), proposed).
+([ADR-K-0039](../adr/keel/K-0039-pinned-pages-from-agent-kit.md)).
 [ADR-K-0032](../adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md) names the public
 repository `JuanSync7/agent-kit` as the one source, and its own tool as the copier.
 [Pages from agent-kit](../guides/agent-kit.md) shows how to take one.

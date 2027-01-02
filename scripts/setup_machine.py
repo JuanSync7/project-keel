@@ -29,14 +29,14 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import check_python_version  # noqa: E402
-import commit_hooks  # noqa: E402
-import config_loader  # noqa: E402
-import doctor  # noqa: E402
-import install_sources  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
+import check_python_version
+import commit_hooks
+import config_loader
+import doctor
+import install_sources
+from child_env import build_child_env
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, passthrough, report
 
 ROOT = os.path.dirname(_SCRIPTS)
 

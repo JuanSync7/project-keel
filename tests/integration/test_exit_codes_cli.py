@@ -26,14 +26,14 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import exit_codes  # noqa: E402
+import child_env
+import config_loader
+import exit_codes
 
-import exit_line  # noqa: E402
-import hermetic_git  # noqa: E402
-import root_config_cli  # noqa: E402
-from live_server import free_port, load_server_config  # noqa: E402
+import exit_line
+import hermetic_git
+import root_config_cli
+from live_server import free_port, load_server_config
 
 pytestmark = pytest.mark.integration
 

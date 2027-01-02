@@ -66,16 +66,11 @@ for _dir in (_ROOT, _SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-import review_docs  # noqa: E402
-from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
-
-# The process supervisor imports scripts.child_env, a second module object
-# beside the bare `child_env` above, so its ChildEnvError is a second class.
-from scripts import child_env as spawn_env  # noqa: E402
-from scripts import resource_limits  # noqa: E402
+import config_loader
+import git_tree
+import review_docs
+from git_tree import PathEscape, confined_entry, confined_path
+from scripts import resource_limits
 
 __all__ = [
     "GITCONFIG",
@@ -196,8 +191,6 @@ def run_child(argv, cwd, extra, what, errors="replace"):
             extra=extra,
             decode_errors=errors,
         )
-    except spawn_env.ChildEnvError as exc:
-        raise child_env.ChildEnvError(str(exc)) from exc
     except (
         resource_limits.ChildTimedOut,
         resource_limits.ChildOutputTooLarge,

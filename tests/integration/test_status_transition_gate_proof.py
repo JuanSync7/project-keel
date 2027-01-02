@@ -19,15 +19,15 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from test_status_transition_gate import (  # noqa: E402
+import child_env
+import config_loader
+import git_tree
+from test_status_transition_gate import (
     _STATUSES,
     status_findings,
 )
 
-from hermetic_git import git_env_vars  # noqa: E402
+from hermetic_git import git_env_vars
 
 pytestmark = pytest.mark.integration
 

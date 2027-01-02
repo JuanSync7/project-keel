@@ -20,8 +20,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import corpus_level  # noqa: E402
-import markdown_html_data  # noqa: E402
+import corpus_level
+import markdown_html_data
 
 # scripts/jobs/conflict_guard.py reads this: no path literal here is opened.
 PROJECT_PATHS_NOT_READ = (
@@ -87,8 +87,13 @@ HTML_BLOCK_TYPE_7 = re.compile(
 HTML_BLOCK_TYPE_6_TAGS = markdown_html_data.HTML_BLOCK_TYPE_6_TAGS
 
 
-def _fence_scan(text):
-    """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener."""
+def _fence_scan(text):  # noqa: C901
+    """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener.
+
+    Its twin is `_fence_scan` in src/backend/showcase/_content.py, which no layer
+    lets import this one: a change here is made there too, and
+    tests/integration/test_showcase_content_scan.py compares both results.
+    """
 
     def leading(line):
         """The number of leading spaces in a tab-expanded line."""

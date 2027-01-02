@@ -29,10 +29,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import expiring_tier  # noqa: E402
+import check_structure as cs
+import expiring_tier
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 try:
     import tomllib

@@ -18,13 +18,13 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import (  # noqa: E402
+from models import (
     get_model,
     model_identity,
     openai_compatible,
     options,
 )
-from scripts import child_env, config_loader  # noqa: E402
+from scripts import child_env, config_loader
 
 pytestmark = pytest.mark.unit
 

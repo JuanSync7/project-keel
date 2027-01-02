@@ -31,16 +31,16 @@ jobs:
     timeout-minutes: 120
     steps:
       # Everything up to the run is suite-shards.yml's own setup, on the newer release.
-      - uses: actions/checkout@v7
-        with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { fetch-depth: 0, persist-credentials: false }
       - id: toolchain
         run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "${{ steps.toolchain.outputs.python_next }}"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: "${{ steps.toolchain.outputs.node }}" }
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
       - run: make secrets-install
@@ -53,7 +53,7 @@ jobs:
           # time limit never reaches; -v names each case as it happens.
           PYTEST_ADDOPTS: "-v"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: python-next-shard-${{ matrix.shard }}
           path: shard-${{ matrix.shard }}.json
@@ -74,8 +74,9 @@ jobs:
         run: |
           echo "shard: ${{ needs.shard.result }}"
           [ "${{ needs.shard.result }}" = success ]
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: python-next-shard-*
           path: shards

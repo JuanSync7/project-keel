@@ -15,11 +15,11 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "hooks"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import model_budget  # noqa: E402
-import on_stop_doc_review as doc_review_hook  # noqa: E402
-import on_stop_triage as hook  # noqa: E402
-from agents.triage import Triage  # noqa: E402
-from models import ModelUnavailable  # noqa: E402
+import model_budget
+import on_stop_doc_review as doc_review_hook
+import on_stop_triage as hook
+from agents.triage import Triage
+from models import ModelUnavailable
 
 pytestmark = pytest.mark.unit
 
@@ -64,7 +64,9 @@ def test_dry_run_prints_the_preview_and_needs_no_model(monkeypatch, capsys):
     )
 
 
-def test_a_models_answer_is_printed_with_no_dry_run_line(monkeypatch, capsys):
+def test_a_models_answer_is_printed_with_no_dry_run_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     answer = Triage(text="the disk is full", dry_run=False)
     monkeypatch.setattr(hook, "triage", lambda *a, **k: answer)
     assert hook.main(["a failing job", "--execute"]) == 0

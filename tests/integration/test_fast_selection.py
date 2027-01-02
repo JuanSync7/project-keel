@@ -17,10 +17,10 @@ pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-import fast_tests  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+import fast_tests
+from child_env import build_child_env
+from exit_codes import ExitCode
 
 _SHIPPED = ("scripts/fast_tests.py",)
 

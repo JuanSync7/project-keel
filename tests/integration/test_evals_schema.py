@@ -26,7 +26,7 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from evals import (  # noqa: E402
+from evals import (
     DOERS,
     OUTCOMES,
     REASONS,
@@ -37,9 +37,9 @@ from evals import (  # noqa: E402
     load_suites,
     parse_cases,
 )
-from test_evals_gate import build_scratch, read_report, run_cli  # noqa: E402
+from test_evals_gate import build_scratch, read_report, run_cli
 
-import optional_deps  # noqa: E402
+import optional_deps
 
 pytestmark = pytest.mark.integration
 

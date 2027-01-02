@@ -12,6 +12,7 @@ tells a missing repository from a missing git program.
 """
 
 import ast
+import json
 import os
 import subprocess
 import sys
@@ -23,10 +24,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import git_tree  # noqa: E402
-import run_make_target as rmt  # noqa: E402
+import git_tree
+import run_make_target as rmt
 
-import hermetic_git  # noqa: E402
+import hermetic_git
 
 pytestmark = pytest.mark.unit
 
@@ -568,7 +569,7 @@ def test_snapshot_uses_the_requested_projects_policy_for_every_git_read(
         _git(inner, hermetic_git.git_env(repo.parent / "work"), "init", "-q")
         seen.clear()  # the fixture's own environment is not a snapshot read
     root = repo
-    policy_root = str(tmp_path / "policy") if explicit_policy else None
+    policy_root = _own_project(tmp_path, 300) if explicit_policy else None
     kwargs = {"policy_root": policy_root} if explicit_policy else {}
     if layout == "absent":
         root = tmp_path / "outside"
@@ -1304,3 +1305,75 @@ def test_an_unusable_filter_driver_name_stays_a_config_refusal(monkeypatch, name
     monkeypatch.setattr(git_tree, "configured_filter_drivers", lambda root: [name])
     with pytest.raises(review_docs.GitConfigError, match="cannot be represented"):
         review_docs.git_argv("unused", "status")
+
+
+def _own_project(tmp_path, limit):
+    """The judging project's config/project.json with *limit* as git's."""
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    manifest["structure"]["git_timeout_seconds"] = limit
+    project = tmp_path / "judge"
+    (project / "config").mkdir(parents=True)
+    (project / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    return str(project)
+
+
+def test_a_git_call_past_the_limit_is_stopped_and_named(repo, tmp_path, monkeypatch):
+    """Without a limit one git that never answers holds the whole gate."""
+    started = tmp_path / "started"
+    program = tmp_path / "bin" / "git"
+    program.parent.mkdir()
+    program.write_text(
+        '#!/bin/sh\necho $$ > "%s"\nexec sleep 60\n' % started, encoding="utf-8"
+    )
+    program.chmod(0o755)
+    monkeypatch.setenv(
+        "PATH", "%s%s%s" % (program.parent, os.pathsep, os.environ["PATH"])
+    )
+    root = _own_project(tmp_path, 0.5)
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        git_tree.tree_snapshot(str(repo), policy_root=root)
+    text = str(caught.value)
+    assert "still running after 0.5 seconds and was stopped" in text
+    assert "structure.git_timeout_seconds in config/project.json" in text
+    assert caught.value.returncode is None
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(started.read_text()), 0)
+
+
+def test_a_status_stopped_at_the_limit_leaves_no_index_lock(
+    repo: Path, tmp_path: Path
+) -> None:
+    """A lock left behind made the user's next `git add` fail."""
+    (repo / "held").mkdir()
+    # git opens this while it walks untracked files, and no writer ever comes.
+    os.mkfifo(str(repo / "held" / ".gitignore"))
+    with pytest.raises(git_tree.GitFailedError, match="still running"):
+        git_tree.tree_snapshot(str(repo), policy_root=_own_project(tmp_path, 1))
+    assert not (repo / ".git" / "index.lock").exists()
+
+
+def test_a_hung_git_is_not_called_a_git_that_did_not_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+    import review_docs
+
+    def hang(root: str) -> None:
+        raise git_tree.GitFailedError(None, "raise it", message="git was still running")
+
+    monkeypatch.setattr(git_tree, "configured_filter_drivers", hang)
+    with pytest.raises(OSError, match="^git was still running: raise it$"):
+        review_docs.git_argv("unused", "status")
+
+
+@pytest.mark.parametrize("limit", [0, 604801])
+def test_a_refused_git_limit_starts_no_git(repo, tmp_path, monkeypatch, limit):
+    """Past 2147483 seconds subprocess.run raised OverflowError in every gate."""
+    root = _own_project(tmp_path, limit)
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: pytest.fail("git was started")
+    )
+    with pytest.raises(git_tree.child_env.ChildEnvError, match="git_timeout_seconds"):
+        git_tree.tree_snapshot(str(repo), policy_root=root)

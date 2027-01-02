@@ -47,7 +47,7 @@ for _dir in (_JOBS, _SCRIPTS):
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 # Before every import below: copier runs this in a project mid-update,
 # where a module it imports may hold conflict markers, and that import
@@ -72,16 +72,16 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
-import atomic_write  # noqa: E402
-import changed_cache  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import git_tree  # noqa: E402
-import review_docs  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
-from module_identity import register_module  # noqa: E402
+import atomic_write
+import changed_cache
+import child_env
+import config_loader
+import corpus_level
+import git_tree
+import review_docs
+from exit_codes import ExitCode, finish, report
+from git_tree import PathEscape, confined_path
+from module_identity import register_module
 
 ROOT = os.path.dirname(_SCRIPTS)
 # The fixed project file this job reads itself (to name its hunk), declared
@@ -513,7 +513,7 @@ def _refused(on, next_step=None, finish_with=None):
     return report(ExitCode.USAGE, "restamp_docs: refused", on, next_step)
 
 
-def main(argv=None):
+def main(argv=None):  # noqa: C901
     ap = argparse.ArgumentParser(
         description="Set a stale frontmatter `updated:` to today; change nothing else."
     )

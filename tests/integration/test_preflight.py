@@ -18,10 +18,10 @@ import makefile_copy
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import preflight  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import check_structure as cs
+import config_loader
+import preflight
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.integration
 

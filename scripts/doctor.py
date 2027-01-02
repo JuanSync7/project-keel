@@ -26,16 +26,16 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import check_python_version  # noqa: E402
-import check_toolchain  # noqa: E402
-import commit_hooks  # noqa: E402
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-import scan_secrets  # noqa: E402
-import shell_gate  # noqa: E402
-from child_env import ChildEnvError, build_child_env  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+import check_python_version
+import check_toolchain
+import commit_hooks
+import config_loader
+import git_tree
+import scan_secrets
+import shell_gate
+from child_env import ChildEnvError, build_child_env
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, report
 
 __all__ = [
     "OK",

@@ -26,12 +26,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import exit_code_table as et  # noqa: E402
-import expiring_tier  # noqa: E402
-from expiring_tier_data import CEILING  # noqa: E402
-from test_exit_gate import (  # noqa: E402
+import check_structure as cs
+import config_loader
+import exit_code_table as et
+import expiring_tier
+from expiring_tier_data import CEILING
+from test_exit_gate import (
     _SH_MAX_DEPTH,
     _helper_contract,
     _own_fix,
@@ -46,8 +46,8 @@ from test_exit_gate import (  # noqa: E402
     shell_findings,
 )
 
-import hermetic_git  # noqa: E402
-import source_tree as st  # noqa: E402
+import hermetic_git
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 
@@ -1588,6 +1588,16 @@ def test_a_blank_part_of_fail_is_a_finding(tmp_path):
     root = _tree(tmp_path, extra={"scripts/lib.py": source})
     findings = helper_findings(root)["findings"]
     assert len(findings) == 1 and "`fail` has a blank `next_step`" in findings[0]
+
+
+def test_a_blank_next_step_after_refused_arguments_is_a_finding(tmp_path):
+    source = (
+        "import exit_codes\n\ndef answer(stop):\n"
+        "    return exit_codes.refused_arguments(stop, ' ')\n"
+    )
+    root = _tree(tmp_path, extra={"scripts/lib.py": source})
+    (finding,) = helper_findings(root)["findings"]
+    assert "`refused_arguments` has a blank `next_step`" in finding
 
 
 @pytest.mark.parametrize(

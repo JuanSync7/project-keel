@@ -1,0 +1,5 @@
+- **`transports.rest.ready_seconds` sets how long `GET /ready` waits.** It
+  defaults to 2, the number that stood in `api/rest_fastapi/app.py`, a file
+  each update rewrites. A service whose database check needs longer sets the
+  key in `config/project.json`; a refused value is exit 14 before the server
+  starts.

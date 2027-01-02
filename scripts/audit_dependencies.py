@@ -38,11 +38,17 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import audit_dependencies_data  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import run_date  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
+import audit_dependencies_data
+import child_env
+import config_loader
+import run_date
+from exit_codes import (
+    ExitCode,
+    finish,
+    path_argument,
+    refused_arguments,
+    report,
+)
 
 ROOT = os.path.dirname(_SCRIPTS)
 _BLOCK = ("dependency_audit",)
@@ -1299,14 +1305,8 @@ def main(argv=None, root=None, today=None, run_audit=None):
     try:
         args = _parse(sys.argv[1:] if argv is None else argv)
     except SystemExit as exc:
-        # argparse ends the process itself: status 0 after --help, and a usage
-        # error it has already written to stderr otherwise.
-        if not exc.code:
-            return ExitCode.OK
-        return report(
-            ExitCode.USAGE,
-            "argparse refused the arguments above",
-            "the command line",
+        return refused_arguments(
+            exc,
             "pass app directories and any --report NAME=FILE, as `make fe-audit` does",
         )
     root = os.path.abspath(ROOT if root is None else root)

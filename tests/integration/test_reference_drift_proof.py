@@ -28,18 +28,18 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import check_structure as cs  # noqa: E402
-import child_env_copy  # noqa: E402
-import config_loader  # noqa: E402
-import test_reference_drift as gate  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from test_doc_drift import (  # noqa: E402
+import check_structure as cs
+import child_env_copy
+import config_loader
+import test_reference_drift as gate
+from exit_codes import ExitCode
+from test_doc_drift import (
     _TWIN_SUFFIX,
     DocDriftConfigError,
     entry_policy,
 )
-from test_doc_drift_proof import _TEMPLATE_ONLY, _span_names  # noqa: E402
-from test_reference_drift import (  # noqa: E402
+from test_doc_drift_proof import _TEMPLATE_ONLY, _span_names
+from test_reference_drift import (
     _ALWAYS,
     _CHOICES_KEY,
     _CLI_HEADING,
@@ -103,10 +103,10 @@ from test_reference_drift import (  # noqa: E402
     size_unit_findings,
 )
 
-import bounded_cache  # noqa: E402
-import optional_deps  # noqa: E402
-import script_copy  # noqa: E402
-import source_tree as st  # noqa: E402
+import bounded_cache
+import optional_deps
+import script_copy
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

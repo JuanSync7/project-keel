@@ -18,7 +18,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-from runtimes import (  # noqa: E402
+from runtimes import (
     COMPLETED,
     END,
     PAUSED,
@@ -34,11 +34,11 @@ from runtimes import (  # noqa: E402
     get_runtime,
     interrupt,
 )
-from scripts.child_env import build_child_env  # noqa: E402
+from scripts.child_env import build_child_env
 
-import optional_deps  # noqa: E402
-import process_state  # noqa: E402
-from child_read import read_child  # noqa: E402
+import optional_deps
+import process_state
+from child_read import read_child
 
 pytestmark = pytest.mark.integration
 

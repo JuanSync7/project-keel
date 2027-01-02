@@ -24,22 +24,22 @@ jobs:
     # generated project's takes about 15, so set your own number.
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # Full history + tags: copier resolves a template by git ref, and the
         # default depth-1 checkout carries NO tags — so a `--vcs-ref v0.1.0` pin or
         # any multi-commit update test would fail in CI only.
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       # The versions come from config/project.json `toolchain`, one home each,
       # printed by the checker into this step's outputs; the runner's own python3
       # runs it, because it is stdlib-only and 3.6-safe.
       - id: toolchain
         run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "${{ steps.toolchain.outputs.python }}"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: "${{ steps.toolchain.outputs.node }}" }
       # The `template` extra (copier) is REQUIRED here, not optional: keel's repo root
       # IS the template, and without copier every tests/integration/test_copier_*.py

@@ -51,7 +51,7 @@ if os.path.dirname(_SCRIPTS) not in sys.path:
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 # Before every import below: this runs where a module it imports, or the
 # answers file it reads, may still hold a conflict hunk. Its own rerun, not
@@ -65,12 +65,12 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS, os.path.dirname(_SCRIPTS)),
     )
 
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import exit_codes  # noqa: E402 -- The module, not its names: `finish` here is this job's own function.
-import git_tree  # noqa: E402
-import review_docs  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
+import child_env
+import config_loader
+import exit_codes  # The module, not its names: `finish` here is this job's own function.
+import git_tree
+import review_docs
+from child_env_entry import child_env_errors
 
 try:
     from scripts import resource_limits

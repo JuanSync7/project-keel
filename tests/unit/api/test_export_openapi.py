@@ -19,9 +19,9 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.append(str(_ROOT / "api" / "rest_fastapi"))  # last: it holds an app.py
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import export_openapi as eo  # noqa: E402
-import optional_import  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import export_openapi as eo
+import optional_import
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

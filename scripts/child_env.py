@@ -928,7 +928,7 @@ def _located(message: str) -> str:
     return message if message.startswith(_MANIFEST) else "%s: %s" % (_MANIFEST, message)
 
 
-def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
+def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:  # noqa: C901
     """config/project.json (parsed) -> (policy, errs). Reads and writes no
     file; a key it takes the declared default for is written to stderr once
     per process, by scripts/config_loader.py resolve.

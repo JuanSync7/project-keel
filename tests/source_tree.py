@@ -29,10 +29,10 @@ _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import changed_cache  # noqa: E402
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
+import changed_cache
+import check_structure as cs
+import config_loader
+import expiring_tier
 
 _OWN_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -1315,7 +1315,7 @@ def config_path_reads(tree, declared, imported=None):
         ) from exc
 
 
-def _config_path_reads(tree, declared, imported):
+def _config_path_reads(tree, declared, imported):  # noqa: C901
     """`(lineno, path)` for every read in *tree* of a file in *declared*
     (repo-relative posix paths), sorted. A read is an `open`/`io.open`/`.open`
     call, or `.read_text`/`.read_bytes`/`.open` on a path object, whose path
@@ -1406,7 +1406,7 @@ def _config_path_reads(tree, declared, imported):
         for node in tree.body
     )
 
-    def visit(owner, enclosing, lexical):
+    def visit(owner, enclosing, lexical):  # noqa: C901
         nonlocal remaining
         # Independent scopes need not spend each other's analysis allowance.
         remaining = _PATH_ANALYSIS_LIMIT

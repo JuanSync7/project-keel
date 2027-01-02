@@ -6,7 +6,8 @@ summary: The closed list of exit codes, what each one means, and the one way a s
 effect: read-only
 
 `report` gives a failure its three parts, `passthrough` marks a wrapped tool's own
-status, and `fail` is for code that is not `main`. stdout is never written. An exit
+status, `refused_arguments` answers argparse's own exit, and `fail` is for code that
+is not `main`. stdout is never written. An exit
 `finish` never sees, such as argparse's, gets its line from an atexit hook. Another
 program that calls `main` gets the report at once and without the prefix.
 
@@ -33,6 +34,7 @@ __all__ = [
     "finish",
     "passthrough",
     "path_argument",
+    "refused_arguments",
     "report",
 ]
 
@@ -272,6 +274,20 @@ def report(code, what, on, next_step, stream=None):
     else:
         (sys.stderr if stream is None else stream).write(text)
     return code
+
+
+def refused_arguments(
+    stop,
+    next_step,
+    what="argparse refused the arguments above",
+    on="the command line",
+):
+    """The status for *stop*, the SystemExit argparse raised, for `main` to
+    return: OK after --help, else USAGE reported with *next_step*. argparse has
+    already written what it refused to stderr."""
+    if not stop.code:
+        return ExitCode.OK
+    return report(ExitCode.USAGE, what, on, next_step)
 
 
 def path_argument(value):

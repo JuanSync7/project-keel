@@ -46,8 +46,8 @@ _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
-import optional_import  # noqa: E402
+import config_loader
+import optional_import
 
 _ENABLED = ("transports", "enabled")
 _TRANSPORT_EXTRAS = ("transports", "extras")

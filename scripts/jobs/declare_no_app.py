@@ -45,7 +45,7 @@ for _dir in (_JOBS, _SCRIPTS):
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 # Before every import below: copier runs this in a project mid-update,
 # where a module it imports may hold conflict markers, and that import
@@ -65,11 +65,11 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
-import atomic_write  # noqa: E402
-import config_loader  # noqa: E402
-import review_docs  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
+import atomic_write
+import config_loader
+import review_docs
+from exit_codes import ExitCode, finish, path_argument, report
+from git_tree import PathEscape, confined_entry
 
 MANIFEST = os.path.join("config", "project.json")
 # The runner `make run` calls and the test that needs a composition root: the

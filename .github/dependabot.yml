@@ -1,0 +1,14 @@
+# Raises the commit ids in .github/workflows, each with its version comment.
+# A pull request that moves an action ci.yml uses also needs the same id in
+# tests/ci_adapters.py GITHUB_CONSTANTS, which holds ci.yml to the word.
+# Keel's own: a project gets new ids from `copier update`, and a bot raising the
+# same lines would make each update conflict.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

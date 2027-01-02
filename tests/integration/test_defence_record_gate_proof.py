@@ -18,12 +18,12 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
-import expiring_tier_data  # noqa: E402
-import test_defence_record_gate as gate  # noqa: E402
-from test_defence_record_gate import (  # noqa: E402
+import check_structure as cs
+import config_loader
+import expiring_tier
+import expiring_tier_data
+import test_defence_record_gate as gate
+from test_defence_record_gate import (
     _EXEMPT,
     _findings,
     _record_findings,

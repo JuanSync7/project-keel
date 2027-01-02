@@ -51,23 +51,23 @@ yaml = optional_deps.importorskip("yaml", extra="template")
 plumbum = optional_deps.importorskip("plumbum", extra="template")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "jobs"))
 
-import record_shipped_targets  # noqa: E402
-import review_docs  # noqa: E402
+import record_shipped_targets
+import review_docs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import check_structure  # noqa: E402
-import check_venv  # noqa: E402
-import child_exec  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import check_structure
+import check_venv
+import child_exec
+from child_env import build_child_env
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import test_reference_drift as reference_drift  # noqa: E402
-from test_doc_drift_proof import REPORT_FORMS  # noqa: E402
-from test_work_trailers_proof import _run as toy_git  # noqa: E402
+import test_reference_drift as reference_drift
+from test_doc_drift_proof import REPORT_FORMS
+from test_work_trailers_proof import _run as toy_git
 
-from child_read import child_timeout  # noqa: E402
+from child_read import child_timeout
 
 pytest_plugins = ("test_work_trailers_proof",)
 

@@ -31,7 +31,7 @@ from child_read import child_timeout
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-from child_env import build_child_env  # noqa: E402
+from child_env import build_child_env
 
 pytestmark = pytest.mark.integration
 

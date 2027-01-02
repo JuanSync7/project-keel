@@ -18,9 +18,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import markdown_reader  # noqa: E402
-from jobs import conflict_guard  # noqa: E402
+import check_structure as cs
+import markdown_reader
+from jobs import conflict_guard
 
 pytestmark = pytest.mark.unit
 

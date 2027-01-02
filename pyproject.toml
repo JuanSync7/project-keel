@@ -155,6 +155,7 @@ extend-select = [
   "TID251",  # a banned API: below, a cache with no maximum from config
   "ERA001",  # commented-out code: a comment says why, it does not keep old code
   "RUF100",  # unused suppressions fail before stale waivers accumulate
+  "C901",    # a function whose complexity is over max-complexity (below) is split
 ]
 # External codes preserve waivers for custom gates and deferred rules.
 # tests/integration/test_swallowed_error_gate.py owns DROP001-003 and their reasons.
@@ -171,6 +172,11 @@ external = [
   "TID251",  # tests/integration/test_banned_api_gate.py owns reflection waivers and their reasons
 ]
 
+[tool.ruff.lint.mccabe]
+# A longer function carries `# noqa: C901` on its `def`; RUF100 takes the waiver
+# back once the function is short enough. The number only goes down.
+max-complexity = 25
+
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 # A cache holds at most tests.cache_max_entries entries (R-CODE-24); the one
 # sanctioned lru_cache is inside tests/bounded_cache.py.
@@ -186,7 +192,12 @@ external = [
 # scripts/ takes a glob, and only because every one of its print() calls is inside a
 # `main()` (measured) and nothing in src/ imports it. Mirrored as DATA in
 # config/practices.json rulesets.ruff.per_file_ignores.
-"scripts/**" = ["T201"]                            # CLI checks/jobs; all prints are in main()
+# E402: a file of these four roots is run by its path, so it puts its import roots on
+# sys.path before it imports from them.
+"tests/**" = ["E402"]
+"mcp/**" = ["E402"]
+"demo/**" = ["E402"]
+"scripts/**" = ["T201", "E402"]                    # CLI checks/jobs; all prints are in main()
 "api/grpc/server.py" = ["T201"]                    # serve() bind banner under __main__
 "api/rest_fastapi/export_openapi.py" = ["T201"]    # --check/--write CLI result lines
 "demo/run_demo.py" = ["T201"]                      # the demo IS stdout

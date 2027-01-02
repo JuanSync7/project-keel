@@ -21,11 +21,11 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import check_python_version  # noqa: E402
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+import check_python_version
+import config_loader
+from child_env import build_child_env
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, refused_arguments, report
 
 ROOT = os.path.dirname(_SCRIPTS)
 _KEYS = (
@@ -109,14 +109,8 @@ def main(argv=None, runner=None, loaded=None):
     try:
         args = _parse(sys.argv[1:] if argv is None else argv)
     except SystemExit as exc:
-        # argparse ends the process itself: status 0 after --help, and a usage
-        # error it has already written to stderr otherwise.
-        if not exc.code:
-            return ExitCode.OK
-        return report(
-            ExitCode.USAGE,
-            "argparse refused the arguments above",
-            "the command line",
+        return refused_arguments(
+            exc,
             "call it as `check_toolchain.py node` or `check_toolchain.py versions`",
         )
     try:

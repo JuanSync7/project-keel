@@ -29,7 +29,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import keep_edited_retired as job  # noqa: E402
+import keep_edited_retired as job
 
 pytestmark = [
     pytest.mark.integration,
@@ -252,3 +252,12 @@ def test_an_update_keeps_a_changed_test_and_the_projects_own(tmp_path):
     assert _left(project, tmp_path) == sorted([*changed, *_OWN, _COPIED])
     assert (project / _COPIED).read_text(encoding="utf-8") == shown
     assert "kept " not in again.stderr, again.stderr
+
+
+def test_no_exclusion_is_listed_twice():
+    """A second line survives the deletion of the first, so the file the reader
+    meant to ship stays out."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    listed = yaml.safe_load((_ROOT / "copier.yml").read_text("utf-8"))["_exclude"]
+    assert listed
+    assert sorted({entry for entry in listed if listed.count(entry) > 1}) == []

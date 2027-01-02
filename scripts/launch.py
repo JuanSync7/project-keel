@@ -73,7 +73,7 @@ import atomic_write  # the one whole-file writer
 import child_env  # the one allowlist a child's environment comes from
 import config_loader  # the one rule for showing configured text
 import git_tree  # the one definition of what git lists
-from exit_codes import ExitCode, finish, passthrough, report
+from exit_codes import ExitCode, finish, passthrough, refused_arguments, report
 
 __all__ = [
     "ADAPTER_KINDS",
@@ -1304,10 +1304,11 @@ def _parse(argv):
     return ap.parse_args(argv), command
 
 
+_REFUSED = "launch: refused before anything ran"
+
+
 def _refuse(message, next_step):
-    return report(
-        ExitCode.USAGE, "launch: refused before anything ran", message, next_step
-    )
+    return report(ExitCode.USAGE, _REFUSED, message, next_step)
 
 
 def _read(path):
@@ -1576,11 +1577,9 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
     try:
         args, command = _parse(sys.argv[1:] if argv is None else argv)
     except SystemExit as exc:
-        # argparse ends the process itself: status 0 after --help, and a usage
-        # error it has already written to stderr otherwise.
-        if not exc.code:
-            return ExitCode.OK
-        return _refuse("argparse refused the arguments above", usage)
+        return refused_arguments(
+            exc, usage, _REFUSED, "argparse refused the arguments above"
+        )
     if not command:
         return _refuse("no command after `--`", usage)
     if args.root is not None and not args.root.strip():

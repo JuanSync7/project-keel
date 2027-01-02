@@ -24,10 +24,10 @@ sys.path.insert(1, str(_ROOT))
 # scripts/ itself, so the exit helper imports by its one bare name.
 sys.path.insert(2, str(_ROOT / "scripts"))
 
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server  # noqa: E402
-from scripts import config_loader, corpus_level  # noqa: E402
-from scripts.resource_limits import run_tool, tool_limits  # noqa: E402
+from exit_codes import ExitCode, finish, report
+from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server
+from scripts import config_loader, corpus_level
+from scripts.resource_limits import run_tool, tool_limits
 
 __all__ = ["build_action_server", "main"]
 

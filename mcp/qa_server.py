@@ -29,9 +29,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # scripts/ itself, so the exit helper imports by its one bare name.
 sys.path.insert(2, str(_ROOT / "scripts"))
 
-from agents.wiki_navigator import answer  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from models import (  # noqa: E402
+from agents.wiki_navigator import answer
+from exit_codes import ExitCode, finish, report
+from models import (
     CallCapReached,
     SessionBudget,
     SessionCapReached,
@@ -39,9 +39,9 @@ from models import (  # noqa: E402
     approved_session_cap,
     check_session_total,
 )
-from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server  # noqa: E402
-from scripts import config_loader, corpus_level  # noqa: E402
-from scripts.resource_limits import tool_limits  # noqa: E402
+from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server
+from scripts import config_loader, corpus_level
+from scripts.resource_limits import tool_limits
 
 __all__ = [
     "build_qa_server",

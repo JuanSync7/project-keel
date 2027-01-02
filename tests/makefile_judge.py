@@ -17,9 +17,9 @@ from typing import cast
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-from child_env import build_child_env  # noqa: E402
+import check_structure as cs
+import config_loader
+from child_env import build_child_env
 
 __all__ = [
     "assert_full_pytests",

@@ -38,7 +38,7 @@ _SCRIPTS = os.path.join(
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
+import config_loader
 
 ConfigError = config_loader.ConfigError
 

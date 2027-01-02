@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-12-31
+updated: 2027-01-01
 visibility: internal
 canonical: true
 ---
@@ -341,7 +341,8 @@ that quietly becomes load-bearing is precisely the file nobody re-reads.
 | A cache's maximum comes from config | gate | ruff `TID251`, `tests/bounded_cache.py` |
 | No commented-out code | gate | ruff `ERA001` |
 | Inline-constructed backends (DI), `isinstance` chains, hot-path `__slots__`, resources outside `with` | advisory | `make advise` |
-| Function size, complexity, naming | judgment | this guide + review |
+| A function's complexity is at most 25 | gate | ruff `C901`, `max-complexity`; `# noqa: C901` on the `def` excuses one, and `RUF100` takes it back |
+| Function size, naming | judgment | this guide + review |
 | Comment quality (a change reported mid-sentence included), absent-vs-broken splits | judgment | this guide + review |
 
 The line between the tiers is principled (see

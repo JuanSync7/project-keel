@@ -64,13 +64,13 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-import check_structure as cs  # noqa: E402
-import exit_code_table as et  # noqa: E402
-import expiring_tier  # noqa: E402
-import git_tree  # noqa: E402
-import shell_gate  # noqa: E402
+import check_structure as cs
+import exit_code_table as et
+import expiring_tier
+import git_tree
+import shell_gate
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 
@@ -142,6 +142,19 @@ def _helper_contract(tree):
 _MESSAGE_PARTS, _MESSAGE_CALLS, _ENDING_CALLS = _helper_contract(
     st.parse(_ROOT, et.HELPER)
 )
+# {message helper: (its arguments in order, those with a default)}: a part the
+# helper itself fills in may be left out of a call.
+_MESSAGE_ARGUMENTS = {
+    node.name: (
+        [arg.arg for arg in node.args.args],
+        {
+            arg.arg
+            for arg in node.args.args[len(node.args.args) - len(node.args.defaults) :]
+        },
+    )
+    for node in st.parse(_ROOT, et.HELPER).body
+    if isinstance(node, ast.FunctionDef) and node.name in _MESSAGE_CALLS
+}
 _FINISH = "finish"
 # The helper is one module under one import name; this is the other spelling.
 _SECOND_NAME = "scripts." + et.HELPER_MODULE
@@ -627,7 +640,7 @@ def _packaged_entry_exits(tree: ast.Module, imports: dict[str, str]) -> set[int]
     }
 
 
-def exit_form_findings(
+def exit_form_findings(  # noqa: C901
     tree: ast.Module,
     relpath: str,
     usage_code: int | None = 2,
@@ -742,8 +755,8 @@ def _blank_literal(node):
 
 
 def message_findings(tree, relpath):
-    """Each `report` or `fail` call of the helper in *tree* that does not carry
-    its three message parts, or carries a blank literal one. A starred or
+    """Each message call of the helper in *tree* (`report`, `fail`,
+    `refused_arguments`) that does not carry each part the helper leaves to it, or carries a blank literal one. A starred or
     `**` argument is a finding: the parts could not be counted."""
     out = []
     bindings = et.helper_bindings(tree)
@@ -762,9 +775,12 @@ def message_findings(tree, relpath):
                 "cannot be counted -- name each part" % where
             )
             continue
-        given = dict(zip(_MESSAGE_PARTS, node.args[1:], strict=False))
+        names, filled_in = _MESSAGE_ARGUMENTS[symbol]
+        given = dict(zip(names, node.args, strict=False))
         given.update({kw.arg: kw.value for kw in node.keywords})
         for part in _MESSAGE_PARTS:
+            if part not in given and part in filled_in:
+                continue
             if part not in given:
                 out.append(
                     "%s has no `%s` part -- say what failed, on which input "
@@ -1577,7 +1593,7 @@ class _ShellReader:
                 self.marks.append((begin, end, end if expands else begin, False))
             self.places.append((begin, end, _SH_IN_BODY))
 
-    def run(self, closer=None):
+    def run(self, closer=None):  # noqa: C901
         """Read from i to the end, or to the unbalanced *closer*."""
         t = self.text
         while self.i < len(t):

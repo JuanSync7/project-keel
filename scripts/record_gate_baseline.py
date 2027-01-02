@@ -42,14 +42,14 @@ if _SCRIPTS not in sys.path:
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-import config_loader  # noqa: E402
-import expiring_tier  # noqa: E402
-import expiring_tier_data  # noqa: E402
-import git_tree  # noqa: E402
-from atomic_write import lock_folder, write_if_changed  # noqa: E402
-from child_env_entry import child_env_errors  # noqa: E402
-from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
-from scripts import resource_limits  # noqa: E402
+import config_loader
+import expiring_tier
+import expiring_tier_data
+import git_tree
+from atomic_write import lock_folder, write_if_changed
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, passthrough, report
+from scripts import resource_limits
 
 __all__ = [
     "ANSWERS",

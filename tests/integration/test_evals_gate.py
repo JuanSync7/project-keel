@@ -26,12 +26,12 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import git_tree  # noqa: E402
-from evals import DOERS, SCORERS, load_config, load_suites  # noqa: E402
+import git_tree
+from evals import DOERS, SCORERS, load_config, load_suites
 
-import hermetic_git  # noqa: E402
-import script_copy  # noqa: E402
-import source_tree  # noqa: E402
+import hermetic_git
+import script_copy
+import source_tree
 
 pytestmark = pytest.mark.integration
 

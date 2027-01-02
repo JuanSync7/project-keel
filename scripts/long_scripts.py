@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config_loader
 import git_tree  # the one definition of what git lists
 from child_env import ChildEnvError
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, refused_arguments, report
 from launch import (  # the one reader of the config and a record
     LauncherConfigError,
     hidden_key,
@@ -116,10 +116,11 @@ def _parse(argv):
     return ap.parse_args(argv)
 
 
+_REFUSED = "long_scripts: refused before judging"
+
+
 def _refuse(message, next_step):
-    return report(
-        ExitCode.USAGE, "long_scripts: refused before judging", message, next_step
-    )
+    return report(ExitCode.USAGE, _REFUSED, message, next_step)
 
 
 def _unsafe(root, path):
@@ -158,12 +159,11 @@ def main(argv=None):
     try:
         args = _parse(sys.argv[1:] if argv is None else argv)
     except SystemExit as exc:
-        # argparse ends the process itself: status 0 after --help, and a usage
-        # error it has already written to stderr otherwise.
-        if not exc.code:
-            return ExitCode.OK
-        return _refuse(
-            "argparse refused the arguments above", "call it as `long_scripts.py`"
+        return refused_arguments(
+            exc,
+            "call it as `long_scripts.py`",
+            _REFUSED,
+            "argparse refused the arguments above",
         )
     checkout = _DEFAULT_ROOT if args.root is None else args.root
     if not checkout or not os.path.isdir(checkout):

@@ -24,16 +24,16 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
-import check_structure as cs  # noqa: E402
-import config_loader  # noqa: E402
-import shell_gate  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from test_config_reads_gate import shell_reads  # noqa: E402
-from test_exit_gate import shell_findings  # noqa: E402
-from test_exit_gate_proof import _sh_tree  # noqa: E402
+import check_structure as cs
+import config_loader
+import shell_gate
+from child_env import build_child_env
+from exit_codes import ExitCode
+from test_config_reads_gate import shell_reads
+from test_exit_gate import shell_findings
+from test_exit_gate_proof import _sh_tree
 
-import script_copy  # noqa: E402
+import script_copy
 
 pytestmark = pytest.mark.integration
 

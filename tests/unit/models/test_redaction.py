@@ -17,7 +17,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import HIDDEN, declared_secrets, redact  # noqa: E402
+from models import HIDDEN, declared_secrets, redact
 
 pytestmark = pytest.mark.unit
 

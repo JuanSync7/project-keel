@@ -16,8 +16,8 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
 # Mypy cannot resolve the runtime scripts/ path used by hook sibling imports.
-import config_loader  # type: ignore[import-not-found]  # noqa: E402
-from child_env import build_child_env  # type: ignore[import-not-found]  # noqa: E402
+import config_loader  # type: ignore[import-not-found]
+from child_env import build_child_env  # type: ignore[import-not-found]
 
 if TYPE_CHECKING or __package__:
     from .module_identity import register_module

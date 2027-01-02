@@ -17,7 +17,7 @@ canonical: true
 ## CMP-32 — the event agent in the current format, and what issue 40 still asks for
 
 Issue #40 asks for one `keel` agent on top that routes work to playbooks, a review playbook, the existing agents moved under it, and the event agent brought to the current format or retired.
-The issue predates two records: playbooks come from the public repository `agent-kit` and not from the vault (ADR-K-0032, accepted), and keel pins pages for its own work and ships none to a generated project, which takes the pages it wants (ADR-K-0039, proposed).
+The issue predates two records: playbooks come from the public repository `agent-kit` and not from the vault (ADR-K-0032, accepted), and keel pins pages for its own work and ships none to a generated project, which takes the pages it wants (ADR-K-0039, accepted).
 This campaign builds the one part that neither record touches, the event agent (queue row 211).
 Every other part is a question for the owner, and this record gives a recommendation for each.
 The cap is two slices, one pass each and three review fix rounds each under CONVENTIONS §17.

@@ -14,7 +14,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import check_structure as cs  # noqa: E402
+import check_structure as cs
 
 pytestmark = pytest.mark.unit
 
@@ -95,7 +95,9 @@ def test_every_standard_library_module_is_known_where_python_lists_them():
     assert {"json", "ipaddress", "binascii", "typing"} <= known
 
 
-def test_a_python_without_the_list_knows_every_module_this_one_lists(monkeypatch):
+def test_a_python_without_the_list_knows_every_module_this_one_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Before 3.10 Python does not list them, and the commit hook may run there."""
     listed = {name for name in sys.stdlib_module_names if not name.startswith("_")}
     monkeypatch.delattr(sys, "stdlib_module_names")
@@ -106,7 +108,9 @@ def test_a_python_without_the_list_knows_every_module_this_one_lists(monkeypatch
 
 
 @pytest.mark.parametrize("configured", [["vendorsdk"], [], None])
-def test_configured_modules_add_to_the_standard_ones(monkeypatch, configured):
+def test_configured_modules_add_to_the_standard_ones(
+    monkeypatch: pytest.MonkeyPatch, configured: list[str] | None
+) -> None:
     monkeypatch.delattr(sys, "stdlib_module_names")
     tokens = {} if configured is None else {"stdlib_exception_modules": configured}
     monkeypatch.setattr(cs, "_read_json_config", lambda relpath: {"tokens": tokens})

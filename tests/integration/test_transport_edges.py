@@ -24,15 +24,15 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "mcp"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import protocol as p  # noqa: E402
-from agents.wiki_navigator import answer  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
-from scripts import config_loader, resource_limits  # noqa: E402
-from scripts.child_env import build_child_env  # noqa: E402
+import protocol as p
+from agents.wiki_navigator import answer
+from exit_codes import ExitCode
+from scripts import config_loader, resource_limits
+from scripts.child_env import build_child_env
 
-import optional_deps  # noqa: E402
-from live_server import live_server  # noqa: E402
-from script_copy import copy_transport  # noqa: E402
+import optional_deps
+from live_server import live_server
+from script_copy import copy_transport
 
 pytestmark = pytest.mark.integration
 
@@ -348,17 +348,25 @@ def test_an_answer_and_a_websocket_are_not_request_bodies(limited):
 
 
 @pytest.mark.parametrize(
-    ("value", "reload"),
-    [("0", False), ("-1", True), ("true", False), ("null", True), ('"1m"', False)],
+    ("key", "value", "reload"),
+    [
+        ("max_request_bytes", "0", False),
+        ("max_request_bytes", "-1", True),
+        ("max_request_bytes", "true", False),
+        ("max_request_bytes", "null", True),
+        ("max_request_bytes", '"1m"', False),
+        ("ready_seconds", "0", True),
+        ("ready_seconds", '"5s"', False),
+    ],
 )
-def test_a_refused_body_limit_is_config_before_the_server_starts(
-    tmp_path, value, reload
+def test_a_refused_limit_is_config_before_the_server_starts(
+    tmp_path, key, value, reload
 ):
     optional_deps.importorskip("uvicorn", extra="transport")
     copy_transport(tmp_path, _ROOT)
     (tmp_path / "config").mkdir(exist_ok=True)
     (tmp_path / config_loader.CONFIG_FILE).write_text(
-        '{"name": "x", "transports": {"rest": {"max_request_bytes": %s}}}' % value,
+        '{"name": "x", "transports": {"rest": {"%s": %s}}}' % (key, value),
         encoding="utf-8",
     )
     done = subprocess.run(
@@ -370,4 +378,4 @@ def test_a_refused_body_limit_is_config_before_the_server_starts(
         timeout=60,
     )
     assert done.returncode == ExitCode.CONFIG, done.stderr
-    assert "transports.rest.max_request_bytes" in done.stderr
+    assert "transports.rest.%s" % key in done.stderr

@@ -31,7 +31,7 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "mcp"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
-from scripts import config_loader, resource_limits  # noqa: E402
+from scripts import config_loader, resource_limits
 
 pytestmark = pytest.mark.integration
 

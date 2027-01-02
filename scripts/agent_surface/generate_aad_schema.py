@@ -20,11 +20,11 @@ import sys
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
-import config_loader  # noqa: E402
-import optional_import  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
+import config_loader
+import optional_import
+from atomic_write import write_if_changed
+from exit_codes import ExitCode, finish, path_argument, report
+from git_tree import PathEscape, confined_entry
 
 # These are the only two environment gaps the check recognises: one of these
 # third-party modules is absent (the import system proves it; the adapter's

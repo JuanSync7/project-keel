@@ -21,8 +21,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "agent_surface"))
 
-import generate_aad_schema as gas  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import generate_aad_schema as gas
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

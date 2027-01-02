@@ -28,8 +28,8 @@ from hermetic_git import git_env
 optional_deps.importorskip("fastapi", extra="transport")  # optional transport dep
 optional_deps.importorskip("httpx", extra="dev")  # backs FastAPI's TestClient
 
-from fastapi import FastAPI  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -37,12 +37,12 @@ sys.path.insert(0, str(_ROOT / "src"))
 sys.path.append(str(_ROOT / "api" / "rest_fastapi"))  # last: it holds an app.py
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import build_corpus  # noqa: E402
-import build_llms_txt  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import export_showcase_static  # noqa: E402
-from showcase_api import build_showcase_router  # noqa: E402
+import build_corpus
+import build_llms_txt
+import config_loader
+import corpus_level
+import export_showcase_static
+from showcase_api import build_showcase_router
 
 pytestmark = pytest.mark.integration
 

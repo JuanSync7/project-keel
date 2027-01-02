@@ -19,10 +19,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import config_loader  # noqa: E402
-import conflict_guard  # noqa: E402
-import resolve_stamp_conflicts as rsc  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import config_loader
+import conflict_guard
+import resolve_stamp_conflicts as rsc
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

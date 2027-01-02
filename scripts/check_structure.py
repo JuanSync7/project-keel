@@ -244,22 +244,22 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 # Mypy cannot resolve the runtime scripts/ path used by hook sibling imports.
-import atomic_write  # noqa: E402
-import bounded_match  # type: ignore[import-not-found]  # noqa: E402
-import changed_cache  # noqa: E402
-import child_env  # noqa: E402
-import child_env_copy  # noqa: E402
-import child_exec  # noqa: E402
-import config_loader  # noqa: E402
-import corpus_level  # noqa: E402
-import exit_codes  # noqa: E402
-import git_tree  # noqa: E402
-import markdown_reader  # noqa: E402
-import optional_import  # noqa: E402
-import run_date  # noqa: E402
-import shell_gate  # noqa: E402
-import standard_checks  # noqa: E402
-from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's readers
+import atomic_write
+import bounded_match  # type: ignore[import-not-found]
+import changed_cache
+import child_env
+import child_env_copy
+import child_exec
+import config_loader
+import corpus_level
+import exit_codes
+import git_tree
+import markdown_reader
+import optional_import
+import run_date
+import shell_gate
+import standard_checks
+from corpus_level import (  # noqa: F401 - re-exported for check_A's readers
     IMPORT_STUB_NAME,
     IMPORT_STUB_TEXT,
     UNREADABLE_README,
@@ -273,9 +273,9 @@ from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's reader
     served_chain,
     split_frontmatter,
 )
-from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
-from jobs import conflict_guard  # type: ignore[import-not-found]  # noqa: E402
-from makefile_reader import (  # noqa: E402,F401 - re-exported for its older importers
+from document_kinds_data import DOCUMENT_KINDS
+from jobs import conflict_guard  # type: ignore[import-not-found]
+from makefile_reader import (  # noqa: F401 - re-exported for its older importers
     _DEFINE_OPEN,
     _ENDEF,
     _MAKE_ASSIGN,
@@ -300,7 +300,7 @@ from makefile_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _UndecidedText,
     make_target_rules,
 )
-from markdown_reader import (  # noqa: E402,F401 - re-exported for its older importers
+from markdown_reader import (  # noqa: F401 - re-exported for its older importers
     _ASCII_NUMBER,
     _ATX_HEADING,
     _ATX_HEADING_ANY,
@@ -337,23 +337,23 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     code_spans,
     markdown_paragraphs,
 )
-from markdown_reader import INLINE_CODE as _INLINE_CODE  # noqa: E402,F401
-from markdown_reader import MD_LINK as _MD_LINK  # noqa: E402
-from markdown_reader import URL_SCHEME as _URL_SCHEME  # noqa: E402
-from markdown_reader import heading_slug as _heading_slug  # noqa: E402,F401
-from markdown_reader import link_document as _link_document  # noqa: E402
-from markdown_reader import markdown_headings as _markdown_headings  # noqa: E402
-from markdown_reader import prose_lines as _prose_lines  # noqa: E402
-from markdown_reader import resolve_link as _resolve_link  # noqa: E402
-from markdown_reader import unfenced_lines as _unfenced_lines  # noqa: E402
-from spawn_flow import ADR_0012 as _ADR_0012  # noqa: E402
-from spawn_flow import ADR_0031 as _ADR_0031  # noqa: E402
-from spawn_flow import BINDERS as _BINDERS  # noqa: E402
-from spawn_flow import Module as _Module  # noqa: E402
-from spawn_flow import literal_str as _literal_str  # noqa: E402
-from spawn_flow import nodes  # noqa: E402
-from spawn_flow import spawn_flow_module as _spawn_flow_module  # noqa: E402
-from spawn_flow import spawn_module_findings as _spawn_module_findings  # noqa: E402
+from markdown_reader import INLINE_CODE as _INLINE_CODE  # noqa: F401
+from markdown_reader import MD_LINK as _MD_LINK
+from markdown_reader import URL_SCHEME as _URL_SCHEME
+from markdown_reader import heading_slug as _heading_slug  # noqa: F401
+from markdown_reader import link_document as _link_document
+from markdown_reader import markdown_headings as _markdown_headings
+from markdown_reader import prose_lines as _prose_lines
+from markdown_reader import resolve_link as _resolve_link
+from markdown_reader import unfenced_lines as _unfenced_lines
+from spawn_flow import ADR_0012 as _ADR_0012
+from spawn_flow import ADR_0031 as _ADR_0031
+from spawn_flow import BINDERS as _BINDERS
+from spawn_flow import Module as _Module
+from spawn_flow import literal_str as _literal_str
+from spawn_flow import nodes
+from spawn_flow import spawn_flow_module as _spawn_flow_module
+from spawn_flow import spawn_module_findings as _spawn_module_findings
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a
@@ -561,12 +561,13 @@ def _tree_of(text, filename="<unknown>"):
     return _RUN_MEMO[slot]
 
 
-def walk(root):
-    """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
+def walk(root, checkout=None):
+    """os.walk of *root*, a directory of *checkout* (worked out from *root* when
+    None), that never enters an IGNORE_DIRS directory nor one of
     the directories the checkout leaves out (changed_cache.left_out_trees: the
     loop cache, and each structure.excluded_trees entry git ignores and does
     not track). Git is asked once per run, never once per directory."""
-    left_out = _left_out_dirs(_checkout_of(root))
+    left_out = _left_out_dirs(_checkout_of(root) if checkout is None else checkout)
     if os.path.realpath(root) in left_out:
         return
     names = {os.path.basename(path) for path in left_out}
@@ -2558,7 +2559,7 @@ def _judge_config_comments():
         (err if _in_template() else warn)(text)
 
 
-def check_H():
+def check_H():  # noqa: C901
     """Project facts in config/project.json agree with the tree.
 
     Declared facts are enforced (errors); a stack or transport present on
@@ -7133,6 +7134,8 @@ def _write_call(module, node, spelled):
     def is_one_of(names):
         return spelled in names or bool(origins) and all(o in names for o in origins)
 
+    if is_one_of(("os.open", "open", "io.open")) and _opens_null_device(module, node):
+        return None
     if is_one_of(("os.open",)):
         flags = node.args[1:2] + [k.value for k in node.keywords if k.arg == "flags"]
         named = {
@@ -7160,6 +7163,22 @@ def _write_call(module, node, spelled):
         what = _open_write(node, 0)
         return "Path()." + what if what else None
     return "Path().%s" % func.attr if func.attr in _PATH_WRITES else None
+
+
+def _opens_null_device(module, node):
+    """True when the file the open call *node* names is the null device, which
+    keeps nothing: `os.devnull` as any import binds it, or its literal path."""
+    named = node.args[:1] or [
+        k.value for k in node.keywords if k.arg in ("file", "path")
+    ]
+    if not named:
+        return False
+    if _literal_str(named[0]) == "/dev/null":
+        return True
+    origins = _imported_as(module, named[0])
+    return bool(origins) and all(
+        o in ("os.devnull", "os.path.devnull") for o in origins
+    )
 
 
 def _imported_as(module, node):
@@ -7827,7 +7846,7 @@ def _kept_dirs_errors(kept, where, loaded):
     return errs
 
 
-def make_targets_policy(manifest):
+def make_targets_policy(manifest):  # noqa: C901
     """config/project.json's make_targets block -> (policy, errs). Pure.
 
     Every key is required except the gate runner's two limits
@@ -8836,7 +8855,7 @@ def _unmodelled_errors(relpath, unmodelled):
     return errs
 
 
-def _effect_findings(makefiles, policy, standalone=()):
+def _effect_findings(makefiles, policy, standalone=()):  # noqa: C901
     """(errs, warns) for check_W over [(relpath, text)] under one valid policy.
 
     `standalone` holds the makefiles of the nested invocations. The empty-selection
@@ -9499,7 +9518,7 @@ def _helper_import_findings(source, path, manifest, copy_names):
     return findings
 
 
-def check_X():
+def check_X():  # noqa: C901
     """ERROR when a module at the top level or under a spawn root
     (`_spawn_roots`: every code home but tests/) starts a process
     without env= (or the os.exec*e/spawn*e/posix_spawn* environment argument)
@@ -9931,7 +9950,7 @@ def _unquote(value):
     return value
 
 
-def check_Y():
+def check_Y():  # noqa: C901
     """ERROR when config/project.json `adr` is missing (in a tree with a
     `kind: adr` document) or malformed; when a project-space ADR carries the
     template prefix or is not NNNN-<slug>.md; when a template-space ADR is not

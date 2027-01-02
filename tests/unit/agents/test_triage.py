@@ -16,8 +16,8 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents.triage import Triage, triage  # noqa: E402
-from models import (  # noqa: E402
+from agents.triage import Triage, triage
+from models import (
     CallCapReached,
     IncompleteReply,
     ModelBackend,
@@ -88,14 +88,16 @@ def test_triage_runs_on_an_injected_backend():
     assert out.dry_run
 
 
-def test_a_payload_is_never_read_as_part_of_the_template():
+def test_a_payload_is_never_read_as_part_of_the_template() -> None:
     payload = "{payload} {0} {{x}} %s"
     prompt = triage(payload).text
     assert prompt.endswith("--- payload ---\n" + payload + "\n")
 
 
 @pytest.mark.parametrize("text", ["", "no slot\n", "{payload}\n{payload}\n"])
-def test_a_prompt_file_without_exactly_one_slot_is_refused(monkeypatch, text):
+def test_a_prompt_file_without_exactly_one_slot_is_refused(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
     monkeypatch.setattr("agents.triage._brain._system_prompt", lambda: text)
     seen = _Seen()
     with pytest.raises(ValueError, match="prompt.md"):

@@ -25,10 +25,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
-import atomic_write  # noqa: E402
-import conflict_guard  # noqa: E402
-import declare_no_app as dna  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import atomic_write
+import conflict_guard
+import declare_no_app as dna
+from exit_codes import ExitCode
 
 pytestmark = pytest.mark.unit
 

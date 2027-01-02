@@ -3,20 +3,20 @@ schema: keel-doc/1
 title: "ADR-K-0039: keel pins three agent-kit pages, checks them offline, and every walk leaves out an unchanged copy"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, playbooks, agents, third-party, template]
 summary: "keel pins the agent-kit items agent, coding and review in .agents/skills, copied and judged by agent-kit's own tool, which is kept in the tree with a checked sha256. make verify fails a copy that differs from its lock row, with no network; a pull request that changes one, and a weekly run, compares with agent-kit itself and warns of a newer version. Every walk of the source tree leaves out a copy that is as its row records. A generated project gets the tool, the two make targets and no page."
 id: docs-adr-0039-pinned-pages-from-agent-kit
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0039: keel pins three agent-kit pages, checks them offline, and every walk leaves out an unchanged copy
 
-**Status:** proposed 2026-12-31. It answers the two points
+**Status:** accepted 2027-01-02 by the maintainer. It answers the two points
 [ADR-K-0032](K-0032-playbooks-come-from-agent-kit-not-the-vault.md) left open until
 agent-kit had a release: the first pinned item, and which gates may skip one.
 

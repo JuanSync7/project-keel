@@ -23,7 +23,7 @@ import hermetic_git
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import apply_refactor as ar  # noqa: E402
+import apply_refactor as ar
 
 pytestmark = pytest.mark.integration
 _CASES = [

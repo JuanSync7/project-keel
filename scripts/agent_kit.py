@@ -35,15 +35,16 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
-import config_loader  # noqa: E402
-import git_tree  # noqa: E402
-from child_env import ChildEnvError, build_child_env  # noqa: E402
-from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
+import config_loader
+import git_tree
+from child_env import ChildEnvError, build_child_env
+from exit_codes import ExitCode, finish, passthrough, report
 
 ROOT = os.path.dirname(_SCRIPTS)
 # Taken together from one commit of https://github.com/JuanSync7/agent-kit.
@@ -72,7 +73,7 @@ class LockFault(Exception):
     """The lock is not one this script wrote, so nothing it names is used."""
 
 
-def _parse(argv):
+def _parse(argv: Optional[List[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="scripts/agent_kit.py",
         description="Take an item of agent-kit at a version, or check the copies.",
@@ -92,7 +93,7 @@ def _parse(argv):
     return parser.parse_args(argv)
 
 
-def _tool_fault(root):
+def _tool_fault(root: Union[str, Path]) -> str:
     """Why the tool may not run, or an empty string."""
     try:
         data = (Path(root) / TOOL).read_bytes()
@@ -103,12 +104,12 @@ def _tool_fault(root):
     return ""
 
 
-def _load(root):
+def _load(root: Path) -> Dict[str, Any]:
     # Its entry block does not run under this name.
     return runpy.run_path(str(Path(root) / TOOL), run_name="agent_kit_sync")
 
 
-def _is_id(text):
+def _is_id(text: object) -> bool:
     return (
         isinstance(text, str)
         and 0 < len(text) <= _LONGEST
@@ -117,7 +118,7 @@ def _is_id(text):
     )
 
 
-def _is_version(tool, text):
+def _is_version(tool: Dict[str, Any], text: object) -> bool:
     # The length first: Python refuses to read a number of thousands of digits.
     return (
         isinstance(text, str)
@@ -127,7 +128,7 @@ def _is_version(tool, text):
     )
 
 
-def _row_fault(tool, row, seen):
+def _row_fault(tool: Dict[str, Any], row: Dict[str, Any], seen: Set[str]) -> str:
     """Why *row*, which the tool's own reader accepts, is refused, or an empty
     string. *seen* holds the ids of the rows above it."""
     name = row["id"]
@@ -147,18 +148,18 @@ def _row_fault(tool, row, seen):
     return ""
 
 
-def _rows(root, tool):
+def _rows(root: Path, tool: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The rows of the lock, each safe to use, or LockFault. Every path of this
     script reads the lock here."""
     if (Path(root) / LOCK).is_symlink():
         raise LockFault("%s is a symbolic link" % LOCK)
     try:
-        rows = tool["read_lock"](str(root))["items"]
+        rows: List[Dict[str, Any]] = tool["read_lock"](str(root))["items"]
     except (tool["Cannot"], OSError) as exc:
         raise LockFault(str(exc)) from exc
     except (ValueError, RecursionError) as exc:
         raise LockFault("%s cannot be read (%s)" % (LOCK, type(exc).__name__)) from exc
-    seen = set()
+    seen: Set[str] = set()
     for row in rows:
         fault = _row_fault(tool, row, seen)
         if fault:
@@ -167,7 +168,7 @@ def _rows(root, tool):
     return rows
 
 
-def _under(folder):
+def _under(folder: Path) -> Tuple[List[Path], List[Path]]:
     """(links, caches) at or under *folder*, as absolute paths: each symbolic link,
     never entered, and each file Python itself wrote beside a page's script."""
     links = [folder] if folder.is_symlink() else []
@@ -181,7 +182,7 @@ def _under(folder):
     return links, [path for path in caches if path not in links]
 
 
-def _links(root, items):
+def _links(root: Path, items: List[Dict[str, Any]]) -> List[str]:
     """One line for each symbolic link at, above or under a locked folder: what it
     holds is somewhere else, so no hash here says anything about it."""
     found = [Path(root) / part for part in (".agents", SKILLS)]
@@ -194,7 +195,7 @@ def _links(root, items):
     ]
 
 
-def _drift(root, tool, item):
+def _drift(root: Path, tool: Dict[str, Any], item: Dict[str, Any]) -> List[str]:
     """The tool's own findings on one locked copy, less the bytecode that running a
     page's script leaves: the tool counts it as a file added."""
     folder = Path(root) / item["into"]
@@ -206,7 +207,9 @@ def _drift(root, tool, item):
     return [line for line in tool["drift"](str(root), item) if line not in ignored]
 
 
-def _tracked_bytecode(root, items):
+def _tracked_bytecode(
+    root: Path, items: List[Dict[str, Any]]
+) -> Tuple[List[str], bool]:
     """(findings, answered): each bytecode file git tracks under a locked folder, on
     disk or not. Python can run one in place of the script beside it, and no hash
     covers it. Where git does not answer, what a person committed cannot be told from
@@ -227,7 +230,7 @@ def _tracked_bytecode(root, items):
     ], True
 
 
-def _clear_caches(root, items):
+def _clear_caches(root: Path, items: List[Dict[str, Any]]) -> None:
     """Remove the bytecode running a page's script left, and a folder it leaves empty,
     so that the tool, which refuses a copy with a file added, can run. The caller has
     refused links and bytecode git tracks."""
@@ -238,7 +241,9 @@ def _clear_caches(root, items):
                 path.parent.rmdir()
 
 
-def _findings(root, tool, items):
+def _findings(
+    root: Path, tool: Dict[str, Any], items: List[Dict[str, Any]]
+) -> List[str]:
     """What differs between the copies and the lock, in the tool's own words, then
     each link, and each copy that no lock row names."""
     found = [line for item in items for line in _drift(root, tool, item)]
@@ -251,7 +256,7 @@ def _findings(root, tool, items):
     return found
 
 
-def intact_folders(root):
+def intact_folders(root: Union[str, Path]) -> Tuple[str, ...]:
     """The absolute folder of each item under `.agents/skills/` that is as the lock
     of *root* records it: scripts/changed_cache.py `left_out_trees` leaves these out
     of every walk, because nobody may edit a page to meet a rule of this project.
@@ -282,7 +287,9 @@ def intact_folders(root):
         return ()
 
 
-def _judge(root):
+def _judge(
+    root: Path,
+) -> Tuple[Optional[Tuple[str, str]], Any, List[Dict[str, Any]], bool]:
     """(problem, tool, items, answered) of the kept tool, the lock and the copies:
     *problem* is None, or what is wrong and the words for it, for `_say`; *answered*
     is whether git said what it tracks."""
@@ -299,7 +306,7 @@ def _judge(root):
     return ("copies", "; ".join(found)) if found else None, tool, items, answered
 
 
-def _say(problem):
+def _say(problem: Tuple[str, str]) -> ExitCode:
     kind, words = problem
     if kind == "tool":
         return report(
@@ -325,7 +332,7 @@ def _say(problem):
     )
 
 
-def _check(root):
+def _check(root: Path) -> ExitCode:
     problem, _tool, items, answered = _judge(root)
     if problem:
         return _say(problem)
@@ -336,7 +343,7 @@ def _check(root):
     return ExitCode.OK
 
 
-def _refused(exc):
+def _refused(exc: ChildEnvError) -> ExitCode:
     conflict = config_loader.is_conflict(exc.__cause__ or exc)
     return report(
         ExitCode.USAGE if conflict else ExitCode.CONFIG,
@@ -346,7 +353,7 @@ def _refused(exc):
     )
 
 
-def _copy(root, item):
+def _copy(root: Path, item: str) -> ExitCode:
     """Copy *item* into its folder: the tool's status."""
     env = build_child_env()
     problem, tool, items, _answered = _judge(root)
@@ -369,7 +376,7 @@ def _copy(root, item):
     return passthrough(subprocess.run(command, env=env).returncode)
 
 
-def _fetch(source, kit):
+def _fetch(source: str, kit: str) -> bool:
     """Whether *source* was fetched into *kit*. One fetch serves every item, so one
     limit bounds the whole wait."""
     command = ["git", "clone", "--quiet", "--bare", "--", source, kit]
@@ -381,7 +388,9 @@ def _fetch(source, kit):
         return False
 
 
-def _again(root, tool, item, kit, fresh):
+def _again(
+    root: Path, tool: Dict[str, Any], item: Dict[str, Any], kit: str, fresh: str
+) -> str:
     """Why *item* is not what the fetched *kit* releases, or an empty string: it is
     copied again into the empty folder *fresh*, and the lock rows are compared."""
     wanted = "%s@%s" % (item["id"], item["version"])
@@ -407,7 +416,7 @@ def _again(root, tool, item, kit, fresh):
     return ""
 
 
-def _online(root):
+def _online(root: Path) -> ExitCode:
     """Compare the copies with agent-kit itself, then ask for newer versions.
 
     The lock is a file of this repository, so an edited copy beside an edited lock
@@ -456,7 +465,9 @@ def _online(root):
     return passthrough(asked.returncode)
 
 
-def main(argv=None, root=None):
+def main(
+    argv: Optional[List[str]] = None, root: Optional[Union[str, Path]] = None
+) -> ExitCode:
     """Copy an item, compare the copies with agent-kit, or with --check judge them
     offline."""
     args = _parse(argv)

@@ -28,7 +28,8 @@
         "NPY",
         "TID251",
         "ERA001",
-        "RUF100"
+        "RUF100",
+        "C901"
       ],
       "deferred": {
         "_comment": "Ruff codes kept off for good, each with its reason. See `rulesets.ruff.deferred.<code>` in docs/reference/settings.md.",
@@ -41,8 +42,18 @@
         "src/app/**": [
           "T201"
         ],
+        "tests/**": [
+          "E402"
+        ],
+        "mcp/**": [
+          "E402"
+        ],
+        "demo/**": [
+          "E402"
+        ],
         "scripts/**": [
-          "T201"
+          "T201",
+          "E402"
         ],
         "api/grpc/server.py": [
           "T201"
@@ -102,26 +113,32 @@
           "ignore_missing_imports"
         ]
       },
+      "measured_with": "2.1.0",
       "ratchet": {
-        "_comment": "Code roots mypy does not check yet, each with its measured errors. See `rulesets.mypy.ratchet.*` in docs/reference/settings.md.",
+        "_comment": "Code roots mypy does not check yet, each with its measured errors and the places that hide one. See `rulesets.mypy.ratchet.*` in docs/reference/settings.md.",
         "tests": {
-          "errors": 14489,
+          "errors": 10883,
+          "hidden": 1,
           "removed_when": "the test suite is annotated; blocked first on the roots it imports (disallow_untyped_calls fires in the CALLER), so this is the LAST rung, not the first"
         },
         "scripts": {
-          "errors": 3241,
-          "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe five (check_structure/check_generic/check_practices/check_python_version/generate_aad_schema), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
+          "errors": 1891,
+          "hidden": 19,
+          "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe scripts (check_structure, check_practices, check_python_version and what they import), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
         },
         "runtimes": {
-          "errors": 94,
+          "errors": 88,
+          "hidden": 0,
           "removed_when": "the engine internals are annotated and runtimes/contracts.py parameterises the step state/update dicts (that one contract change also unblocks the agents.* disallow_any_generics rung)"
         },
         "api": {
-          "errors": 57,
+          "errors": 35,
+          "hidden": 0,
           "removed_when": "the FastAPI adapters are annotated AND api/grpc becomes checkable — its thing_pb2/thing_pb2_grpc are `make gen` output that does not exist in a fresh checkout, and grpc ships no stubs"
         },
         "mcp": {
-          "errors": 21,
+          "errors": 5,
+          "hidden": 0,
           "removed_when": "agents/wiki_navigator is annotated (mcp's untyped-call errors are REPORTED in mcp but CAUSED there) . The second half of this rung is DONE: mcp/protocol.py no longer passes `params.get('name')` into a `str` parameter — it validates at the transport boundary and answers -32602 invalid params (tests/unit/mcp/test_protocol.py)"
         }
       }

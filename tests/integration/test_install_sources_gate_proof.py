@@ -17,8 +17,8 @@ import optional_deps
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import test_install_sources_gate as gate  # noqa: E402
-from test_install_sources_gate import (  # noqa: E402
+import test_install_sources_gate as gate
+from test_install_sources_gate import (
     _SET,
     _WORKFLOWS,
     _commands,

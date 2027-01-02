@@ -19,7 +19,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import child_env_copy  # noqa: E402
+import child_env_copy
 
 # {tree: every node under it}. A tree that nothing else holds takes its list along.
 _NODES: "weakref.WeakKeyDictionary[ast.AST, List[ast.AST]]" = (
@@ -1001,7 +1001,7 @@ class _SpawnAliases(object):
         return self.cache.get(id(root))
 
 
-def spawn_flow_module(mod, relpath):
+def spawn_flow_module(mod, relpath):  # noqa: C901
     """Add receiver findings and parent-to-extra parameter reachability only.
     What it leaves unseen is stated once, on check_structure's spawn_flow_findings."""
     calls = nodes(mod.tree, ast.Call)

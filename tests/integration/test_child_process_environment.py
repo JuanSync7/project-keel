@@ -26,8 +26,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT))
 
-import run_make_target as rmt  # noqa: E402
-from models import get_model  # noqa: E402
+import run_make_target as rmt
+from models import get_model
 
 pytestmark = [
     pytest.mark.integration,

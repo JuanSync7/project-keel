@@ -44,7 +44,7 @@ for _dir in (_JOBS, _SCRIPTS):
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-import conflict_guard  # noqa: E402
+import conflict_guard
 
 if __name__ == "__main__":
     conflict_guard.exit_if_conflicted(
@@ -55,8 +55,8 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
-import atomic_write  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+import atomic_write
+from exit_codes import ExitCode, finish, report
 
 ROOT = os.path.dirname(_SCRIPTS)
 RECORD = "config/shipped-targets.json"

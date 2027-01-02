@@ -33,15 +33,15 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import expiring_tier  # noqa: E402
-import expiring_tier_data  # noqa: E402
-import git_tree  # noqa: E402
-import record_gate_baseline as rgb  # noqa: E402
-from child_env import build_child_env  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import expiring_tier
+import expiring_tier_data
+import git_tree
+import record_gate_baseline as rgb
+from child_env import build_child_env
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
-import process_state  # noqa: E402
+import hermetic_git
+import process_state
 
 pytestmark = pytest.mark.unit
 
@@ -195,7 +195,9 @@ def test_main_writes_the_baseline_and_a_second_run_writes_the_same_bytes(tmp_pat
     assert (root / _BASELINE).read_bytes() == first
 
 
-def _leaves_a_child(tmp_path, monkeypatch, *, hangs):
+def _leaves_a_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, hangs: bool
+) -> Path:
     """A project whose one gate test starts a child and, when it *hangs*, waits."""
     root = _project(tmp_path)
     config = root / "config/project.json"
@@ -229,13 +231,15 @@ def _leaves_a_child(tmp_path, monkeypatch, *, hangs):
     return root
 
 
-def _left(record):
+def _left(record: Path) -> int:
     """The pid the gate test said it left, from the run's own log."""
     return int(Path(str(record) + ".log").read_text().split("left ", 1)[1].split()[0])
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to list members")
-def test_a_process_that_cannot_be_ended_is_named(tmp_path, monkeypatch, capsys):
+def test_a_process_that_cannot_be_ended_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Where Python has no os.waitid, reading the run's status reaps it, and a
     reaped leader's id may be another's: what it left is named, not signalled."""
     monkeypatch.delattr(os, "waitid", raising=False)

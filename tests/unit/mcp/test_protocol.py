@@ -26,7 +26,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "mcp"))
 
-import protocol as p  # noqa: E402
+import protocol as p
 
 pytestmark = pytest.mark.unit
 

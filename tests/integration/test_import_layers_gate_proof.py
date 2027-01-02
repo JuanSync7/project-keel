@@ -17,14 +17,14 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
-from test_import_layers_gate import (  # noqa: E402
+from test_import_layers_gate import (
     _CONFIG,
     _FIX,
     dual_import_findings,
     layer_findings,
 )
 
-import source_tree as st  # noqa: E402
+import source_tree as st
 
 pytestmark = pytest.mark.integration
 

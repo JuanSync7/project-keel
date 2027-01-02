@@ -28,15 +28,15 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
-import canary  # noqa: E402
-import child_env  # noqa: E402
-import config_loader  # noqa: E402
-import template_snapshot  # noqa: E402
-from exit_codes import ExitCode  # noqa: E402
+import canary
+import child_env
+import config_loader
+import template_snapshot
+from exit_codes import ExitCode
 
-import hermetic_git  # noqa: E402
-import optional_deps  # noqa: E402
-import script_copy  # noqa: E402
+import hermetic_git
+import optional_deps
+import script_copy
 
 pytestmark = pytest.mark.integration
 
@@ -253,7 +253,7 @@ def test_the_unit_tests_run_weekly_on_the_oldest_python():
     assert floor <= tuple(int(part) for part in configured.split("."))
 
 
-def test_a_pull_request_that_changes_what_compares_the_pages_is_compared():
+def test_a_pull_request_that_changes_what_compares_the_pages_is_compared() -> None:
     """The list in the workflow is each module the script loads, the pages, the lock
     and the workflow itself."""
     text = (_WORKFLOWS / "pinned-pages.yml").read_text(encoding="utf-8")
@@ -278,8 +278,8 @@ def test_a_pull_request_that_changes_what_compares_the_pages_is_compared():
     ],
 )
 def test_the_pinned_pages_are_compared_where_one_changed_and_weekly(
-    tmp_path, event, changed, status, green, said
-):
+    tmp_path: Path, event: str, changed: str, status: int, green: object, said: str
+) -> None:
     """The step really runs, over a merge commit, with a stub for python3."""
     yaml = optional_deps.importorskip("yaml", extra="template")
     text = (_WORKFLOWS / "pinned-pages.yml").read_text(encoding="utf-8")
@@ -294,7 +294,7 @@ def test_the_pinned_pages_are_compared_where_one_changed_and_weekly(
     repo.mkdir()
     env = hermetic_git.git_env(tmp_path)
 
-    def git(*argv):
+    def git(*argv: str) -> None:
         subprocess.run(["git", *argv], cwd=repo, env=env, check=True)
 
     git("init", "-q", "-b", "main")
