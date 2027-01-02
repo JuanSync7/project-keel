@@ -1513,7 +1513,8 @@ version rather than a bare commit:
   CPU quota. pytest prints the source in its `workers:` header line. A number still
   wins, and 0 still means one process. On `copier update` a project that never edited
   the line receives `"auto"`; one that set its own number keeps it in a conflict on
-  that one line. On a machine you share, set a number.
+  that one line, and the update stops with exit 1 until you resolve it. On a machine
+  you share, set a number.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
