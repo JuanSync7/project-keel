@@ -47,9 +47,11 @@ scripts/gate_evidence.py imports it under the old interpreter, so it stays 3.6-s
 # call time on purpose: tests/unit/scripts/test_run_make_target.py patches both
 # through run_make_target's module attributes, which are these same modules.
 
+import contextlib
 import hashlib
 import json
 import os
+import signal
 import stat
 import subprocess
 from typing import Iterable, List, Optional, Set
@@ -91,6 +93,7 @@ __all__ = [
     "staged_blob",
     "staged_paths",
     "through_symlink",
+    "timed_out",
     "tracked",
     "tracked_at_or_under",
     "tracked_files",
@@ -354,13 +357,15 @@ def _policy(policy_root):
     return {} if policy_root is None else {"root": policy_root}
 
 
-def _limit(policy_root):
+def _limit(policy_root, stream=None):
     """The seconds one git call may run, from the project the allowlist is from."""
     root = policy_root
     if root is None:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
-        return config_loader.git_timeout_seconds(root)
+        if stream is None:
+            return config_loader.git_timeout_seconds(root)
+        return config_loader.git_timeout_seconds(root, stream)
     except config_loader.ConfigError as exc:
         # What every caller of a git call already answers for this file.
         raise child_env.ChildEnvError("; ".join(exc.lines)) from exc
@@ -406,6 +411,43 @@ _QUIET = (
 )
 
 
+def _descendants(pid):
+    """The pids of every process *pid* started, directly or not, from /proc; none
+    on a host without one."""
+    try:
+        names = os.listdir("/proc")
+    except OSError:  # noqa: DROP001 -- documented: no /proc, so none can be named
+        return []
+    children = {}
+    for name in names:
+        if name.isdigit():
+            try:
+                with open("/proc/%s/stat" % name, "rb") as fh:
+                    # The program's name may hold spaces and `)`: the parent is
+                    # the second field after the last one.
+                    parent = int(fh.read().rsplit(b")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):  # noqa: DROP001 -- it ended while it was read
+                continue
+            children.setdefault(parent, []).append(int(name))
+    found = [pid]
+    for known in found:
+        found.extend(children.get(known, ()))
+    return found[1:]
+
+
+def _end_whole(proc):
+    """Kill *proc* and what it started. git is not given a session or a group of
+    its own to end, because it reads a typed credential from the terminal: in a new
+    session it has none and fails at once, and in a background group the kernel
+    stops it (both measured)."""
+    # Listed first: once git ends, its helpers are init's children.
+    helpers = _descendants(proc.pid)
+    proc.kill()
+    for pid in helpers:
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # noqa: DROP002 -- it ended by itself, or is not this user's to end
+            os.kill(pid, signal.SIGKILL)
+
+
 def _run(
     root,
     argv,
@@ -415,6 +457,8 @@ def _run(
     extra_env=None,
     command=None,
     policy_root=None,
+    stream=None,
+    helpers=False,
 ):
     # Default listing calls ignore global excludes: a personal ignore must not
     # hide a change from the snapshot. Explicit commands keep their own policy.
@@ -427,9 +471,23 @@ def _run(
         env = child_env.build_child_env(repo_context=True, **scope)
     else:
         env = child_env.build_child_env(**scope)
-    limit = _limit(policy_root)
+    limit = _limit(policy_root, stream)
     argv = command if command is not None else ["git", *_QUIET] + list(argv)
     try:
+        if helpers:
+            with subprocess.Popen(  # noqa: S603 — argv list, never a shell string
+                argv,
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            ) as proc:
+                try:
+                    out, err = proc.communicate(timeout=limit)
+                except BaseException:
+                    _end_whole(proc)
+                    raise
+            return subprocess.CompletedProcess(argv, proc.returncode, out, err)
         return subprocess.run(  # noqa: S603 — argv list, never a shell string
             argv,
             cwd=root,
@@ -452,13 +510,24 @@ def _run(
         raise GitFailedError(None, str(exc)) from exc
 
 
-def run_git(root, command, stdin=None):
+def timed_out(exc):
+    """Whether *exc*, or an error it was raised from, is a GitTimedOutError: for a
+    caller that reads a git refusal as an answer, which a stopped git is not."""
+    while exc is not None and not isinstance(exc, GitTimedOutError):
+        exc = exc.__cause__
+    return exc is not None
+
+
+def run_git(root, command, stdin=None, *, stream=None, helpers=False):
     """The finished process of *command*, a whole git argv, run at *root* (None:
     the current directory) under the time limit, for a caller whose command is not
     one of the reads below. The caller judges its status. Raises NoGitError when
     git is not installed, GitTimedOutError past the limit and GitFailedError when
-    git cannot be started."""
-    return _run(root, (), command=command, stdin=stdin)
+    git cannot be started. *stream* takes the config loader's line for a default
+    limit in place of stderr. With *helpers*, for a command that reaches a remote
+    and reads no *stdin*, the programs git started are stopped with it where /proc
+    lists them."""
+    return _run(root, (), command=command, stdin=stdin, stream=stream, helpers=helpers)
 
 
 def _failed(proc, root, policy_root=None):
