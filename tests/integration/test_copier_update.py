@@ -27,6 +27,7 @@ import exit_line
 import hermetic_git
 import optional_deps
 import script_copy
+from bounded_cache import bounded
 
 # The optional 'template' extra. CI installs it and declares it required, so a missing
 # copier is a HARD collection error there — these tests silently skipping in CI is the
@@ -646,9 +647,12 @@ def ci_rechosen(tmp_path_factory):
     The first is generated with github, updated to gitlab, updated to gitlab
     again, then back to github, committing after each. The second is generated
     with both and the project replaces .gitlab-ci.yml with its own file, which
-    carries no marker line, before updating to github. Yields {stage: (answers,
-    adapter files, git status, check_structure rc and output, parity faults)} plus the
-    second project's own file and its state after the update."""
+    carries no marker line, before updating to github. Each gives {stage: (answers,
+    adapter files, git status, check_structure rc and output, parity faults)}, and the
+    second project its own file too.
+
+    It yields a function of `moved` or `owned`, which makes that project when a test
+    first asks for it, for the reason `ci_declined` gives."""
     mp = pytest.MonkeyPatch()
     work = tmp_path_factory.mktemp("copier_ci_rechosen")
     for var, value in hermetic_git.git_env_vars(work).items():
@@ -687,30 +691,32 @@ def ci_rechosen(tmp_path_factory):
             _git("commit", "--quiet", "-m", "update", cwd=project)
         return record
 
-    try:
-        template = _clone_template(work / "template", work)
-        stages = {}
-        moved = work / "moved"
-        generate(moved, "github")
-        stages["generated github"] = state(moved)
+    def moved():
+        project = work / "moved"
+        generate(project, "github")
+        stages = {"generated github": state(project)}
         for stage, answer in (
             ("to gitlab", "gitlab"),
             ("gitlab again", "gitlab"),
             ("back to github", "github"),
         ):
-            _update(moved, ci_pipeline=answer)
-            stages[stage] = state(moved)
+            _update(project, ci_pipeline=answer)
+            stages[stage] = state(project)
+        return stages
 
-        owned = work / "owned"
-        generate(owned, "both")
-        own = (
-            b"# the project's own GitLab pipeline\nlint:\n  script:\n    - make lint\n"
-        )
-        (owned / ".gitlab-ci.yml").write_bytes(own)
-        _git("commit", "--quiet", "-am", "our own gitlab pipeline", cwd=owned)
-        _update(owned, ci_pipeline="github")
-        stages["own file, to github"] = state(owned)
-        yield stages, own
+    def owned():
+        project = work / "owned"
+        generate(project, "both")
+        (project / ".gitlab-ci.yml").write_bytes(_OWN_GITLAB)
+        _git("commit", "--quiet", "-am", "our own gitlab pipeline", cwd=project)
+        _update(project, ci_pipeline="github")
+        return state(project), _OWN_GITLAB
+
+    cached = bounded(str(_ROOT))
+    makers = {"moved": cached(moved), "owned": cached(owned)}
+    try:
+        template = _clone_template(work / "template", work)
+        yield lambda name: makers[name]()
     finally:
         mp.undo()
 
@@ -720,7 +726,7 @@ def test_update_moves_a_project_between_ci_adapters(ci_rechosen):
     delivers the chosen one: disk and answers agree at every stage, the
     delivered adapter runs config/project.json ci_pipeline.steps, and the
     project's own check_structure stays green."""
-    stages, _ = ci_rechosen
+    stages = ci_rechosen("moved")
     want = {
         "generated github": ["github"],
         "to gitlab": ["gitlab"],
@@ -745,7 +751,7 @@ def test_a_repeated_ci_answer_update_changes_nothing(ci_rechosen):
     """The retirement migration runs on every update whose answer declines
     github; with ci.yml already gone it must be a no-op, so a second update
     to the same answer leaves the tree clean and the adapter's bytes alone."""
-    stages, _ = ci_rechosen
+    stages = ci_rechosen("moved")
     assert stages["gitlab again"][2] == ""
     assert stages["gitlab again"][1] == stages["to gitlab"][1]
 
@@ -754,8 +760,7 @@ def test_update_keeps_a_ci_file_the_project_wrote_itself(ci_rechosen):
     """A `.gitlab-ci.yml` with no `# keel-adapter: gitlab` line is the
     project's own, so declining gitlab keeps it byte-identical: the marker is
     the only licence the migration has to delete."""
-    stages, own = ci_rechosen
-    answer, files, status, (rc, out), faults = stages["own file, to github"]
+    (answer, files, status, (rc, out), faults), own = ci_rechosen("owned")
     assert faults == [], faults
     assert answer == "github"
     assert files.get("gitlab") == own, sorted(files)
@@ -787,33 +792,40 @@ _OWN_GITLAB = (
 )
 
 
+# (the answer the update gives, kind) -> (the answer it was generated with, its
+# template revision; None is the parent of the commit that gave ci.yml its marker line).
+_DECLINED = {
+    ("gitlab", "edited"): ("both", "HEAD"),
+    ("gitlab", "unedited"): ("both", "HEAD"),
+    ("github", "edited"): ("both", "HEAD"),
+    ("github", "unedited"): ("both", "HEAD"),
+    ("gitlab", "pre-question edited"): (None, None),
+    ("gitlab", "pre-question unedited"): (None, None),
+    ("github", "own, never chosen"): ("github", "HEAD"),
+}
+
+
 @pytest.fixture(scope="module")
 def ci_declined(tmp_path_factory):
     """Projects whose update declines an adapter, generated with both, each
     with the declined adapter edited or left as keel rendered it, committed,
     then updated, two generated before the ci_pipeline question, and a github
-    project that wrote its own .gitlab-ci.yml, updated to github again. Yields
-    {(answer, kind): (declined path, its bytes before, its bytes after or None
-    when it is gone, stderr, parity faults)}."""
+    project that wrote its own .gitlab-ci.yml, updated to github again. Yields a
+    function of a `_DECLINED` key that gives (declined path, its bytes before, its
+    bytes after or None when it is gone, stderr, parity faults).
+
+    Each project is made when a test first asks for it. All seven take minutes, and
+    work stealing hands this module's tests to several workers, each of which would
+    otherwise make all seven."""
     mp = pytest.MonkeyPatch()
     work = tmp_path_factory.mktemp("copier_ci_declined")
     for var, value in hermetic_git.git_env_vars(work).items():
         mp.setenv(var, value)
     mp.setenv("COPIER_CACHE_DIR", str(work / "copier-cache"))
     paths = ci_adapters.pipeline(_ROOT)["adapters"]
-    cases = [
-        ("gitlab", "edited", "both", "HEAD"),
-        ("gitlab", "unedited", "both", "HEAD"),
-        ("github", "edited", "both", "HEAD"),
-        ("github", "unedited", "both", "HEAD"),
-        ("gitlab", "pre-question edited", None, None),
-        ("gitlab", "pre-question unedited", None, None),
-        ("github", "own, never chosen", "github", "HEAD"),
-    ]
-    try:
-        template = _clone_template(work / "template", work)
-        # The parent of the commit that gave ci.yml its marker line, which is
-        # older than the ci_pipeline question: a project generated there has
+
+    def before_the_marker():
+        # Older than the ci_pipeline question too: a project generated there has
         # neither.
         added = _git(
             "log",
@@ -825,45 +837,44 @@ def ci_declined(tmp_path_factory):
             paths["github"],
             cwd=template,
         ).split()[0]
-        found = {}
-        for answer, kind, start, ref in cases:
-            project = work / ("%s-%s" % (answer, kind))
-            data = {"project_name": "demo_proj", "frontend_stack": "none"}
-            if start:
-                data["ci_pipeline"] = start
-            copier.run_copy(
-                str(template),
-                str(project),
-                data=data,
-                defaults=True,
-                vcs_ref=ref or added + "^",
-                unsafe=True,
-                quiet=True,
-            )
-            _git("init", "--quiet", "-b", "main", cwd=project)
-            _git("add", "-A", cwd=project)
-            _git("commit", "--quiet", "-m", "generated from keel", cwd=project)
-            declined = paths["github" if answer == "gitlab" else "gitlab"]
-            if kind == "own, never chosen":
-                (project / declined).write_bytes(_OWN_GITLAB)
-                _git("add", declined, cwd=project)
-                _git("commit", "--quiet", "-m", "our own pipeline", cwd=project)
-            elif not kind.endswith(" unedited") and kind != "unedited":
-                with (project / declined).open("a") as fh:
-                    fh.write(_CI_EDIT)
-                _git("commit", "--quiet", "-am", "our edit", cwd=project)
-            before = (project / declined).read_bytes()
-            err = _update_stderr(project, work, ci_pipeline=answer)
-            found[(answer, kind)] = (
-                declined,
-                before,
-                (project / declined).read_bytes()
-                if (project / declined).exists()
-                else None,
-                err,
-                ci_adapters.parity_faults(project),
-            )
-        yield found
+        return added + "^"
+
+    def make(answer, kind):
+        start, ref = _DECLINED[(answer, kind)]
+        project = work / ("%s-%s" % (answer, kind))
+        data = {"project_name": "demo_proj", "frontend_stack": "none"}
+        if start:
+            data["ci_pipeline"] = start
+        copier.run_copy(
+            str(template),
+            str(project),
+            data=data,
+            defaults=True,
+            vcs_ref=ref or before_the_marker(),
+            unsafe=True,
+            quiet=True,
+        )
+        _git("init", "--quiet", "-b", "main", cwd=project)
+        _git("add", "-A", cwd=project)
+        _git("commit", "--quiet", "-m", "generated from keel", cwd=project)
+        declined = paths["github" if answer == "gitlab" else "gitlab"]
+        if kind == "own, never chosen":
+            (project / declined).write_bytes(_OWN_GITLAB)
+            _git("add", declined, cwd=project)
+            _git("commit", "--quiet", "-m", "our own pipeline", cwd=project)
+        elif not kind.endswith(" unedited") and kind != "unedited":
+            with (project / declined).open("a") as fh:
+                fh.write(_CI_EDIT)
+            _git("commit", "--quiet", "-am", "our edit", cwd=project)
+        before = (project / declined).read_bytes()
+        err = _update_stderr(project, work, ci_pipeline=answer)
+        left = project / declined
+        after = left.read_bytes() if left.exists() else None
+        return declined, before, after, err, ci_adapters.parity_faults(project)
+
+    try:
+        template = _clone_template(work / "template", work)
+        yield bounded(str(_ROOT))(make)
     finally:
         mp.undo()
 
@@ -876,14 +887,14 @@ def test_an_update_never_deletes_the_declined_adapter_the_project_edited(
     it still carries keel's marker line, and one stderr line names it and what
     to do; the one left as keel rendered it (a `.jinja` twin for gitlab) is
     removed and nothing is said."""
-    path, before, after, err, faults = ci_declined[(answer, "edited")]
+    path, before, after, err, faults = ci_declined(answer, "edited")
     assert after == before, "the edited %s was not kept as it was:\n%s" % (path, err)
     lines = [line for line in err.splitlines() if line.startswith("kept " + path)]
     assert len(lines) == 1, err
     assert "the project edited it" in lines[0], lines
     assert "git rm %s" % path in lines[0], lines
     assert faults == [], faults
-    path, before, after, err, faults = ci_declined[(answer, "unedited")]
+    path, before, after, err, faults = ci_declined(answer, "unedited")
     assert after is None, "the unedited %s survived:\n%s" % (path, err)
     assert path not in err, err
     assert faults == [], faults
@@ -897,7 +908,7 @@ def test_a_ci_yml_from_before_the_marker_is_judged_by_its_edit_not_its_line(
     line saying it predates the marker, that the edit is why it stays, and
     that its GitHub steps run beside the GitLab job until `git rm`; the
     unedited one copier removes before any migration runs, silently."""
-    path, before, after, err, faults = ci_declined[("gitlab", "pre-question edited")]
+    path, before, after, err, faults = ci_declined("gitlab", "pre-question edited")
     assert ci_adapters.marker(_ROOT, "github").encode() not in before, before
     assert after == before, "the edited %s was not kept as it was:\n%s" % (path, err)
     lines = [line for line in err.splitlines() if line.startswith("kept " + path)]
@@ -910,7 +921,7 @@ def test_a_ci_yml_from_before_the_marker_is_judged_by_its_edit_not_its_line(
     )
     assert "git rm %s" % path in lines[0], lines
     assert faults == [], faults
-    path, before, after, err, faults = ci_declined[("gitlab", "pre-question unedited")]
+    path, before, after, err, faults = ci_declined("gitlab", "pre-question unedited")
     assert after is None, "the unedited %s survived:\n%s" % (path, err)
     assert path not in err, err
     assert faults == [], faults
@@ -920,7 +931,7 @@ def test_an_update_says_nothing_of_a_ci_file_no_answer_ever_chose(ci_declined):
     """A github project that wrote its own .gitlab-ci.yml, updated github to
     github: ci_pipeline never chose gitlab, so the file is kept byte-identical
     and no line says ci_pipeline no longer chooses it."""
-    path, before, after, err, faults = ci_declined[("github", "own, never chosen")]
+    path, before, after, err, faults = ci_declined("github", "own, never chosen")
     assert after == before == _OWN_GITLAB, err
     assert path not in err, err
     assert "no longer chooses" not in err, err
