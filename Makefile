@@ -136,7 +136,7 @@ new: ## [local] Generate a NEW project from this template into DEST (interactive
 		echo "refusing: keel's tree is dirty, so copier would record a WIP commit that"; \
 		echo "exists only in its throwaway clone and '$(DEST)' could never update from"; \
 		echo "it. Commit or stash first, or re-run with ALLOW_DIRTY=1."; exit 2; }
-	$(PY) -m copier copy --trust --vcs-ref "$(VCS_REF)" "$(abspath .)" "$(DEST)"
+	$(PY) scripts/child_exec.py --module copier copy --trust --vcs-ref "$(VCS_REF)" "$(abspath .)" "$(DEST)"
 
 .PHONY: new-test
 new-test: check-python ## [tree] Create a failing mirror test for SOURCE=src/<pkg>/<mod>.py; refuses overwrites and colliding pytest import names
@@ -243,7 +243,7 @@ verify: ## [local] Check local installs first, then run all gates (all checks + 
 # from a busy worker, so consecutive heavy modules do not leave workers idle.
 # The suite runs on as many workers as
 # config/project.json tests.workers says (tests/conftest.py answers xdist's
-# count with it; 0 keeps one process). `make test`, `make test-fast` and `make test-ship` ask
+# count with it; "auto" is one for each CPU the run may use, 0 keeps one process). `make test`, `make test-fast` and `make test-ship` ask
 # for workers. The ship set is the heaviest part of the suite, so test-ship
 # uses workers too. A tier target and a direct pytest invocation stay in one
 # process.

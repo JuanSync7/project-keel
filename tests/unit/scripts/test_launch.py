@@ -539,6 +539,122 @@ def test_placeholder_uses_only_the_record_read_under_lock(
     )
 
 
+# --- the cpus this process may use ------------------------------------------
+
+
+def _host(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    affinity: int,
+    own: str = "",
+    files: dict[str, str] | None = None,
+) -> tuple[int | None, str]:
+    """A host whose affinity is *affinity*, with the cgroup *files* ({path below the
+    cgroup mount: text}) and *own* as /proc/self/cgroup."""
+    monkeypatch.setattr(
+        launch.os, "sched_getaffinity", lambda _pid: set(range(affinity)), raising=False
+    )
+    monkeypatch.setattr(launch.os, "process_cpu_count", lambda: affinity, raising=False)
+    record = tmp_path / "own-cgroup"
+    record.write_text(own, encoding="utf-8")
+    mount = tmp_path / "cgroup"
+    mount.mkdir()
+    for rel, text in (files or {}).items():
+        path = mount / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    found: tuple[int | None, str] = launch.usable_cpus(str(mount), str(record))
+    return found
+
+
+@pytest.mark.parametrize("cpus", [1, 2, 4, 8, 16])
+def test_without_a_quota_the_affinity_is_the_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cpus: int
+) -> None:
+    got, why = _host(tmp_path, monkeypatch, cpus, "0::/\n")
+    assert got == cpus
+    assert "affinity" in why
+
+
+_V2 = "0::/a/b\n"
+_SPACED = {"a b/c/cpu.max": "200000 100000"}
+_V1 = "5:cpuset:/other\n4:cpu,cpuacct:/a/b\n0::/\n"
+
+
+@pytest.mark.parametrize(
+    "own, files, count",
+    [
+        # v2: the cgroup's own limit, an ancestor's, and the smaller of two.
+        (_V2, {"a/b/cpu.max": "200000 100000\n"}, 2),
+        (_V2, {"a/cpu.max": "300000 100000", "a/b/cpu.max": "max 100000"}, 3),
+        (_V2, {"cpu.max": "100000 100000", "a/b/cpu.max": "400000 100000"}, 1),
+        # a container whose own path is not visible below the mount.
+        ("0::/../../kube\n", {"cpu.max": "200000 100000"}, 2),
+        # a name with a space in it, which a systemd unit may have.
+        ("0::/a b/c\n", _SPACED, 2),
+        # a part of a CPU counts as one, and a run has at least one worker.
+        (_V2, {"a/b/cpu.max": "250000 100000"}, 3),
+        (_V2, {"a/b/cpu.max": "10000 100000"}, 1),
+        # a quota above the affinity changes nothing.
+        (_V2, {"a/b/cpu.max": "1600000 100000"}, 8),
+        # v1, and -1 is its word for no quota.
+        (
+            _V1,
+            {
+                "cpu/a/b/cpu.cfs_quota_us": "150000",
+                "cpu/a/b/cpu.cfs_period_us": "50000",
+                # the group of another controller: not a limit on the CPU.
+                "cpu/other/cpu.cfs_quota_us": "50000",
+                "cpu/other/cpu.cfs_period_us": "50000",
+            },
+            3,
+        ),
+        (
+            _V1,
+            {"cpu/a/b/cpu.cfs_quota_us": "-1", "cpu/a/b/cpu.cfs_period_us": "100000"},
+            8,
+        ),
+        # text that is no quota says nothing.
+        (_V2, {"a/b/cpu.max": "many\n"}, 8),
+        (_V2, {"a/b/cpu.max": "100000 0\n"}, 8),
+        ("", {}, 8),
+    ],
+)
+def test_a_cgroup_quota_lowers_the_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    own: str,
+    files: dict[str, str],
+    count: int,
+) -> None:
+    got, why = _host(tmp_path, monkeypatch, 8, own, files)
+    assert got == count
+    assert ("quota" in why) is (count < 8)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="Python 3.13 reads it first")
+def test_python_told_of_fewer_cpus_lowers_the_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PYTHON_CPU_COUNT, which Python 3.13 answers os.process_cpu_count with."""
+    _host(tmp_path, monkeypatch, 8)
+    monkeypatch.setattr(launch.os, "process_cpu_count", lambda: 3, raising=False)
+    got, why = launch.usable_cpus(str(tmp_path / "no"), str(tmp_path / "none"))
+    assert (got, "PYTHON_CPU_COUNT" in why) == (3, True)
+
+
+def test_a_host_without_affinity_or_cgroups_falls_back_to_its_cpu_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(launch.os, "sched_getaffinity", raising=False)
+    monkeypatch.setattr(launch.os, "process_cpu_count", lambda: None, raising=False)
+    monkeypatch.setattr(launch.os, "cpu_count", lambda: 6)
+    absent = (str(tmp_path / "no"), str(tmp_path / "none"))
+    assert launch.usable_cpus(*absent)[0] == 6
+    monkeypatch.setattr(launch.os, "cpu_count", lambda: None)
+    assert launch.usable_cpus(*absent)[0] is None
+
+
 # --- spare compute ----------------------------------------------------------
 
 
@@ -1293,7 +1409,7 @@ def test_farm_fallback_that_never_starts_restores_the_original_record(
     (tmp_path / "config/project.json").write_text(json.dumps(manifest))
     monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
     monkeypatch.setattr(launch, "host_kind", lambda *args, **kwargs: ("shared", "test"))
-    monkeypatch.setattr(launch, "_ncpu", lambda: 8)
+    monkeypatch.setattr(launch.os, "sched_getaffinity", lambda _pid: range(8))
     path = str(tmp_path / manifest["launcher"]["durations_file"])
     lock = launch._duration_lock(str(tmp_path), path)
     original = _record("succeeded", 1)
@@ -1673,7 +1789,9 @@ def test_main_uses_the_after_farm_decision(
     (tmp_path / "config/project.json").write_text(json.dumps(manifest))
     monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
     monkeypatch.setattr(launch, "host_kind", lambda *a, **kw: ("shared", "test"))
-    monkeypatch.setattr(launch, "_ncpu", lambda: 8)
+    # The load is the whole host's, so this process's quota must not divide it.
+    monkeypatch.setattr(launch.os, "sched_getaffinity", lambda _pid: range(64))
+    monkeypatch.setattr(launch, "usable_cpus", lambda: (2, "quota"))
     calls: list[tuple[Any, ...]] = []
     after_farm = launch.after_farm
 
@@ -1700,7 +1818,7 @@ def test_main_uses_the_after_farm_decision(
         runner=runner,
         clock=iter([0, 705, 705, 708]).__next__,
         nicer=lambda n: None,
-        loadavg=lambda: (0, 0, 0) if result == "spare" else None,
+        loadavg=lambda: (8, 8, 8) if result == "spare" else None,
     )
     assert len(calls) == 1
     assert calls[0][0:2] == (status, adapter)

@@ -117,12 +117,12 @@
       "ratchet": {
         "_comment": "Code roots mypy does not check yet, each with its measured errors and the places that hide one. See `rulesets.mypy.ratchet.*` in docs/reference/settings.md.",
         "tests": {
-          "errors": 10878,
+          "errors": 10877,
           "hidden": 1,
           "removed_when": "the test suite is annotated; blocked first on the roots it imports (disallow_untyped_calls fires in the CALLER), so this is the LAST rung, not the first"
         },
         "scripts": {
-          "errors": 1889,
+          "errors": 1888,
           "hidden": 19,
           "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe scripts (check_structure, check_practices, check_python_version and what they import), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
         },

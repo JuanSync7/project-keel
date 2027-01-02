@@ -108,7 +108,9 @@ _TWIN_ANSWERS_BLOCK = (
 # (test_shipped_install_command_reaches_every_extra_check_venv_judges). Everything else in that file shapes the
 # gate and must be identical, so it is pinned as text below. The one other
 # difference is ruff's `per-file-target-version`, which only a floor of 3.14 or
-# higher gets: keel's own floor is lower, so keel's file sets none. A Jinja string
+# higher gets: keel's own floor is lower, so keel's file sets none. Keel's mypy judges
+# for its floor; a project's judges for the release that runs it, because a package it
+# installs may ship stubs its floor cannot parse. A Jinja string
 # literal inside a TOML string is single-quoted: a double quote ends the TOML
 # string, and the unrendered template must still parse as TOML
 # (test_requirement_traceability reads its pytest ini from it).
@@ -119,6 +121,11 @@ _PYPROJECT_ANSWER_FIELDS = (
     ),
     ('name = "project_keel"', 'name = "{{ project_slug }}"'),
     ('requires-python = ">=3.10"', 'requires-python = "{{ backend_python }}"'),
+    (
+        "# The floor, whatever release runs mypy: an API newer than it is a type error.\n"
+        'python_version = "3.10"\n',
+        "",
+    ),
     (
         "# the demo IS stdout\n",
         "# the demo IS stdout"
@@ -4625,20 +4632,20 @@ def test_a_generated_project_canary_target_names_the_template_checkout(
     assert "_src_path" in ran.stderr, ran.stderr
 
 
-_PYTHON_NEXT_ONLY = (
-    ".github/workflows/python-next.yml",
-    "tests/integration/test_python_next_wiring.py",
+_PYTHON_SECOND_ONLY = (
+    ".github/workflows/python-second.yml",
+    "tests/integration/test_python_second_wiring.py",
 )
 
 
-def test_a_generated_project_omits_keels_next_python_job(tmp_path, generate):
+def test_a_generated_project_omits_keels_second_python_job(tmp_path, generate):
     """A generated project's release coverage is independent of keel's CI."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
-    for rel in _PYTHON_NEXT_ONLY:
+    for rel in _PYTHON_SECOND_ONLY:
         assert not (dest / rel).exists(), rel
     manifest = json.loads((dest / "config/project.json").read_text("utf-8"))
-    assert manifest["toolchain"]["python_next"] is None
+    assert manifest["toolchain"]["python_second"] is None
     assert manifest["toolchain"]["python"] == "3.11"
 
 

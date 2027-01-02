@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """
-title: child_exec — re-run a shell script under the child environment allowlist
+title: child_exec — start a shell script or a Python module under the child environment allowlist
 kind: script
 layer: n/a
 effect: read-only
-summary: Runs a shell script under the same environment allowlist that Python spawns get (scripts/child_env.py). Every shell script starts with `REEXEC_LINE`, which hands the script to this module once and then runs its body.
+summary: Runs a shell script under the same environment allowlist that Python spawns get (scripts/child_env.py). Every shell script starts with `REEXEC_LINE`, which hands the script to this module once and then runs its body. `MODULE_FLAG` starts a Python module for a make recipe.
 
 It replaces itself with the script, started by its path under the interpreter its
 `#!` line names, so the execute bit does not matter and `bash x.sh` of a `#!/bin/sh`
 file runs under sh. `MARKER` holds the new pid, so the body runs once; a nested
 script re-runs itself too, because an inherited marker matches no new pid.
+
+`--module NAME ARGS` replaces this process with `python -m NAME ARGS` under the
+interpreter that runs this file. A make recipe uses it, because make hands a recipe
+its caller's whole environment. Its marker is never set: no shell script is running.
 
 No program, or one that cannot be read or started, is USAGE. An allowlist that
 cannot be built is CONFIG, never a run under the parent's environment. check_X holds
@@ -31,7 +35,7 @@ import child_env
 import config_loader
 from exit_codes import ExitCode, finish, report
 
-__all__ = ["MARKER", "REEXEC_LINE", "main", "start_argv"]
+__all__ = ["MARKER", "MODULE_FLAG", "REEXEC_LINE", "main", "start_argv"]
 
 # The variable that tells a re-run script it is already under the allowlist.
 MARKER = "KEEL_CHILD_ENV"
@@ -42,6 +46,8 @@ REEXEC_LINE = (
     '[ "${%s-}" = "$$" ] || exec python3 "$(dirname "$0")/child_exec.py" "$0" "$@"'
     % MARKER
 )
+# What a make recipe writes before the name of the Python module to start.
+MODULE_FLAG = "--module"
 # A file with no `#!` line is run by sh, as a shell's own exec fallback does.
 _NO_SHEBANG = "/bin/sh"
 # Linux reads at most this much of the `#!` line (BINPRM_BUF_SIZE, 5.1 and on).
@@ -49,6 +55,7 @@ _SHEBANG_BYTES = 256
 
 
 def start_argv(path):
+    # type: (str) -> list[str]
     """The argv that starts the file at `path` as the kernel would, without
     the execute bit: its `#!` interpreter, that line's one argument if any,
     then the path. Raises OSError when the file cannot be read."""
@@ -67,9 +74,50 @@ def start_argv(path):
     return (words or [_NO_SHEBANG]) + [path]
 
 
-def main(argv=None):
-    """Replace this process with argv[0] under the allowlist; return only on a
+def _no_environment(program, exc):
+    # type: (str, child_env.ChildEnvError) -> ExitCode
+    """Report that no allowlisted environment exists for `program`."""
+    return report(
+        ExitCode.USAGE
+        if config_loader.is_conflict(exc.__cause__ or exc)
+        else ExitCode.CONFIG,
+        "child_exec: the allowlisted environment cannot be built (%s)" % exc,
+        program,
+        "correct config/project.json child_env as the message says, then run it again",
+    )
+
+
+def _start_module(args):
+    # type: (list[str]) -> ExitCode
+    """Replace this process with `python -m` of args[0]; return only on a
     refusal."""
+    if not args or not args[0] or args[0].startswith("-"):
+        return report(
+            ExitCode.USAGE,
+            "child_exec: %s names no module" % MODULE_FLAG,
+            args[0] if args and args[0] else "the command line",
+            "write the module's name right after %s" % MODULE_FLAG,
+        )
+    try:
+        env = child_env.build_child_env()
+    except child_env.ChildEnvError as exc:
+        return _no_environment(args[0], exc)
+    try:
+        os.execve(sys.executable, [sys.executable, "-m"] + args, env)
+    except OSError as exc:
+        return report(
+            ExitCode.USAGE,
+            "child_exec: the interpreter %s cannot be started (%s)"
+            % (sys.executable, exc.strerror),
+            args[0],
+            "run it with a Python that exists",
+        )
+    return ExitCode.OK  # unreachable: a successful exec never returns
+
+
+def main(argv=None):
+    """Replace this process with argv[0], or with the module after MODULE_FLAG,
+    under the allowlist; return only on a refusal."""
     args = sys.argv[1:] if argv is None else list(argv)
     if not args:
         return report(
@@ -78,6 +126,8 @@ def main(argv=None):
             "the command line",
             "open the shell script with the line `%s`" % REEXEC_LINE,
         )
+    if args[0] == MODULE_FLAG:
+        return _start_module(args[1:])
     program = args[0]
     try:
         start = start_argv(program)
@@ -92,15 +142,7 @@ def main(argv=None):
     try:
         env = child_env.build_child_env(extra={MARKER: str(os.getpid())})
     except child_env.ChildEnvError as exc:
-        return report(
-            ExitCode.USAGE
-            if config_loader.is_conflict(exc.__cause__ or exc)
-            else ExitCode.CONFIG,
-            "child_exec: the allowlisted environment cannot be built (%s)" % exc,
-            program,
-            "correct config/project.json child_env as the message says, then run "
-            "the script again",
-        )
+        return _no_environment(program, exc)
     try:
         os.execve(start[0], start + args[1:], env)
     except OSError as exc:

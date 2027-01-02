@@ -28,7 +28,17 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
-from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import (
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 import pytest
 
@@ -39,6 +49,7 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
 import config_loader
+from launch import usable_cpus
 
 ConfigError = config_loader.ConfigError
 
@@ -281,15 +292,33 @@ _CEILINGS = "GIT_CEILING_DIRECTORIES"
 WORKERS_KEY = ("tests", "workers")
 
 
-def worker_count(root: str) -> int:
-    """config/project.json `tests.workers` under *root*: how many pytest-xdist
-    workers `-n auto` starts, 0 for none. Raises config_loader.ConfigError,
-    naming the key, for a value the loader refuses."""
+# What pytest-xdist sets in each worker, and so in a suite that a test starts.
+_BESIDE = "PYTEST_XDIST_WORKER_COUNT"
+
+
+def worker_count(
+    root: str,
+    environ: Mapping[str, str],
+    usable: Callable[[], Tuple[Optional[int], str]] = usable_cpus,
+) -> Tuple[int, str]:
+    """(how many pytest-xdist workers `-n auto` starts, 0 for none; why), from
+    config/project.json `tests.workers` under *root*. "auto" is one for each CPU
+    the run may use. A suite that a test started shares those CPUs with the workers
+    beside it, so there it is this suite's share of them, and at least two: one
+    would leave the last of a run's suites alone on an idle machine. Raises
+    config_loader.ConfigError, naming the key, for a value the loader refuses."""
     keys = config_loader.rows(WORKERS_KEY)
-    values = config_loader.resolve(
-        config_loader.read(root), keys, config_loader.CONFIG_FILE
-    )
-    return int(values[WORKERS_KEY])
+    read = config_loader.read(root)
+    value = config_loader.resolve(read, keys, config_loader.CONFIG_FILE)[WORKERS_KEY]
+    if value != config_loader.AUTO:
+        return int(value), "tests.workers is %d" % value
+    cpus, why = usable()
+    count = cpus or 1
+    beside = environ.get(_BESIDE, "")
+    if beside.isdecimal() and int(beside):
+        count = min(count, max(2, count // int(beside)))
+        why += ", beside %s workers" % beside
+    return count, "tests.workers is auto: " + why
 
 
 def system_tempdir() -> str:

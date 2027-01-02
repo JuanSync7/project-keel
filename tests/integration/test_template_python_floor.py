@@ -1,6 +1,7 @@
 """
 title: Template Python release floor
 summary: Backend ranges and toolchain releases respect the template's Python floor, including exclusions and broad ranges. At a 3.14 floor, generated ruff pins py313 for scripts/ alone and the shipped Python stays format clean. The code that ships also lints clean for every Python a project may answer.
+Keel's own mypy judges for the floor, whatever release runs it.
 
 """
 
@@ -33,6 +34,15 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(_TEMPLATE_ONLY, reason="template-only: needs copier.yml"),
 ]
+
+
+def test_keels_types_are_judged_for_the_floor_and_not_for_the_release_that_runs_mypy():
+    """An API newer than the floor is then a type error, not a failure on old Pythons."""
+    pyproject = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    judged = pyproject["tool"]["mypy"]["python_version"]
+    assert pyproject["project"]["requires-python"] == ">=" + judged
+    twin = (_ROOT / "pyproject.toml.jinja").read_text(encoding="utf-8")
+    assert "python_version = " not in twin, "a project's floor is its own answer"
 
 
 @pytest.mark.parametrize("release", ["3.9", "3.9.9", "2.7"])

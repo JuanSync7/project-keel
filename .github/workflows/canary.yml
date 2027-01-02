@@ -5,7 +5,8 @@ name: canary
 # runs. Weekly, not nightly: one run is four project verifies. Keel-only
 # (copier.yml `_exclude`): a generated project's `make canary` is a stub.
 # A second job runs keel's unit tests, and the proofs of the gates that ship, on
-# the oldest Python. A third builds and starts the container image.
+# the oldest Python. A third renders and updates projects with the oldest copier. A
+# fourth builds and starts the container image.
 on:
   schedule:
     - cron: "0 3 * * 1"        # Mondays at 03:00 UTC
@@ -21,7 +22,7 @@ concurrency:
 jobs:
   # The unit tests and the gates' proofs on the oldest Python keel claims,
   # pyproject.toml requires-python. suite-shards.yml tests toolchain.python on
-  # every push, and python-next.yml owns toolchain.python_next.
+  # every push, and python-second.yml owns toolchain.python_second.
   python-floor:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -40,6 +41,30 @@ jobs:
       - run: make unit
       # What a project does not run on its own Python (ADR K-0033).
       - run: python -m pytest -n auto tests/integration/test_*_proof.py tests/integration/test_model_call_deadline.py
+        env: { PYTHONPATH: "src:." }
+
+  # Real renders and updates with the oldest copier the template accepts, copier.yml
+  # _min_copier_version. Every other job installs the newest one.
+  copier-floor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # The first four steps are the canary job's own, for the same reasons.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
+      - id: copier
+        run: python -c 'import yaml; print("floor=" + yaml.safe_load(open("copier.yml"))["_min_copier_version"])' >> "$GITHUB_OUTPUT"
+      - run: index=$(python scripts/install_sources.py python_index) && pip install "copier==$FLOOR" ${index:+--index-url "$index"}
+        env: { FLOOR: "${{ steps.copier.outputs.floor }}" }
+      - run: python -m pytest -n auto tests/integration/test_copier_generation.py tests/integration/test_copier_update.py tests/integration/test_copier_finish_update.py
         env: { PYTHONPATH: "src:." }
 
   # The one real build of containers/Dockerfile, over keel's own tree. No rendered

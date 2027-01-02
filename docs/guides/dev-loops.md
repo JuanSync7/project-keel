@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -42,7 +42,14 @@ make check    # fast, 3.6-safe structural gate (runs in pre-commit)
 
 `make test`, `make test-fast` and `make test-ship` pass pytest-xdist `-n auto --dist worksteal`.
 `tests/conftest.py` answers the count with config/project.json `tests.workers`.
-A count of 0 runs the suite in one process.
+`"auto"`, the value keel ships, starts one worker for each CPU the run may use: the
+smallest of the process's CPU affinity, `PYTHON_CPU_COUNT` on Python 3.13 or newer, and
+the CPU quota of its cgroup, so a container is counted by its own limit.
+pytest's `workers:` header line names the count's source.
+A suite that a test starts shares the CPUs with the workers beside it, so there
+`"auto"` is its share of them, at least 2 where there are 2.
+On a machine you share, set a number, or start the run under `taskset -c 0-3`: the
+affinity it sets lowers the count too. A count of 0 runs the suite in one process.
 Work stealing lets idle workers take queued tests from a busy worker.
 `make test`, `make test-fast` and `make test-ship` ask for workers.
 The ship set is the heaviest part of the suite, so `make test-ship` uses workers.

@@ -1,0 +1,5 @@
+- **The limits guide says what does not judge Python in a directory you add.**
+  `make verify` does not lint, type-check or read a header in a top-level
+  directory declared in `structure.extra_toplevel`. Nothing said so.
+  `docs/guides/limits-and-troubleshooting.md` now does, and names what still
+  reads such a file.

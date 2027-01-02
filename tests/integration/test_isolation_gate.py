@@ -31,6 +31,7 @@ from child_read import child_timeout
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import launch
 from child_env import build_child_env
 
 pytestmark = pytest.mark.integration
@@ -270,6 +271,19 @@ def test_the_worker_count_is_tests_workers(tmp_path, workers):
     assert len(outcomes) == 3 and not _red(outcomes), out[-3000:]
     assert code == 0, out[-3000:]
     assert _created(out) == (workers or None), out[-3000:]
+
+
+def test_auto_starts_a_worker_for_each_cpu_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Beside this suite's own workers it would start its share of them instead.
+    monkeypatch.delenv("PYTEST_XDIST_WORKER_COUNT", raising=False)
+    root = _project(tmp_path, ["reach"], workers="auto")
+    code, out, _ = _run(tmp_path, root, *_WORKERS, "-k", "inside")
+    cpus, why = launch.usable_cpus()
+    assert code == 0, out[-3000:]
+    assert _created(out) == cpus, out[-3000:]
+    assert "workers: %d (tests.workers is auto: %s)" % (cpus, why) in out
 
 
 def test_a_worker_count_the_loader_refuses_stops_pytest_naming_the_key(tmp_path):

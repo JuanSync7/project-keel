@@ -123,6 +123,8 @@ __all__ = [
 ]
 
 CONFIG_FILE = os.path.join("config", "project.json")
+# The word a count may take in place of a number: the reader works the number out.
+AUTO = "auto"
 PRACTICES_FILE = os.path.join("config", "practices.json")
 # The fixed project files this module reads, as root-relative literals for
 # scripts/jobs/conflict_guard.py, which collects the name by syntax tree: a
@@ -333,6 +335,10 @@ def _is_bool(value: object) -> bool:
     return isinstance(value, bool)
 
 
+def _is_int_or_auto(value: object) -> bool:
+    return value == AUTO or _is_int(value)
+
+
 def _is_list_of_str(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
@@ -368,6 +374,7 @@ _BASE_TYPES = (
     ("str", _is_str, "a string"),
     ("nonempty_str", _is_nonempty_str, "a non-empty string"),
     ("int", _is_int, "an integer"),
+    ("int_or_auto", _is_int_or_auto, 'an integer or "auto"'),
     ("number", _is_number, "a number"),
     ("bool", _is_bool, "true or false"),
     ("list_of_str", _is_list_of_str, "a list of strings"),
@@ -2766,12 +2773,16 @@ KEYS = tuple(
             ),
             _row(
                 ("tests", "workers"),
-                "int",
+                "int_or_auto",
                 0,
                 "how many pytest-xdist workers `make test` and `make test-ship` start "
                 "(`-n auto --dist worksteal`); "
+                '"auto" is one for each CPU the run may use; '
                 "0 runs the suite in one process",
-                accepts=(_not_negative, "a value >= 0"),
+                accepts=(
+                    lambda value: value == AUTO or value >= 0,
+                    'a value >= 0 or "auto"',
+                ),
             ),
             _row(
                 ("toolchain", "node_major"),
@@ -2789,10 +2800,10 @@ KEYS = tuple(
                 accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
             ),
             _row(
-                ("toolchain", "python_next"),
+                ("toolchain", "python_second"),
                 "nonempty_str_or_null",
                 None,
-                "the optional newer Python release tested in CI; null tests no second release",
+                "the optional second Python release tested in CI; null tests no second release",
                 accepts=(
                     _or_null(_dotted_release),
                     "a version written MAJOR.MINOR[.PATCH]",

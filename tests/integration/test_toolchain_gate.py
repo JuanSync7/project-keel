@@ -7,8 +7,8 @@ summary: Holds CI and the makefile to the one toolchain in config/project.json `
 A setup step reads its version from an earlier step of the same job with id `toolchain`,
 which runs `scripts/check_toolchain.py versions`. A moving `*-latest` runner is refused,
 in the workflows and in the config list. The configured Python must satisfy both
-`layers.backend.python` and `requires-python`. A set `toolchain.python_next` satisfies
-both too, is newer, and has a workflow that installs it; a null one has none.
+`layers.backend.python` and `requires-python`. A set `toolchain.python_second` satisfies
+both too, is another MAJOR.MINOR, and has a workflow that installs it; a null one has none.
 
 Finding no workflow, no runner or no setup step is a failure. The workflows are read
 with yaml, from the `template` extra; test_toolchain_gate_proof.py plants each fault.
@@ -55,14 +55,14 @@ _CHECKER = "scripts/check_toolchain.py"
 # action name -> (its version input, the check_toolchain output it must read)
 _SETUP = {
     "actions/setup-node": ("node-version", ("node",)),
-    "actions/setup-python": ("python-version", ("python", "python_next")),
+    "actions/setup-python": ("python-version", ("python", "python_second")),
 }
 _MOVING = "-latest"
 _FE_INSTALL = "fe-install"
 _KEYS = (
     ("toolchain", "node_major"),
     ("toolchain", "python"),
-    ("toolchain", "python_next"),
+    ("toolchain", "python_second"),
     ("toolchain", "runner_images"),
 )
 
@@ -308,19 +308,22 @@ def test_fe_install_checks_node_before_npm(tmp_path):
     assert npm_ran, "the configured major never reached npm"
 
 
-def next_python_faults(python, python_next, floors):
-    """Refuse a second release outside the floors or no newer than the primary."""
-    if python_next is None:
+def second_python_faults(python, python_second, floors):
+    """Refuse a second release outside the floors or of the primary's MAJOR.MINOR."""
+    if python_second is None:
         return []
     if not floors:
         return ["no Python constraints judged"]
-    faults = python_faults(python_next, floors, "python_next")
-    if Version(python_next) <= Version(python):
-        faults.append("toolchain.python_next must be newer than toolchain.python")
+    faults = python_faults(python_second, floors, "python_second")
+    if Version(python_second).release[:2] == Version(python).release[:2]:
+        faults.append(
+            "toolchain.python_second %s and toolchain.python %s are one release: "
+            "name another MAJOR.MINOR, or null" % (python_second, python)
+        )
     return faults
 
 
-def next_workflow_faults(workflows, python_next, *, may_ship_none=False):
+def second_workflow_faults(workflows, python_second, *, may_ship_none=False):
     """Require an installer exactly when the second release is configured."""
     jobs = list(_jobs(workflows))
     if not jobs and not may_ship_none:
@@ -331,29 +334,30 @@ def next_workflow_faults(workflows, python_next, *, may_ship_none=False):
         for step in job.get("steps") or []
         if isinstance(step, dict)
         and str(step.get("uses", "")).split("@", 1)[0] == "actions/setup-python"
-        and (step.get("with") or {}).get("python-version") == _expression("python_next")
+        and (step.get("with") or {}).get("python-version")
+        == _expression("python_second")
     ]
-    if installs and python_next is None:
-        return ["a workflow installs python_next but toolchain.python_next is null"]
-    if not installs and python_next is not None:
+    if installs and python_second is None:
+        return ["a workflow installs python_second but toolchain.python_second is null"]
+    if not installs and python_second is not None:
         return [
-            "toolchain.python_next is set but no workflow installs it: add a "
+            "toolchain.python_second is set but no workflow installs it: add a "
             ".github/workflows/ job whose actions/setup-python step reads "
-            "steps.toolchain.outputs.python_next, or set the key to null"
+            "steps.toolchain.outputs.python_second, or set the key to null"
         ]
     return []
 
 
-def test_python_next_is_newer_and_satisfies_both_constraints():
+def test_python_second_is_another_release_and_satisfies_both_constraints():
     config = _toolchain()
     floors = _floors()
     assert len(floors) == 2
-    assert next_python_faults(config["python"], config["python_next"], floors) == []
+    assert second_python_faults(config["python"], config["python_second"], floors) == []
 
 
-def test_python_next_and_its_workflow_installer_are_configured_together():
+def test_python_second_and_its_workflow_installer_are_configured_together():
     may_ship_none = ci_adapters.ships_no_github_workflow(_ROOT)
-    python_next = _toolchain()["python_next"]
-    assert not next_workflow_faults(
-        _workflows(), python_next, may_ship_none=may_ship_none
+    python_second = _toolchain()["python_second"]
+    assert not second_workflow_faults(
+        _workflows(), python_second, may_ship_none=may_ship_none
     )

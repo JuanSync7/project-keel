@@ -353,7 +353,7 @@
 
     "node_major": 24,
     "python": "{{ toolchain_python }}",
-    "python_next": null,
+    "python_second": null,
     "runner_images": ["ubuntu-24.04"]
   },
   "venv": {
@@ -453,6 +453,7 @@
       "NO_PROXY",
       "PATH",
       "PLAYWRIGHT_BROWSERS_PATH",
+      "PYTEST_XDIST_WORKER_COUNT",
       "REQUESTS_CA_BUNDLE",
       "SHELL",
       "SOURCE_DATE_EPOCH",
@@ -730,7 +731,7 @@
     "scratch_root": "~/.cache/{{ project_slug }}/tests",
     "memory_scratch_root": "/dev/shm/{{ project_slug }}-tests",
     "memory_scratch_min_free_mb": 4096,
-    "workers": 4,
+    "workers": "auto",
     "isolation": {
       "tiers": {
         "unit": {"network": "none", "writes": "temp", "stores": "temp"},

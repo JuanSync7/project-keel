@@ -412,8 +412,8 @@ _QUIET = (
 )
 
 
-def _descendants(pid: int) -> List[int]:
-    """The pids of every process *pid* started, directly or not, from /proc; none
+def _descendants(pids: List[int]) -> List[int]:
+    """The pids of every process *pids* started, directly or not, from /proc; none
     on a host without one."""
     try:
         names = os.listdir("/proc")
@@ -430,10 +430,10 @@ def _descendants(pid: int) -> List[int]:
             except (OSError, IndexError, ValueError):  # noqa: DROP001 -- it ended while it was read
                 continue
             children.setdefault(parent, []).append(int(name))
-    found = [pid]
+    found = list(pids)
     for known in found:
-        found.extend(children.get(known, ()))
-    return found[1:]
+        found.extend(pid for pid in children.get(known, ()) if pid not in found)
+    return found[len(pids) :]
 
 
 # How long a git stopped at the limit has to put the terminal back: killed at a
@@ -442,18 +442,28 @@ _RESTORE_SECONDS = 0.25
 
 
 def _end_whole(proc: "subprocess.Popen[bytes]") -> None:
-    """End *proc* and what it started: SIGTERM, _RESTORE_SECONDS, SIGKILL. git is not given a session or a group of
-    its own to end, because it reads a typed credential from the terminal: in a new
-    session it has none and fails at once, and in a background group the kernel
-    stops it (both measured)."""
-    # Listed first: once git ends, its helpers are init's children.
-    family = [proc.pid] + _descendants(proc.pid)
-    for number in (signal.SIGTERM, signal.SIGKILL):
-        for pid in family:
-            with contextlib.suppress(ProcessLookupError, PermissionError):  # noqa: DROP002 -- it ended by itself, or is not this user's to end
-                os.kill(pid, number)
-        if number == signal.SIGTERM:
-            time.sleep(_RESTORE_SECONDS)
+    """End *proc* and what it started: SIGTERM, _RESTORE_SECONDS, SIGKILL, the last
+    even when an interrupt cuts the wait short. git is not given a session or a
+    group of its own to end, because it reads a typed credential from the terminal:
+    in a new session it has none and fails at once, and in a background group the
+    kernel stops it (both measured)."""
+    if proc.returncode is not None:
+        return  # reaped: its pid may be another program's by now
+    family = [proc.pid]
+    try:
+        # Listed first: once git ends, its helpers are init's children.
+        family += _descendants(family)
+        _signal_each(family, signal.SIGTERM)
+        time.sleep(_RESTORE_SECONDS)
+    finally:
+        # Listed again: a helper may have started another program since.
+        _signal_each(family + _descendants(family), signal.SIGKILL)
+
+
+def _signal_each(pids: List[int], number: int) -> None:
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # noqa: DROP002 -- it ended by itself, or is not this user's to end
+            os.kill(pid, number)
 
 
 def _run(
@@ -492,11 +502,8 @@ def _run(
             ) as proc:
                 try:
                     out, err = proc.communicate(timeout=limit)
-                except subprocess.TimeoutExpired:
+                except BaseException:  # an interrupt may reach this process alone
                     _end_whole(proc)
-                    raise
-                except BaseException:
-                    proc.kill()
                     raise
             return subprocess.CompletedProcess(argv, proc.returncode, out, err)
         return subprocess.run(  # noqa: S603 — argv list, never a shell string

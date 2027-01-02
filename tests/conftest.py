@@ -113,9 +113,11 @@ def child_scratch():
 
 def pytest_report_header(config):
     """Names the scratch root in use and where it came from, so a session
-    that fell back from memory to disk says so, with the reason."""
+    that fell back from memory to disk says so, with the reason; and, when it
+    was asked for, the number of workers and what set it."""
     note = ": %s" % _SCRATCH.note if _SCRATCH.note else ""
-    return "scratch: %s (%s%s)" % (_SCRATCH.path, _SCRATCH.medium, note)
+    lines = ["scratch: %s (%s%s)" % (_SCRATCH.path, _SCRATCH.medium, note)]
+    return lines + ["workers: %d (%s)" % choice for choice in _WORKERS]
 
 
 _RECORD_OPTION = "--expiring-tier-record"
@@ -382,16 +384,19 @@ def _say(config, message):
 # unable to judge its tests, which fails the run rather than passing it.
 _USAGE = "isolation_usage"
 _LOST = []
+_WORKERS: list[tuple[int, str]] = []
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_xdist_auto_num_workers(config):
     try:
-        return isolation_guard.worker_count(_ROOT)
+        choice = isolation_guard.worker_count(_ROOT, os.environ)
     except isolation_guard.ConfigError as exc:
         # A usage error stops pytest before any test runs (exit 4), as a
         # refused scratch root does, rather than as an internal error.
         raise pytest.UsageError(str(exc)) from exc
+    _WORKERS[:] = [choice]
+    return choice[0]
 
 
 @pytest.hookimpl(optionalhook=True)

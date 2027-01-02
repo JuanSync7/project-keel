@@ -401,7 +401,7 @@ _READERS = (
             "",
             "child_exec: the allowlisted environment cannot be built (config/project.json does not exist, "
             "so no child may start without an allowlist): probe.sh; correct config/project.json child_env "
-            "as the message says, then run the script again\n",
+            "as the message says, then run it again\n",
         ),
     ),
     (

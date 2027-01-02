@@ -7,18 +7,23 @@ _subdirectory: "."
 _answers_file: ".copier-answers.yml"
 _templates_suffix: ".jinja"
 # Fail with copier's own clear message rather than a mystery render error on an old
-# copier. This is the floor of the NEWEST feature used below, and it has moved twice
+# copier. This is the floor of the NEWEST feature used below, and it has moved more than once
 # for the same reason — a floor that admits a copier which then crashes is worse than
 # no floor, because the user is told the version was checked:
 #   9.1.0  `multiselect:` (transports/profiles); 9.0.1 dies on `Could not convert [] to string`
 #   9.3.0  the `command:`/`when:` `_migrations` form; 9.2.0 dies on KeyError: 'version',
 #          because its migration_tasks reads migration["version"] with no guard;
 #          the list-form `_tasks` and `{{ _copier_python }}` below are older than it.
-#          `_copier_operation` is NOT used: it is newer than this floor.
+#   9.8.0  the order of git's merge stages; 9.7.1 swaps the two sides of a conflict, so
+#          resolve_stamp_conflicts.py leaves every stamp conflict to the person, and a
+#          copier before 9.6.0 also ships what an answer in `_exclude` declines
+#   9.18.0 an `_exclude` entry of several lines; 9.17.2 reads it as one pattern that
+#          matches nothing and copies keel's own plans into the project without a word
 # Raise it whenever a newer feature is used;
-# tests/integration/test_copier_generator_contract.py pins the two together.
+# tests/integration/test_copier_generator_contract.py pins the two together, and the
+# `copier-floor` job of .github/workflows/canary.yml runs exactly this version.
 # Generate a NAMED version, not a bare SHA:  copier copy --trust --vcs-ref v0.3.0 ...
-_min_copier_version: "9.3.0"
+_min_copier_version: "9.18.0"
 # Recreate a symlink the template carries as a symlink in the generated project
 # instead of dereferencing it to a regular file. CLAUDE.md is not one: check_I
 # refuses a symlink there, and the file is copied as the one-line import.
@@ -256,8 +261,8 @@ _exclude:
   - "tests/integration/test_corpus_ranking.py"
   # Keel tests its own suite on a second Python release; a project chooses its own
   # coverage. Never shipped, so no `_migrations` removal.
-  - "tests/integration/test_python_next_wiring.py"
-  - ".github/workflows/python-next.yml"
+  - "tests/integration/test_python_second_wiring.py"
+  - ".github/workflows/python-second.yml"
   # Keel's own check that a new clone's hooks run. A project's ci.yml runs the same
   # checks through make. Never shipped, so no `_migrations` removal.
   - ".github/workflows/commit-hooks.yml"
@@ -486,7 +491,8 @@ toolchain_python:
   default: "3.11"
   # Asked, not computed: a computed (`when: false`) value is not recorded in the
   # answers file, and no release can be derived from a floor (">=3.12" admits
-  # many). It renders config/project.json `toolchain.python`, which
+  # many). The default is a release keel's whole suite runs on, not always keel's
+  # own `toolchain.python`. It renders config/project.json `toolchain.python`, which
   # tests/integration/test_toolchain_gate.py holds to backend_python, so the
   # validator refuses here, at generation, the pair that gate would fail later.
   # It judges each comma clause by packaging's version-specifier rules for plain
