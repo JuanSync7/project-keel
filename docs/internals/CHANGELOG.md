@@ -2807,6 +2807,24 @@ version rather than a bare commit:
   says to remove it. A git that another program starts (the secret scanner, copier, a
   make recipe) is not held to this limit. `git_tree.run_git` is the shared call, and a
   stopped git raises `GitTimedOutError`.
+- **The template asks for the copier it really needs, 9.18.0.** `copier.yml`
+  `_min_copier_version` said 9.3.0, and no run had ever used an old copier. Before
+  9.6.0 a project got the files its answers decline, before 9.8.0 an update left
+  every `updated:` conflict to you, and before 9.18.0 keel's own plans were copied
+  into the project. An older copier now stops with its own message; run
+  `pipx upgrade copier`. The weekly canary runs the generation and update tests on
+  exactly this version.
+- **`make new` hands copier only the variables the project allows.** The recipe
+  started copier with your whole shell environment, and copier passes it to the
+  template's tasks, so a credential in the shell reached all of them. The recipe now
+  starts it through `scripts/child_exec.py --module`, which applies
+  `config/project.json` `child_env`. `COPIER_SETTINGS_PATH` or an SSH agent no longer
+  reaches copier there; `copier copy` run by hand is unchanged.
+- **The limits guide says what does not judge Python in a directory you add.**
+  `make verify` does not lint, type-check or read a header in a top-level
+  directory declared in `structure.extra_toplevel`. Nothing said so.
+  `docs/guides/limits-and-troubleshooting.md` now does, and names what still
+  reads such a file.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

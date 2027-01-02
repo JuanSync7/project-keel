@@ -253,6 +253,38 @@ def test_the_unit_tests_run_weekly_on_the_oldest_python():
     assert floor <= tuple(int(part) for part in configured.split("."))
 
 
+def test_projects_are_updated_weekly_with_the_oldest_copier(tmp_path: Path) -> None:
+    """The step that reads the version really runs: it is copier.yml's own, so
+    raising that moves the job."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    data = yaml.safe_load((_WORKFLOWS / "canary.yml").read_text(encoding="utf-8"))
+    job = data["jobs"]["copier-floor"]
+    for part in (job, *job["steps"]):
+        assert not {"if", "continue-on-error", "shell"} & set(part), part
+    chosen, install, tests = job["steps"][-3:]
+    assert chosen["id"] == "copier"
+    assert install["env"] == {"FLOOR": "${{ steps.copier.outputs.floor }}"}
+    assert 'pip install "copier==$FLOOR"' in install["run"]
+    assert tests["run"].startswith("python -m pytest "), tests
+    named = [word for word in tests["run"].split() if word.startswith("tests/")]
+    assert {
+        "tests/integration/test_copier_generation.py",
+        "tests/integration/test_copier_update.py",
+    } <= set(named), named
+    assert [name for name in named if not (_ROOT / name).is_file()] == []
+
+    output = tmp_path / "output"
+    stub = tmp_path / "python"
+    stub.write_text('#!/bin/sh\nexec "%s" "$@"\n' % sys.executable, encoding="utf-8")
+    stub.chmod(0o755)
+    env = child_env.build_child_env(extra={"GITHUB_OUTPUT": str(output)})
+    env["PATH"] = "%s:%s" % (tmp_path, env["PATH"])
+    subprocess.run(["bash", "-e", "-c", chosen["run"]], cwd=_ROOT, env=env, check=True)
+    copier = yaml.safe_load((_ROOT / "copier.yml").read_text(encoding="utf-8"))
+    want = "floor=%s\n" % copier["_min_copier_version"]
+    assert output.read_text(encoding="utf-8") == want
+
+
 def test_a_pull_request_that_changes_what_compares_the_pages_is_compared() -> None:
     """The list in the workflow is each module the script loads, the pages, the lock
     and the workflow itself."""

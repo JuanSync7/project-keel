@@ -59,6 +59,14 @@ def _shell(
     )
 
 
+def _stub_copier(recipe: str) -> str:
+    """The recipe with its copier call printing `copier-ran` instead. A recipe that
+    starts copier some other way fails here, where it would otherwise run for real."""
+    call = "$(PY) scripts/child_exec.py --module copier"
+    assert recipe.count(call) == 1, recipe
+    return recipe.replace(call, "printf copier-ran")
+
+
 def _template_scripts(root: Path) -> None:
     scripts = root / "scripts"
     scripts.mkdir()
@@ -164,7 +172,7 @@ def test_generation_refuses_destination_in_checkout_before_invoking_copier(
     recipe = _recipe("new")
     # git and copier are stubs: this exercises only the recipe's guards.
     recipe = recipe.replace("git rev-parse --git-dir", "true")
-    recipe = recipe.replace("$(PY) -m copier", "printf copier-ran")
+    recipe = _stub_copier(recipe)
     result = _shell(
         recipe,
         tmp_path,
@@ -194,7 +202,7 @@ def test_generation_allows_destinations_outside_checkout(
         "linked-outside": "outside/project",
     }[kind]
     recipe = _recipe("new").replace("git rev-parse --git-dir", "true")
-    recipe = recipe.replace("$(PY) -m copier", "printf copier-ran")
+    recipe = _stub_copier(recipe)
     result = _shell(
         recipe,
         checkout,

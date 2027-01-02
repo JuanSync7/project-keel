@@ -33,6 +33,7 @@ import ci_adapters
 import optional_deps
 import source_tree
 from copier_collection import PREFIX
+from script_copy import copy_with_imports
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -129,6 +130,31 @@ def test_make_new_pins_the_template_revision_it_generates_from():
     assert pinned[pinned.index("--vcs-ref") + 1] == "v9.9.9", (
         "VCS_REF= does not override the default revision"
     )
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_make_new_starts_copier_under_the_child_environment_allowlist(
+    tmp_path: Path,
+) -> None:
+    """The recipe line itself runs, with a stand-in for copier: a variable nobody
+    declared, which may be a credential, never reaches copier or a template task."""
+    (tmp_path / "copier.py").write_text(
+        "import os, sys\n"
+        "print(sys.argv[1], os.environ.get('KEEL_TEST_NOT_ALLOWLISTED', 'unset'))\n",
+        encoding="utf-8",
+    )
+    copy_with_imports(tmp_path, _ROOT, ["scripts/child_exec.py"])
+    (tmp_path / "config").mkdir()
+    shutil.copy(_ROOT / "config" / "project.json", tmp_path / "config")
+    argv = shlex.split(_recipe_line(_make_n_new(PY=sys.executable), "--vcs-ref"))
+    run = subprocess.run(
+        argv,
+        cwd=str(tmp_path),
+        env=build_child_env(extra={"KEEL_TEST_NOT_ALLOWLISTED": "leaked"}),
+        capture_output=True,
+        text=True,
+    )
+    assert (run.returncode, run.stdout) == (0, "copy unset\n"), run.stderr
 
 
 @pytest.mark.skipif(
@@ -761,6 +787,10 @@ _FEATURE_FLOORS = [
     # `_tasks` and the `{{ _copier_python }}` they run under are older than the
     # 9.3.0 floor; the row pins them to it so a floor lowered past them fails here.
     ("9.3.0", "_copier_python", "_tasks run under copier's own interpreter"),
+    ("9.6.0", "_copier_operation", "a task or migration told copy from update"),
+    # 9.7.1 writes a conflict's two sides into git's index in the wrong order, and
+    # the resolver refuses a file whose sides disagree with its stages.
+    ("9.8.0", "resolve_stamp_conflicts.py", "the order of a conflict's stages"),
 ]
 
 
@@ -768,16 +798,6 @@ def _yaml_keys_and_values(text):
     """copier.yml with every comment line dropped: what copier reads, not what
     the comments say about it."""
     return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
-
-
-def test_copier_yml_uses_no_variable_newer_than_its_floor():
-    """`_copier_operation` would have said "copy" or "update" to a task directly,
-    but it is newer than the declared floor, so a copier the floor admits would
-    render it empty and the task would run in the wrong mode. The writer needs
-    no mode at all: it derives what to stamp from git (what git would commit),
-    which is the same answer on copy and on update."""
-    used = _yaml_keys_and_values((_ROOT / "copier.yml").read_text())
-    assert "_copier_operation" not in used
 
 
 def test_the_restamp_runs_one_way_wherever_copier_runs_it():
@@ -940,6 +960,16 @@ def test_declared_copier_floor_covers_every_feature_the_template_uses():
             "_min_copier_version: %r — that version passes the gate and then fails "
             "to render" % (why, floor, declared)
         )
+
+
+def test_an_exclusion_of_several_patterns_needs_the_copier_that_splits_it() -> None:
+    """A copier before 9.18.0 reads the whole entry as one pattern, which matches
+    nothing, so the files it names ship into every project and nothing fails."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    data = yaml.safe_load((_ROOT / "copier.yml").read_text(encoding="utf-8"))
+    several = [e for e in data["_exclude"] if len(e.strip().splitlines()) > 1]
+    declared = tuple(int(part) for part in data["_min_copier_version"].split("."))
+    assert not several or declared >= (9, 18, 0), (declared, several)
 
 
 # --- trust: every copier command a user is told to run carries it ---------------

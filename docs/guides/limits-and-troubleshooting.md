@@ -97,6 +97,8 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   A root-level shell file is outside that walk.
   A make recipe that runs `npm` or a shell command directly hands that program
   make's whole environment.
+  `make new` is not one of them: it starts copier through
+  `scripts/child_exec.py --module`.
 - **An effect label is a claim.** A make target's `[local]`, `[tree]`,
   `[read]`, `[cost]` or `[write]` label is what its author says it does;
   `tests/integration/test_make_target_effects.py` measures each gate target
@@ -275,6 +277,14 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   backend may still ship it when it sits inside a package the project ships.
   Declare only a tree you do not ship. The key does not reach mypy, and ruff
   skips a git-ignored path by its own default, so neither tool reads the key.
+- **Python in a directory the project adds.** A top-level directory declared in
+  `config/project.json` `structure.extra_toplevel`, the
+  `structure.project_checks` one included, is not one of the code roots
+  (`CODE_ROOTS` in `scripts/check_structure.py`). `make verify` therefore does
+  not lint, format-check or type-check Python there, and check_C, check_D,
+  check_E and check_O do not read it. The ruff commit hooks do judge a file
+  there when a commit changes it. Code every gate must judge belongs in a
+  code root.
 - **check_D's scope.** check_D flags an import of any module whose name has a
   leading-underscore segment, so it also flags the stdlib `_thread`, the
   `_pytest` internals and a package importing its own private module by its
@@ -949,7 +959,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/check_venv.py` | 0: every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows. 1: one is absent, outside its specifier or has an unparsable version, or `packaging` or a TOML reader (`tomllib`, or `tomli` before Python 3.11) is not importable; the message names each package and the `pip install -e ".[<extras>]"` command. 2: `pyproject.toml` cannot be read or has no `[project]` name. 13 (`NOTHING_JUDGED`): the core and the extras hold no requirement for this interpreter. 14 (`CONFIG`): a `venv` or `transports` value is wrong, or names an extra `pyproject.toml` does not declare, or `pyproject.toml` holds a requirement `packaging` cannot parse or an extra naming the project asks for an extra it does not declare; extra names compare case- and separator-blind (PEP 685) |
 | `scripts/child_env_copy.py` | 0: the packaged copy is current, is written, or no copy is declared. 1: --check finds a stale copy. 2: a write path is a link, the directory holds foreign entries, writing fails, or the manifest holds a merge-conflict hunk. 14: the manifest or copy declaration is refused |
 | `scripts/agent_kit.py` | 0: every pinned page is as the lock records, or none is pinned; without `--check`, the item was copied, or every copy is the released one and current. 1: a copy, its lock row or agent-kit's tool is not the released one. 2: arguments are refused, the lock cannot be read or holds a row the script would not have written, a file or git cannot be used, or config/project.json holds a merge-conflict hunk. 14: the child environment is refused. Without `--check` the tool's own status passes through: 3 the item or its tag cannot be read, 4 a newer version is out, 5 the source could not be reached |
-| `scripts/child_exec.py` | A successful exec replaces this process, so the shell interpreter's status is the process status. 2: no program, an unreadable script, an interpreter that cannot start, or a manifest merge-conflict hunk. 14: the allowlisted environment cannot be built |
+| `scripts/child_exec.py` | A successful exec replaces this process, so the shell interpreter's status is the process status. 2: no program, `--module` without a module name, an unreadable script, an interpreter that cannot start, or a manifest merge-conflict hunk. 14: the allowlisted environment cannot be built |
 | `scripts/commit_subject.py` | 0: the message subject meets policy or checking is disabled. 1: the subject violates policy. 2: arguments or the message file are refused, or policy holds a merge-conflict hunk. 14: commit-subject policy cannot be read |
 | `scripts/config_get.py` | 0: the declared value is printed. 2: the key is unknown or secret, the argument count is wrong, or configuration holds a merge-conflict hunk. 14: the declared value cannot be read |
 | `scripts/doc_review.py` | 0: the review finishes or its model is unavailable. 1: a tool report is unreadable, the gated apply reports a journal conflict, a busy lock, a gate without a verdict or a tree that may be unrestored, a run exceeds `runtimes.max_steps`, the model-call cap is reached, or a child exceeds its time or output limit. 2: the checkout, approval, resume, rules or spend request is refused, or consumed settings hold a merge-conflict hunk. 14: consumed model, runtime or call-cap settings are refused |

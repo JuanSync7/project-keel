@@ -136,7 +136,7 @@ new: ## [local] Generate a NEW project from this template into DEST (interactive
 		echo "refusing: keel's tree is dirty, so copier would record a WIP commit that"; \
 		echo "exists only in its throwaway clone and '$(DEST)' could never update from"; \
 		echo "it. Commit or stash first, or re-run with ALLOW_DIRTY=1."; exit 2; }
-	$(PY) -m copier copy --trust --vcs-ref "$(VCS_REF)" "$(abspath .)" "$(DEST)"
+	$(PY) scripts/child_exec.py --module copier copy --trust --vcs-ref "$(VCS_REF)" "$(abspath .)" "$(DEST)"
 
 .PHONY: new-test
 new-test: check-python ## [tree] Create a failing mirror test for SOURCE=src/<pkg>/<mod>.py; refuses overwrites and colliding pytest import names
