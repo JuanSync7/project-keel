@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import config_loader
 import pytest
@@ -184,6 +185,25 @@ def test_the_longest_modules_are_dealt_out_case_by_case():
     name, _, target = suite_shards._FIRST.split("::")[1].partition("[")
     assert hasattr(sweep, name)
     assert target[:-1] in sweep._cases(_ROOT)
+
+
+def test_a_share_starts_the_case_that_runs_every_unit_test_first(monkeypatch):
+    """Where it falls in file order changes with every test added, and begun late it
+    alone would set the share's time."""
+    path, case = suite_shards._FIRST.split("::")
+    ids = [path + "::a", path + "::b", "%s::%s" % (path, case), path + "::c"]
+    items = [
+        SimpleNamespace(
+            nodeid=nodeid,
+            path=_ROOT / path,
+            _fixtureinfo=SimpleNamespace(name2fixturedefs={}),
+        )
+        for nodeid in ids
+    ]
+    config = SimpleNamespace(rootpath=_ROOT, getoption=lambda _name: "1/1")
+    monkeypatch.setattr(suite_shards, "_seen", {})
+    suite_shards.pytest_collection_modifyitems(config, items)
+    assert [item.nodeid for item in items] == [ids[2], ids[0], ids[1], ids[3]]
 
 
 # --- the workflow ------------------------------------------------------------
