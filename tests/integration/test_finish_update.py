@@ -20,7 +20,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -829,6 +828,7 @@ def test_a_checkout_that_never_answers_is_not_a_missing_commit(tmp_path, monkeyp
     assert "has no commit" not in text
 
 
+@hermetic_git.needs_proc
 @pytest.mark.parametrize("trap", ["", "trap '' TERM; "], ids=["ends", "ignores-TERM"])
 def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch, trap):
     """A network helper outlived git, with the address in its arguments."""
@@ -846,15 +846,4 @@ def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch, tra
         job.checkout(str(template), "v2", str(tmp_path / "scratch"))
     started = [int(pid) for pid in pids.read_text().split()]
     assert len(started) == 2
-    deadline = time.monotonic() + 10  # init reaps them in its own time
-    while any(_runs(pid) for pid in started) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not [pid for pid in started if _runs(pid)]
-
-
-def _runs(pid):
-    try:
-        stat = Path("/proc/%d/stat" % pid).read_text()
-    except FileNotFoundError:  # noqa: DROP001 -- no such process is the answer asked for
-        return False
-    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    assert not hermetic_git.still_running(started)
