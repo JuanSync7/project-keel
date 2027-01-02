@@ -829,13 +829,17 @@ def test_a_checkout_that_never_answers_is_not_a_missing_commit(tmp_path, monkeyp
     assert "has no commit" not in text
 
 
-def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch):
+@pytest.mark.parametrize("trap", ["", "trap '' TERM; "], ids=["ends", "ignores-TERM"])
+def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch, trap):
     """A network helper outlived git, with the address in its arguments."""
     job = _module()
     template, _, _ = _make(tmp_path)
     pids = tmp_path / "pids"
     # A helper with a helper of its own, as `git remote-http` has.
-    helper = '(sleep 41 & echo $! >> "%s"; wait) & echo $! >> "%s"' % (pids, pids)
+    helper = trap + '(sleep 41 & echo $! >> "%s"; wait) & echo $! >> "%s"' % (
+        pids,
+        pids,
+    )
     monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "clone", helper))
     monkeypatch.setattr(job.config_loader, "git_timeout_seconds", lambda root: 3.0)
     with pytest.raises(job.FinishError, match="git was still running"):
@@ -851,6 +855,6 @@ def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch):
 def _runs(pid):
     try:
         stat = Path("/proc/%d/stat" % pid).read_text()
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: DROP001 -- no such process is the answer asked for
         return False
     return stat.rsplit(")", 1)[1].split()[0] != "Z"

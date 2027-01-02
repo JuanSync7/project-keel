@@ -14,8 +14,11 @@ tells a missing repository from a missing git program.
 import ast
 import json
 import os
+import pty
+import select
 import subprocess
 import sys
+import termios
 from pathlib import Path
 
 import pytest
@@ -1377,3 +1380,44 @@ def test_a_refused_git_limit_starts_no_git(repo, tmp_path, monkeypatch, limit):
     )
     with pytest.raises(git_tree.child_env.ChildEnvError, match="git_timeout_seconds"):
         git_tree.tree_snapshot(str(repo), policy_root=root)
+
+
+_ASKING = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+os.open(sys.argv[2], os.O_RDWR)  # a session's first terminal is its own
+import config_loader, git_tree
+config_loader.git_timeout_seconds = lambda root: 3.0
+ask = "!printf 'protocol=http\\nhost=x\\nusername=u\\n\\n' | git credential fill"
+try:
+    git_tree.run_git(None, ["git", "-c", "alias.ask=" + ask, "ask"], helpers=True)
+except git_tree.GitTimedOutError:
+    print("stopped")
+"""
+
+
+def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(tmp_path):
+    """SIGKILL came before git restored it, so the person typed unseen."""
+    env = hermetic_git.git_env(tmp_path)
+    for name in ("GIT_ASKPASS", "SSH_ASKPASS", "GIT_TERMINAL_PROMPT"):
+        env.pop(name, None)
+    ours, theirs = pty.openpty()
+    try:
+        with subprocess.Popen(
+            [sys.executable, "-c", _ASKING, str(_ROOT / "scripts"), os.ttyname(theirs)],
+            cwd=str(tmp_path),
+            env=env,
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        ) as asking:
+            prompt = b""
+            while b"Password" not in prompt and select.select([ours], [], [], 20)[0]:
+                prompt += os.read(ours, 1024)
+            assert b"Password" in prompt
+            assert not termios.tcgetattr(theirs)[3] & termios.ECHO
+            out, _ = asking.communicate(timeout=20)
+        assert out == b"stopped\n"
+        assert termios.tcgetattr(theirs)[3] & termios.ECHO
+    finally:
+        os.close(ours)
+        os.close(theirs)

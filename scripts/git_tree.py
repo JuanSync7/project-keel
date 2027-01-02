@@ -54,6 +54,7 @@ import os
 import signal
 import stat
 import subprocess
+import time
 from typing import Iterable, List, Optional, Set
 
 import child_env
@@ -435,17 +436,24 @@ def _descendants(pid):
     return found[1:]
 
 
+# How long a git stopped at the limit has to put the terminal back: killed at a
+# password prompt, it left the person typing with echo off.
+_RESTORE_SECONDS = 0.25
+
+
 def _end_whole(proc):
-    """Kill *proc* and what it started. git is not given a session or a group of
+    """End *proc* and what it started: SIGTERM, _RESTORE_SECONDS, SIGKILL. git is not given a session or a group of
     its own to end, because it reads a typed credential from the terminal: in a new
     session it has none and fails at once, and in a background group the kernel
     stops it (both measured)."""
     # Listed first: once git ends, its helpers are init's children.
-    helpers = _descendants(proc.pid)
-    proc.kill()
-    for pid in helpers:
-        with contextlib.suppress(ProcessLookupError, PermissionError):  # noqa: DROP002 -- it ended by itself, or is not this user's to end
-            os.kill(pid, signal.SIGKILL)
+    family = [proc.pid] + _descendants(proc.pid)
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        for pid in family:
+            with contextlib.suppress(ProcessLookupError, PermissionError):  # noqa: DROP002 -- it ended by itself, or is not this user's to end
+                os.kill(pid, number)
+        if number == signal.SIGTERM:
+            time.sleep(_RESTORE_SECONDS)
 
 
 def _run(
@@ -484,8 +492,11 @@ def _run(
             ) as proc:
                 try:
                     out, err = proc.communicate(timeout=limit)
-                except BaseException:
+                except subprocess.TimeoutExpired:
                     _end_whole(proc)
+                    raise
+                except BaseException:
+                    proc.kill()
                     raise
             return subprocess.CompletedProcess(argv, proc.returncode, out, err)
         return subprocess.run(  # noqa: S603 — argv list, never a shell string
