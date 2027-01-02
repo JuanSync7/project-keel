@@ -234,8 +234,12 @@ def test_the_longest_gate_leaves_a_tool_limit_to_accept() -> None:
     assert 604800 + 2 * 3600 + margin <= config_loader.MOST_SECONDS
 
 
-def _wait_pipes(seconds: float) -> None:
-    subprocess.run(
+# Each wait below says whether what it waited for came: a limit that wraps round
+# to a short one ends the wait first, and a limit too large raises.
+
+
+def _wait_pipes(seconds: float) -> bool:
+    done = subprocess.run(
         [sys.executable, "-c", "print(1)"],
         check=True,
         stdout=subprocess.PIPE,
@@ -243,24 +247,34 @@ def _wait_pipes(seconds: float) -> None:
         env=build_child_env(),
         timeout=seconds,
     )
+    return done.stdout.split() == [b"1"]
 
 
-def _wait_exit(seconds: float) -> None:
-    subprocess.run(
-        [sys.executable, "-c", ""], check=True, env=build_child_env(), timeout=seconds
+def _wait_exit(seconds: float) -> bool:
+    done = subprocess.run(
+        [sys.executable, "-c", "raise SystemExit(7)"],
+        check=False,
+        env=build_child_env(),
+        timeout=seconds,
     )
+    return done.returncode == 7
 
 
-def _wait_poll(seconds: float) -> None:
+def _wait_poll(seconds: float) -> bool:
     near, far = socket.socketpair()
     with near, far:
-        far.send(b"x")
         poller = select.poll()
         poller.register(near, select.POLLIN)
-        assert poller.poll(math.ceil(seconds * 1000))
+        # Late, so a limit that is cut short is caught.
+        late = threading.Timer(0.2, far.send, (b"x",))
+        late.start()
+        try:
+            return bool(poller.poll(math.ceil(seconds * 1000)))
+        finally:
+            late.join()
 
 
-def _wait_socket(seconds: float) -> None:
+def _wait_socket(seconds: float) -> bool:
     near, far = socket.socketpair()
     with near, far:
         near.settimeout(seconds)
@@ -268,29 +282,30 @@ def _wait_socket(seconds: float) -> None:
         late = threading.Timer(1, far.send, (b"x",))
         late.start()
         try:
-            assert near.recv(1) == b"x"
+            return near.recv(1) == b"x"
         finally:
             late.join()
 
 
-def _wait_thread(seconds: float) -> None:
+def _wait_thread(seconds: float) -> bool:
     done = threading.Event()
     late = threading.Timer(0.05, done.set)
     late.start()
-    assert done.wait(seconds)
+    came = done.wait(seconds)
     late.join(seconds)
+    return came and not late.is_alive()
 
 
-def _wait_asyncio(seconds: float) -> None:
-    async def wait() -> None:
+def _wait_asyncio(seconds: float) -> bool:
+    async def wait() -> bool:
         task = asyncio.ensure_future(asyncio.sleep(0.05))
         done, _pending = await asyncio.wait([task], timeout=seconds)
-        assert done == {task}
+        return done == {task}
 
-    asyncio.run(wait())
+    return asyncio.run(wait())
 
 
-def _wait_sleep(seconds: float) -> None:
+def _wait_sleep(seconds: float) -> bool:
     class Woken(Exception):
         pass
 
@@ -299,9 +314,14 @@ def _wait_sleep(seconds: float) -> None:
 
     before = signal.signal(signal.SIGALRM, wake)
     try:
-        signal.setitimer(signal.ITIMER_REAL, 0.05)
-        with pytest.raises(Woken):
+        try:
+            # Inside, so an alarm that comes before the sleep is caught too.
+            signal.setitimer(signal.ITIMER_REAL, 0.05)
             time.sleep(seconds)
+            signal.setitimer(signal.ITIMER_REAL, 0)
+        except Woken:  # noqa: DROP001 -- the alarm is what this sleep waits for
+            return True
+        return False
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, before)
@@ -321,9 +341,9 @@ def _wait_sleep(seconds: float) -> None:
     ids=lambda wait: wait.__name__[len("_wait_") :],
 )
 def test_every_kind_of_wait_takes_the_largest_time_limit(
-    wait: Callable[[float], None],
+    wait: Callable[[float], bool],
 ) -> None:
-    wait(config_loader.MOST_SECONDS)
+    assert wait(config_loader.MOST_SECONDS), "the time limit ended the wait first"
 
 
 def _guard_at(monkeypatch, root):
