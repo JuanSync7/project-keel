@@ -2792,6 +2792,13 @@ version rather than a bare commit:
   `pyproject.toml` names all of `.agents/`. In keel's own repository a `commit-hooks`
   workflow sets up a new clone and runs every hook over every file, which is how it
   was found.
+- **The template asks for the copier it really needs, 9.18.0.** `copier.yml`
+  `_min_copier_version` said 9.3.0, and no run had ever used an old copier. Before
+  9.6.0 a project got the files its answers decline, before 9.8.0 an update left
+  every `updated:` conflict to you, and before 9.18.0 keel's own plans were copied
+  into the project. An older copier now stops with its own message; run
+  `pipx upgrade copier`. The weekly canary runs the generation and update tests on
+  exactly this version.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

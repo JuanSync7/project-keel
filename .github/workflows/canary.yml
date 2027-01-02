@@ -64,7 +64,7 @@ jobs:
         run: python -c 'import yaml; print("floor=" + yaml.safe_load(open("copier.yml"))["_min_copier_version"])' >> "$GITHUB_OUTPUT"
       - run: index=$(python scripts/install_sources.py python_index) && pip install "copier==$FLOOR" ${index:+--index-url "$index"}
         env: { FLOOR: "${{ steps.copier.outputs.floor }}" }
-      - run: python -m pytest -n auto tests/integration/test_copier_update.py tests/integration/test_copier_finish_update.py
+      - run: python -m pytest -n auto tests/integration/test_copier_generation.py tests/integration/test_copier_update.py tests/integration/test_copier_finish_update.py
         env: { PYTHONPATH: "src:." }
 
   # The one real build of containers/Dockerfile, over keel's own tree. No rendered

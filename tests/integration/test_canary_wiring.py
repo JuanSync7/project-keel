@@ -267,7 +267,10 @@ def test_projects_are_updated_weekly_with_the_oldest_copier(tmp_path: Path) -> N
     assert 'pip install "copier==$FLOOR"' in install["run"]
     assert tests["run"].startswith("python -m pytest "), tests
     named = [word for word in tests["run"].split() if word.startswith("tests/")]
-    assert "tests/integration/test_copier_update.py" in named, named
+    assert {
+        "tests/integration/test_copier_generation.py",
+        "tests/integration/test_copier_update.py",
+    } <= set(named), named
     assert [name for name in named if not (_ROOT / name).is_file()] == []
 
     output = tmp_path / "output"

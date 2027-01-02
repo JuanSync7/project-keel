@@ -29,9 +29,9 @@ row while this source guide retains the complete Copier inventory.
 
 ## Generate
 
-You need copier 9.3.0 or newer, the floor the template sets in its
+You need copier 9.18.0 or newer, the floor the template sets in its
 `_min_copier_version`; an older copier stops with its own message before it
-renders anything.
+renders anything, and `pipx upgrade copier` replaces it.
 
 ```bash
 pipx install copier

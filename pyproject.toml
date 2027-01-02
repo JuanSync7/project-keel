@@ -81,9 +81,9 @@ langgraph = ["langgraph>=0.2.54"]
 # Optional project generator. Keel's repo root is a `copier` template; install this
 # only to generate or refresh a downstream project (`make new` / `copier copy` /
 # `copier update`). The default install + CI/pre-commit stay dependency-free.
-# `>=9.3` mirrors copier.yml `_min_copier_version` — the new-format `_migrations`
-# this template uses are a KeyError on anything older (see that file for the measurement).
-template = ["copier>=9.3"]
+# `>=9.18` mirrors copier.yml `_min_copier_version`: an older copier cannot split an
+# `_exclude` entry of several lines and ships keel's own plans into the project.
+template = ["copier>=9.18"]
 
 # src-layout: packages live under src/ (importable as their top name).
 [tool.setuptools.packages.find]
