@@ -1470,6 +1470,8 @@ def test_flow_limits_do_not_guess(source):
         "    other, *rest = 'fixed', parent\n    data = {'A': rest[0]}\n",
         "    *rest, last = 'fixed', parent\n    data = {'A': last}\n",
         "    one, *rest, last = 'a', 'b', parent, 'c'\n    data = {'A': rest[1]}\n",
+        "    one, two = {parent, 'fixed'}\n    data = {'A': two}\n",
+        "    one, two = {**parent, 'B': 'fixed'}\n    data = {'A': two}\n",
         "    data = []\n    data.insert(0, parent)\n",
     ],
     ids=[
@@ -1493,6 +1495,8 @@ def test_flow_limits_do_not_guess(source):
         "starred-rest",
         "starred-last",
         "starred-middle",
+        "unpacked-set",
+        "unpacked-spread",
         "insert",
     ],
 )

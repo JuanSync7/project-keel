@@ -9352,7 +9352,8 @@ def spawn_flow_findings(source, relpath, helper_modules=()):
     loop, a with or a container method that writes (update, append); order is
     not read, so a name holds every value and key written to it. An expression
     counts as holding every name it reads, except that the elements of a
-    literal are told apart when it is unpacked or looped over. A call that
+    literal are told apart when it is looped over, or unpacked with its order
+    known (not a set, not a dict with `**d`). A call that
     fills one argument from another (`fill(d, p)`), a bare name or a starred
     value unpacked into several (`a, b = p`), a container filled through a
     second name for it (`e = d; e['A'] = p`) and a rebound parameter are not

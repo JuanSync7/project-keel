@@ -802,7 +802,11 @@ def _matched(
     while todo:
         target, value = todo.pop()
         if isinstance(target, (ast.Tuple, ast.List)):
-            values = _elements(value)
+            # A set, and a dict with `**d` in it, give no order to match by.
+            ordered = not isinstance(value, ast.Set) and None not in getattr(
+                value, "keys", ()
+            )
+            values = _elements(value) if ordered else None
             if isinstance(value, ast.Name) or any(
                 isinstance(v, ast.Starred) for v in values or ()
             ):
