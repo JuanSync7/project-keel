@@ -42,7 +42,6 @@ _OVER = {
     "scripts/makefile_reader.py": {"_make_readings", "_recipe_commands", "parse"},
     "scripts/markdown_reader.py": {"_fence_scan"},
     "scripts/run_make_target.py": {"run_target"},
-    "scripts/spawn_flow.py": {"spawn_flow_module"},
     "scripts/standard_checks.py": {"_first_edit", "visit_scope"},
     "src/backend/showcase/_content.py": {"_fence_scan"},
     "tests/assertion_quality.py": {"_index", "_literal"},
