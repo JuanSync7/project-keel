@@ -1140,22 +1140,22 @@ def _set_by(source: Optional[str]) -> str:
 
 
 def _positive(name: str, value: object) -> None:
-    # The upper bound: past threading.TIMEOUT_MAX a thread wait raises
-    # OverflowError mid-call. `not 0 < value <= max` also refuses NaN.
+    # The ceiling a configured limit has, so a caller that passes its own number
+    # meets the same one. `not 0 < value <= max` also refuses NaN.
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
-        or not 0 < value <= threading.TIMEOUT_MAX
+        or not 0 < value <= config_loader.MOST_SECONDS
     ):
         raise ValueError(
             "run_bounded %s must be a number above 0 and at most %s, got %r"
-            % (name, threading.TIMEOUT_MAX, value)
+            % (name, config_loader.MOST_SECONDS, value)
         )
 
 
 def _byte_cap(value: object) -> None:
     # A cap is a length, so sys.maxsize, the longest bytes object, bounds it;
-    # threading.TIMEOUT_MAX bounds seconds and has no say over bytes.
+    # config_loader.MOST_SECONDS bounds seconds and has no say over bytes.
     if (
         isinstance(value, bool)
         or not isinstance(value, int)
@@ -1200,7 +1200,7 @@ def run_bounded(
     session still holding a pipe after that is named in a log warning, never
     signalled, and what it writes after the window is not read. ChildTimedOut,
     ChildOutputTooLarge, ChildReaped, ChildSignalIgnored, ValueError for a
-    limit not above 0, a time limit past threading.TIMEOUT_MAX or a byte cap
+    limit not above 0, a time limit past config_loader.MOST_SECONDS or a byte cap
     that is no whole number or past sys.maxsize, and whatever the spawn
     raises (FileNotFoundError, ChildEnvError) propagate."""
     _positive("timeout", timeout)
@@ -1333,13 +1333,13 @@ def tool_limits(root: Optional[str] = None) -> Tuple[int, int]:
     gate = values[_GATE_TIMEOUT] + 2 * values[_GATE_GRACE]
     least = gate + values[_GATE_MARGIN]
     assert isinstance(timeout, int) and isinstance(cap, int)  # the KEYS rows' type
-    # The time limit's row stops at threading.TIMEOUT_MAX, so a margin that puts
+    # The time limit's row stops at MOST_SECONDS, so a margin that puts
     # the bound past it leaves no tool limit to accept: the fault is the margin's.
-    most_margin = int(threading.TIMEOUT_MAX) - gate
+    most_margin = config_loader.MOST_SECONDS - gate
     if values[_GATE_MARGIN] > most_margin:
         _refuse(
             "%s: %s is %d; accepted: at most %d, so that %s plus twice %s plus "
-            "it stays within %s's ceiling, threading.TIMEOUT_MAX"
+            "it stays within %s's ceiling, %d seconds"
             % (
                 config_loader.CONFIG_FILE,
                 _dotted(_GATE_MARGIN),
@@ -1348,6 +1348,7 @@ def tool_limits(root: Optional[str] = None) -> Tuple[int, int]:
                 _dotted(_GATE_TIMEOUT),
                 _dotted(_GATE_GRACE),
                 _dotted(_TOOL_TIMEOUT),
+                config_loader.MOST_SECONDS,
             )
         )
     if timeout < least:
