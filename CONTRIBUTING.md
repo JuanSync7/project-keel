@@ -21,7 +21,8 @@ This section is all you need to read before a first commit, after `make setup`. 
 refused commit names the file and prints the line to add.
 
 1. Create the test first, failing: `make new-test SOURCE=src/backend/tally.py`
-   writes `tests/unit/backend/test_tally.py`. Put what the code should do in it:
+   writes `tests/unit/backend/test_tally.py`, or write the file yourself, as an agent
+   does. Put what the code should do in it:
 
    ```python
    """
@@ -53,7 +54,9 @@ refused commit names the file and prints the line to add.
 
 3. Commit with the subject `<type>: <what>`, such as `feat: count words`. A refusal
    lists the types.
-4. Run `make verify` before you push. Done means it exits 0.
+4. Run `make verify` before you push. Done means it exits 0. With a frontend app it
+   needs the Node version `toolchain.node_major` in `config/project.json` sets
+   ([Prerequisites](README.md#prerequisites)).
 
 ## When a change is more than that
 

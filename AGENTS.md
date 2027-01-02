@@ -18,15 +18,15 @@ This is the one rules file for every agent tool: `CLAUDE.md` beside it holds onl
 `@AGENTS.md`. Edit `AGENTS.md`, never `CLAUDE.md`. A directory's own `AGENTS.md`
 adds rules for that directory and wins where it is more specific.
 
-Before a first change, read no other document. Open a page below when its row
-applies, and of `CONVENTIONS.md` only the section (§) a row or a message cites. A
+Before a first change, read no other document, except a page the next section pins.
+Open a page below when its row applies, and of `CONVENTIONS.md` only the section (§) a row or a message cites. A
 gate that refuses a change names the file and the fix.
 
 ## Open the pinned page for the work first
 This applies when `.agent-kit-lock.json` exists; without it, no page is pinned, so go to
 "Every change". Before the first edit or review, a small one too, find the row that
-matches the request, open its page and follow it, skipping the steps
-`docs/guides/agent-kit.md` ("Read a page in this repository") names. A row counts
+matches the request, open its page and follow it as
+`docs/guides/agent-kit.md` ("Read a page in this repository") says. A row counts
 only while the lock lists its id. This file wins where they differ.
 
 | The request is to | Id | Open first |
@@ -36,8 +36,8 @@ only while the lock lists its id. This file wins where they differ.
 
 ## Every change
 - **Test first.** The test of `src/<pkg>/<mod>.py` is
-  `tests/unit/<pkg>/test_<mod>.py`; `make new-test SOURCE=<module>` creates it.
-  See it fail for the right reason, make the smallest change that passes, then
+  `tests/unit/<pkg>/test_<mod>.py`. Write that file yourself: `make new-test` makes
+  it for a person. See it fail for the right reason, make the smallest change that passes, then
   refactor. A public symbol with no test is unfinished.
 - **Write Python to the house pattern.** A module, a test too, opens with a
   docstring of a `title:` and a one-line `summary:` (check_O). Readability and
@@ -53,7 +53,7 @@ only while the lock lists its id. This file wins where they differ.
   goes in a doer; it goes in a thin adapter, and provider choice stays behind
   `models/` (§7).
 - **Keep the layers.** `api/`, `mcp/`, `scripts/`, `app/`, hooks and schedules are
-  thin and hold no business logic; that is in `src/` (§2).
+  thin and hold no business logic; that is in `src/` (§2, §7).
 - **Keep `config/project.json` true** when a fact it states changes (§15).
 - **Commit** as `<type>(<scope>): <what>`; the scope is optional.
 - **Let the gate decide "done".** A step is finished when `make verify`, or the
@@ -77,7 +77,7 @@ only while the lock lists its id. This file wins where they differ.
 | fix a reported bug | [the bug-report path](docs/guides/generic-solution.md#from-a-bug-report-to-a-class-fix); review alone holds its search, scope and repair |
 | plan work of more than one edit | `docs/guides/dev-loops.md` |
 | name a campaign or a slice, or deliver one | §20 |
-| work in a template checkout, each fix or review round | `make test-fast`, then `make test-ship`, before `make verify` (`docs/guides/dev-loops.md`) |
+| work in a template checkout: each fix or review round, a documents-only one too | `make test-fast`, then `make test-ship`, before `make verify` (`docs/guides/dev-loops.md`) |
 
 ## Work of more than one edit
 - Write the plan and its done-condition down first. Slice it vertically: each slice
@@ -89,9 +89,10 @@ only while the lock lists its id. This file wins where they differ.
   what is done and what remains.
 
 ## Never
-- Run a `[tree]` or `[write]` make target unattended, or label a target narrower
-  than what it does. An agent or a loop runs a gate through
-  `scripts/run_make_target.py`.
+- Run a `[tree]`, `[cost]` (it spends money) or `[write]` make target unattended, or
+  label a target narrower than what it does. An agent or a loop runs a gate through
+  `scripts/run_make_target.py`, which refuses a label outside
+  `make_targets.gate_effects` and fails a run that changed the tree.
 - Hand a child process `os.environ`, or spawn with `os.system` or `os.popen`
   (check_X).
 - End a program other than through `scripts/exit_codes.py` or

@@ -26,7 +26,7 @@ These rules are **local and authoritative** for this directory. They inherit fro
 - A test that is evidence for a requirement names it, one numbered criterion at a time: `@pytest.mark.req("REQ-0001#AC-1")`, string literals only, on the test function, its class or a `pytestmark`. Write `pytest.mark.req(...)`, or `mark.req(...)` after `from pytest import mark`; `make trace` reads no other name (`docs/specs/README.md`).
 - A test must not rely on another test's side effect, or on running in the same process as another: `make test` runs the suite on `tests.workers` workers, and a module-scoped fixture runs once on each.
 - Write scratch to `tmp_path`, and reach a live store only through the `store_copy` fixture. `tests/isolation_guard.py` fails a test that reaches past its tier and names the reach. Fix the reach, or move the test to the tier that allows it, before you give a reason in `tests.isolation.exempt`; never widen `unit`.
-- A test that starts a child process passes `timeout=` the seconds `tests.child_timeout_seconds` names, read through `scripts/config_loader.py`.
+- A test that starts a child process passes `timeout=` the seconds `tests.child_timeout_seconds` names, read through `scripts/config_loader.py`. The guard does not see what a child does: give it a working directory under `tmp_path`, and keep it off the network yourself.
 
 ## Settings the guard reads
 
