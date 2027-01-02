@@ -9,7 +9,7 @@ tags: [adr, template, vault, playbooks]
 summary: "keel takes playbooks from one public channel, the repository JuanSync7/agent-kit, whose own tool does the copying. keel's sync from the private vault is removed with its lock reader, its two make targets, its config block and the playbooks/ directory. No gate or job skips a file because a lock records it. keel adds the first pinned item, a make target and a make verify check once agent-kit has a release. A project's feedback travels as a file and never as a write to the vault."
 id: docs-adr-0032-playbooks-come-from-agent-kit-not-the-vault
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -18,6 +18,8 @@ canonical: true
 
 **Status:** accepted 2026-12-25 by the maintainer, on issue #77. It supersedes
 [ADR-K-0029](K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md).
+Amended by [ADR-K-0039](K-0039-pinned-pages-from-agent-kit.md): every walk of the source
+tree leaves out an unchanged copy, and feedback is an issue on agent-kit.
 
 ## Context
 
