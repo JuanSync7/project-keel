@@ -30,9 +30,11 @@ every filter command the repository's config names. The allowlist is this module
 own project's; `tree_snapshot`, `repository_kind` and `inside_a_repository` also
 take `policy_root`, the project whose `child_env` policy their git calls run under.
 A git call past that project's `structure.git_timeout_seconds` is stopped and raises
-GitFailedError.
+GitTimedOutError, a GitFailedError. `run_git` runs any other git command, a write
+included, under the same limit.
 
-It writes nothing and decides nothing about which gates run.
+Apart from a command handed to `run_git`, it writes nothing, and it decides nothing
+about which gates run.
 scripts/gate_evidence.py imports it under the old interpreter, so it stays 3.6-safe.
 """
 
@@ -64,6 +66,7 @@ __all__ = [
     "BareRepositoryError",
     "GitFailedError",
     "GitConfigError",
+    "GitTimedOutError",
     "NoGitError",
     "NoRepositoryError",
     "PathEscape",
@@ -82,6 +85,7 @@ __all__ = [
     "read_only_git",
     "repository_directory",
     "repository_kind",
+    "run_git",
     "snapshot_changes",
     "snapshot_digest",
     "staged_blob",
@@ -240,6 +244,23 @@ class GitFailedError(Exception):
 WORK_TREE = "work-tree"
 BARE = "bare"
 NO_REPOSITORY = "none"
+
+
+class GitTimedOutError(GitFailedError):
+    """git was still running at `structure.git_timeout_seconds` and was killed.
+    Its own class because a killed writer, unlike one that failed, may leave its
+    lock file behind: a caller that writes names it in the remedy. *summary* is the
+    message without the command, for a caller whose command can hold a credential."""
+
+    def __init__(self, limit, argv):
+        self.summary = "git was still running after %g seconds and was stopped" % limit
+        GitFailedError.__init__(
+            self,
+            None,
+            "raise structure.git_timeout_seconds in config/project.json if the "
+            "repository needs longer",
+            message="%s (%s)" % (self.summary, " ".join(map(str, argv))[:STDERR_MAX]),
+        )
 
 
 class BareRepositoryError(GitFailedError):
@@ -420,21 +441,24 @@ def _run(
             timeout=limit,
         )
     except subprocess.TimeoutExpired as exc:
-        raise GitFailedError(
-            None,
-            "raise structure.git_timeout_seconds in config/project.json if the "
-            "repository needs longer",
-            message="git was still running after %g seconds and was stopped (%s)"
-            % (limit, " ".join(map(str, argv))[:STDERR_MAX]),
-        ) from exc
+        raise GitTimedOutError(limit, argv) from exc
     except FileNotFoundError as exc:
         # The spawn reports a missing program and a missing working directory
         # with the same error; only the first is "git is not installed".
-        if os.path.isdir(root):
+        if root is None or os.path.isdir(root):
             raise NoGitError("git is not installed (%s)" % exc) from exc
         raise GitFailedError(None, str(exc)) from exc
     except OSError as exc:
         raise GitFailedError(None, str(exc)) from exc
+
+
+def run_git(root, command, stdin=None):
+    """The finished process of *command*, a whole git argv, run at *root* (None:
+    the current directory) under the time limit, for a caller whose command is not
+    one of the reads below. The caller judges its status. Raises NoGitError when
+    git is not installed, GitTimedOutError past the limit and GitFailedError when
+    git cannot be started."""
+    return _run(root, (), command=command, stdin=stdin)
 
 
 def _failed(proc, root, policy_root=None):

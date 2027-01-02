@@ -34,7 +34,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 _SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -198,18 +197,17 @@ def git_output(root, *args, filter_drivers=None):
 def git_bytes(root, args, error, stdin=None):
     """git's stdout (bytes) for *args* at *root* through `git_argv`, each path in
     them taken literally; *error*, naming the command, for any failure, a missing
-    git included. The update jobs' one git call."""
+    git and one past the time limit included (its `__cause__` is then
+    git_tree.GitTimedOutError). The update jobs' one git call."""
     try:
         argv = git_argv(root, "--literal-pathspecs", *args)
-        env = child_env.build_child_env()
-    except (GitConfigError, child_env.ChildEnvError, OSError) as exc:
-        raise error("git %s: %s" % (args[0], exc)) from exc
-    pipe = subprocess.PIPE
-    try:
-        proc = subprocess.run(
-            argv, cwd=root, input=stdin, stdout=pipe, stderr=pipe, env=env
-        )
-    except OSError as exc:
+        proc = git_tree.run_git(root, argv, stdin)
+    except (
+        git_tree.NoGitError,
+        git_tree.GitFailedError,
+        child_env.ChildEnvError,
+        OSError,
+    ) as exc:
         raise error("git %s: %s" % (args[0], exc)) from exc
     if proc.returncode != 0:
         why = os.fsdecode(proc.stderr).strip() or "failed"

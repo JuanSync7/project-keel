@@ -322,7 +322,7 @@ def test_a_git_that_never_ran_is_not_an_absent_repository(tmp_path, monkeypatch)
     def absent(*args, **kwargs):
         raise FileNotFoundError("git")
 
-    monkeypatch.setattr(job.subprocess, "run", absent)
+    monkeypatch.setattr(job.git_tree.subprocess, "run", absent)
     with pytest.raises(job.FinishError, match="the template "):
         job.template_source(str(source), str(tmp_path))
 
@@ -340,7 +340,7 @@ def test_git_refusal_uses_the_first_error_or_the_last_detail(
 ):
     job = _module()
     monkeypatch.setattr(
-        job.subprocess,
+        job.git_tree.subprocess,
         "run",
         lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, b"", stderr),
     )
@@ -674,7 +674,7 @@ def test_source_in_underlying_error_is_redacted(monkeypatch, capsys, failure):
             ("fatal: " + source + "\nhint: repair the source").encode(),
         )
 
-    monkeypatch.setattr(job.subprocess, "run", failed_run)
+    monkeypatch.setattr(job.git_tree.subprocess, "run", failed_run)
     if failure == "yaml":
         monkeypatch.setattr(
             job,
@@ -781,3 +781,35 @@ def test_a_head_that_records_no_src_path_needs_a_template_flag(tmp_path):
     assert not (project / "out").exists()
     r = _finish(project, env, "--template", str(template))
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize(
+    "source, shown",
+    [
+        ("https://example.invalid/template.git", "https://example.invalid/template"),
+        ("git@example.invalid:template.git", "<hidden: it holds an @>"),
+    ],
+)
+def test_a_template_clone_that_never_answers_is_ended(
+    tmp_path, monkeypatch, capsys, source, shown
+):
+    """A remote that accepts and then says nothing held the command for ever."""
+    job = _module()
+    _, project, env = _make(tmp_path, src=source)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "clone"))
+    monkeypatch.setattr(job.config_loader, "git_timeout_seconds", lambda root: 3.0)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(job.tempfile, "tempdir", str(scratch))
+    monkeypatch.setattr(job, "_SCRIPTS", str(project / "scripts"))
+    before = _state(project)
+    assert job.main([]) == job.exit_codes.ExitCode.USAGE
+    text = capsys.readouterr().err
+    assert "cloning the template " + shown in text
+    assert "git was still running after 3 seconds and was stopped" in text
+    assert "raise structure.git_timeout_seconds in config/project.json" in text
+    assert "run this command again" in text
+    assert _state(project) == before
+    scratch.rmdir()  # refused when a checkout was left in it

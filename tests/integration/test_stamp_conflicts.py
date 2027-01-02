@@ -12,6 +12,7 @@ A settled file keeps its mode, and a second run changes nothing. A git failure e
 It needs no copier and ships to generated projects.
 """
 
+import json
 import os
 import random
 import subprocess
@@ -22,11 +23,13 @@ import pytest
 
 import exit_line
 import hermetic_git
+import script_copy
 
 pytestmark = pytest.mark.integration
 
 _ROOT = Path(__file__).resolve().parents[2]
-_JOB = _ROOT / "scripts" / "jobs" / "resolve_stamp_conflicts.py"
+_JOB_REL = "scripts/jobs/resolve_stamp_conflicts.py"
+_JOB = _ROOT / _JOB_REL
 
 # copier 9.x's labels for `git merge-file -L` (copier/_main.py, _apply_update).
 _LABELS = ("before updating", "last update", "after updating")
@@ -675,3 +678,39 @@ def test_schema_beside_an_edited_first_key_resolves_only_the_exact_shape(
     assert _stages(project, env, "docs/f.md") == stages
     assert _unmerged(project, env) == ["docs/f.md"]
     assert "left docs/f.md: " in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize(
+    "word, argv",
+    [("add", []), ("update-index", ["--finish-with", sys.executable])],
+    ids=["merge", "update"],
+)
+def test_an_index_write_that_never_ends_names_the_lock_it_leaves(tmp_path, word, argv):
+    """A killed git keeps its index.lock, and every later `git add` refuses it."""
+    project, env = _repo(tmp_path, _STAMP_ONLY)
+    script_copy.copy_with_imports(tmp_path / "judge", _ROOT, (_JOB_REL,))
+    config = tmp_path / "judge" / "config" / "project.json"
+    config.parent.mkdir(exist_ok=True)
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    manifest["structure"]["git_timeout_seconds"] = 3
+    config.write_text(json.dumps(manifest), encoding="utf-8")
+    env["PATH"] = hermetic_git.hanging_git_path(
+        tmp_path, word, before=": > .git/index.lock"
+    )
+    result = subprocess.run(
+        [sys.executable, str(tmp_path / "judge" / _JOB_REL), *argv],
+        cwd=str(project),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2, result.stderr
+    assert "git was still running after 3 seconds and was stopped" in result.stderr
+    assert "no git runs there, remove that file, run git add -- docs/a.md" in (
+        result.stderr
+    )
+    # The step it names is enough: the text is settled and the index is the old one.
+    (project / ".git" / "index.lock").unlink()
+    assert _unmerged(project, env) == ["docs/a.md"]
+    _git(project, hermetic_git.git_env(tmp_path), "add", "--", "docs/a.md")
+    assert _unmerged(project, env) == []

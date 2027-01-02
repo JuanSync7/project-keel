@@ -33,7 +33,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
@@ -203,13 +202,19 @@ def _jinja():
 
 
 def _run_git(argv, cwd, what):
-    """git's stdout (bytes) for *argv* at *cwd*; FinishError naming *what*."""
+    """git's stdout (bytes) for *argv* at *cwd*; FinishError naming *what*. Its
+    two writes, the clone and the checkout, go to a scratch directory `finish`
+    removes, so one stopped at the time limit leaves nothing in the project."""
     try:
-        env = child_env.build_child_env()
-        proc = subprocess.run(
-            argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env
-        )
-    except (OSError, child_env.ChildEnvError) as e:
+        proc = git_tree.run_git(cwd, argv)
+    except git_tree.GitTimedOutError as e:
+        # An ssh address holds an @, for which `shown` would hide the whole reason.
+        raise FinishError("%s: %s: %s" % (what, e.summary, e.stderr)) from e
+    except (
+        git_tree.NoGitError,
+        git_tree.GitFailedError,
+        child_env.ChildEnvError,
+    ) as e:
         raise FinishError(
             "%s: %s" % (what, config_loader.shown(str(e), bare=True))
         ) from e

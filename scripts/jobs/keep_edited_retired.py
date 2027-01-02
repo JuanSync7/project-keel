@@ -39,7 +39,6 @@ import argparse
 import errno
 import fnmatch
 import os
-import subprocess
 import sys
 import tempfile
 
@@ -76,6 +75,7 @@ if __name__ == "__main__":
 
 import child_env
 import config_loader
+import git_tree
 import review_docs
 from atomic_write import write_atomic
 from exit_codes import ExitCode, finish, path_argument, report
@@ -389,14 +389,13 @@ def merge(ours, base, theirs):
         for label in _MERGE_LABELS:
             argv.extend(("-L", label))
         try:
-            proc = subprocess.run(
-                argv + list(names),
-                cwd=scratch,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=child_env.build_child_env(),
-            )
-        except (OSError, child_env.ChildEnvError) as e:
+            # `-p` prints the merge, so one stopped at the limit wrote no file.
+            proc = git_tree.run_git(scratch, argv + list(names))
+        except (
+            git_tree.NoGitError,
+            git_tree.GitFailedError,
+            child_env.ChildEnvError,
+        ) as e:
             raise GuardError("git merge-file: %s" % e) from e
     if not 0 <= proc.returncode <= _MERGE_MAX_CONFLICTS:
         raise GuardError(
