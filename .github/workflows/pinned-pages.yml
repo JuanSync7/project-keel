@@ -1,0 +1,42 @@
+name: pinned-pages
+# The pages pinned from agent-kit. `make verify` compares the copies with the lock;
+# this copies each again from agent-kit and compares, so an edited lock fails too, and
+# so does a version agent-kit never released. A newer version, or a source that is down
+# or hangs, warns and no more. Keel-only (copier.yml `_exclude`): docs/guides/agent-kit.md says how a project does the same.
+on:
+  pull_request: {}
+  schedule:
+    - cron: "0 3 * * 1"        # Mondays at 03:00 UTC, as canary.yml
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # A pull request is checked out as its merge, whose first parent is the base.
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 2 }
+      # The paths are asked here and not in a `paths:` filter: GitHub reads only the
+      # first 300 files of a pull request for one, and a run it skips never reports.
+      - run: |
+          # The pages, the lock, this file, and the script with each module it imports:
+          # tests/integration/test_canary_wiring.py derives the last.
+          judged=".agents .agent-kit-lock.json .github/workflows/pinned-pages.yml
+            scripts/agent_kit.py scripts/child_env.py scripts/config_loader.py
+            scripts/exit_codes.py scripts/git_tree.py scripts/module_identity.py"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet HEAD^1 HEAD -- $judged; then
+            echo "no pinned page changed"
+            exit 0
+          fi
+          code=0
+          python3 -B scripts/agent_kit.py || code=$?
+          case $code in
+            4) echo "::warning::a page pinned from agent-kit has a newer version: docs/guides/agent-kit.md" ;;
+            5) echo "::warning::agent-kit could not be reached, so nothing was compared" ;;
+            *) exit $code ;;
+          esac

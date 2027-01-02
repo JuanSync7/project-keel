@@ -350,6 +350,18 @@ _READERS = (
         ),
     ),
     (
+        "scripts/agent_kit.py",
+        "copy",
+        ("agent@1.1.0",),
+        (
+            14,
+            "",
+            "agent_kit: the tool was not run, its environment is refused: "
+            "config/project.json does not exist, so no child may start without an "
+            "allowlist; correct what the line names, then run it again\n",
+        ),
+    ),
+    (
         "scripts/child_env_copy.py",
         "check",
         ("--check",),

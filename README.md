@@ -158,6 +158,7 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 ├── models/         # model backends the agents/app run on (adapters + registry)
 ├── runtimes/       # agent control flow: a neutral Plan, engines as adapters
 ├── .github/        # CI definitions (workflows)
+├── .agents/        # pages pinned from agent-kit, and the tool that copies them
 ├── .claude/        # agent config shared with the team (settings, skills)
 ├── pyproject.toml  # Python src-layout packaging + tool config
 ├── Makefile        # task runner (test, lint, fmt, run, ...)

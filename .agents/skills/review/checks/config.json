@@ -1,0 +1,18 @@
+{
+  "_comment": "Defaults for the review checks. applies_when decides NOT_APPLICABLE before a check starts: always, or path globs over diff.json; the launcher reads it, a check never does. predicates lists every finding id a check can raise: the selftest wants one bad fixture for each. No check here reads a project setting.",
+  "ranks": ["STOP", "NEXT", "NOTE"],
+  "severities": ["H", "M", "L"],
+  "verdicts": ["LAND", "FIX"],
+  "stop_tests": ["broke-working", "promise-false"],
+  "model_families": ["claude", "codex"],
+  "checks": {
+    "RV-01": {"script": "rv01_ranked.py", "applies_when": "always", "settings": [],
+              "predicates": ["RV01-RANK-MISSING", "RV01-RANK-UNKNOWN", "RV01-SEVERITY", "RV01-DUP-ID", "RV01-VERDICT", "RV01-VERDICT-MISMATCH"]},
+    "RV-02": {"script": "rv02_stop_evidence.py", "applies_when": "always", "settings": [],
+              "predicates": ["RV02-STOP-TEST", "RV02-STOP-EVIDENCE", "RV02-EVIDENCE", "RV02-VERDICT-EVIDENCE"]},
+    "RV-03": {"script": "rv03_reads.py", "applies_when": "always", "settings": [],
+              "predicates": ["RV03-COUNT", "RV03-REF"]},
+    "RV-04": {"script": "rv04_family.py", "applies_when": "always", "settings": [],
+              "predicates": ["RV04-FAMILY-MISSING", "RV04-FAMILY-UNKNOWN", "RV04-SAME-FAMILY"]}
+  }
+}

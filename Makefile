@@ -179,7 +179,7 @@ before-gate: ## [local] What a gate runs first: rebuild stale git-ignored files 
 check: ## [local] Validate structure + frontmatter (3.6-safe)
 	$(PY) scripts/check_structure.py
 
-check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
+check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-agent-kit check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
 check-corpus: check-python before-gate ## [local] Corpus integrity + build determinism (needs the project interpreter)
 	$(PY) scripts/jobs/check_corpus.py
 check-openapi: check-python before-gate ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
@@ -193,6 +193,8 @@ check-exit-codes: check-python before-gate ## [local] The exit-code table in the
 	$(PY) scripts/exit_code_table.py --shell --check
 check-child-env-copy: check-python before-gate ## [local] The packaged copy of the child-environment helper, if config/project.json packaged_child_env.path declares one, is what scripts/child_env_copy.py writes (needs the project interpreter)
 	$(PY) scripts/child_env_copy.py --check
+check-agent-kit: check-python ## [local] Fail when a page pinned from agent-kit was edited, lost or added to; needs no network
+	$(PY) scripts/agent_kit.py --check
 .PHONY: assemble-fragments check-fragments
 assemble-fragments: check-python ## [tree] Assemble reference tables and Unreleased from entry files
 	$(PY) scripts/assemble_fragments.py
@@ -494,6 +496,8 @@ exit-codes: check-python ## [tree] Regenerate the exit-code table in the limits 
 	$(PY) scripts/exit_code_table.py --shell
 child-env-copy: check-python ## [tree] Write the packaged copy of the child-environment helper under the directory config/project.json packaged_child_env.path declares, so make check-child-env-copy is green after it
 	$(PY) scripts/child_env_copy.py
+agent-kit: check-python ## [tree,read] Copy ITEM=<id>@<version> from the public repository agent-kit; with no ITEM, compare the copies with it and fail when one differs or a newer version is out
+	$(PY) scripts/agent_kit.py $(if $(ITEM),"$(ITEM)")
 exit-codes-sh: check-python ## [tree] Regenerate the shell helper scripts/exit_codes.sh from scripts/exit_codes.py
 	$(PY) scripts/exit_code_table.py --shell
 # [tree,write], not [tree] alone: the file it rewrites is the record of what a

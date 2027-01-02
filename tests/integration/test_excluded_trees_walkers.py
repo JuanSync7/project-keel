@@ -705,6 +705,15 @@ _INVENTORY = {
         "not-source",
         "lists the named fragment folders it assembles, which hold change entries, not code",
     ),
+    "scripts/agent_kit.py": (
+        (
+            ("_clear_caches", "path.parent.iterdir()"),
+            ("_findings", "(Path(root) / SKILLS).glob('*/' + tool['STAMP'])"),
+            ("_under", "os.walk(str(folder))"),
+        ),
+        "not-source",
+        "lists the pages copied from agent-kit: their stamps, links and bytecode",
+    ),
     "scripts/audit_project.py": (
         (
             ("_dest_paths", "check_structure.walk(dest)"),
@@ -1425,6 +1434,16 @@ _INVENTORY = {
         (("_state", "os.walk(str(root))"),),
         "not-source",
         "snapshots a temporary project",
+    ),
+    "tests/integration/test_template_python_floor.py": (
+        (
+            (
+                "test_ruff_leaves_a_pinned_page_out_however_it_is_called",
+                "(_ROOT / '.agents' / 'skills').rglob('*.py')",
+            ),
+        ),
+        "not-source",
+        "lists the pinned pages themselves, to show that ruff reads none of them",
     ),
     "tests/integration/test_tool_card_drift.py": (
         (("cards", "(Path(root) / _AGENTS_DIR).rglob('*' + _CARD_SUFFIX)"),),

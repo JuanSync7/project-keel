@@ -1,0 +1,1 @@
+| `ITEM` | text | unset | `<id>@<version>`, an item of agent-kit and a released version of it | `make agent-kit` | Names the page to copy into `.agents/skills/`; unset, the copies are compared with agent-kit and nothing is written. | choosing where a page goes: it is always `.agents/skills/<id>/` | always |

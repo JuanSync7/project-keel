@@ -406,6 +406,10 @@ _DYNAMIC = "<a load the scan cannot name>"
 # Each file whose unresolvable load is known not to reach an agent package,
 # and why; a row whose file has no such load fails, so it excuses nothing.
 _DYNAMIC_LOADS = {
+    "scripts/agent_kit.py": (
+        "runs .agents/agent-kit-sync, a standard-library file whose sha256 it "
+        "checks first"
+    ),
     "scripts/module_identity.py": (
         "looks up only the packages _PACKAGES names, each imported "
         "by a literal name the scan reads; find_spec runs no package code"

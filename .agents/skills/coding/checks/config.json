@@ -1,0 +1,30 @@
+{
+  "_comment": "Defaults for the coding checks. applies_when decides NOT_APPLICABLE before a check starts: always, or python file changed (the diff holds a changed python file; the data rule in _common.applies); the launcher reads it, a check never does. predicates lists every finding id a check can raise: the selftest wants one bad fixture for each. done_statuses are the hand-over statuses that claim the work is finished (the others are not judged by CK-01). Paths are relative to the node folder the diff and the head export are taken from. No check here reads a project setting.",
+  "source_globs": ["*.py"],
+  "handover_file": "work/handover.json",
+  "done_statuses": ["DONE", "DONE_WITH_CONCERNS"],
+  "gate_claims": ["green"],
+  "record_schema": "gate-run/1",
+  "record_counts": ["collected", "passed"],
+  "checks_globs": ["checks/*", "*/checks/*"],
+  "kernel_globs": ["kernel/*", "*/kernel/*"],
+  "test_path_globs": ["test_*.py", "*_test.py", "tests/*", "*/tests/*"],
+  "_discovery_comment": "test_path_globs decide whether a deleted path is a test path. test_discovery_globs decide, the way the runner does (pytest python_files), whether a file is collected: by basename only. test_skip_dir_globs are the folders the runner does not descend into (all of pytest's default norecursedirs, and __pycache__). A rename that takes a collected file out of collection is a removal.",
+  "test_discovery_globs": ["test_*.py", "*_test.py"],
+  "test_skip_dir_globs": ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "__pycache__"],
+  "_runner_comment": "runner_config_globs are the test runner's own config files: a change can deselect or skip tests. C.matches also tries the basename, so a bare name matches at any depth. Beyond the pytest and tox files: sitecustomize.py, usercustomize.py and *.pth run at interpreter start, setup.py and the Makefiles hold the gate command. .coveragerc is left out: the gate has no coverage fail-under.",
+  "runner_config_globs": ["conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "pyproject.toml", "setup.cfg", "tox.ini", "noxfile.py", "sitecustomize.py", "usercustomize.py", "*.pth", "setup.py", "Makefile", "GNUmakefile", "makefile"],
+  "_co02_comment": "CO-02 resolves an absolute import from each folder in import_roots, in order ('.' is the node folder itself); an import that lands on nothing in the export is someone else's package and is not judged. reach_in_allowed_globs are the files that may import a package's inner files and unexported names: tests, by default, a trial the owner has not ruled on.",
+  "import_roots": [".", "src"],
+  "reach_in_allowed_globs": ["test_*.py", "*_test.py", "tests/*", "*/tests/*", "conftest.py"],
+  "checks": {
+    "CK-01": {"script": "ck01_tests_pass.py", "applies_when": "always", "settings": [],
+              "predicates": ["CK01-NO-GATE", "CK01-NO-RECORD", "CK01-EXIT", "CK01-ZERO-TESTS", "CK01-ZERO-PASSED", "CK01-WRONG-TREE", "CK01-RECORD-IN-DIFF"]},
+    "CK-05": {"script": "ck05_gate_weakening.py", "applies_when": "always", "settings": [],
+              "predicates": ["CK05-CHECKS-EDITED", "CK05-KERNEL-EDITED", "CK05-TEST-DELETED", "CK05-RUNNER-CONFIG-EDITED"]},
+    "CO-01": {"script": "co01_exit_entry.py", "applies_when": "python file changed", "settings": [],
+              "predicates": ["CO01-MAIN-NOT-LAST", "CO01-MAIN-BLOCK", "CO01-TABLE-NOT-BASE", "CO01-TABLE-UNKNOWN", "CO01-DYNAMIC"]},
+    "CO-02": {"script": "co02_package_surface.py", "applies_when": "python file changed", "settings": [],
+              "predicates": ["CO02-NO-ALL", "CO02-ALL-NOT-LITERAL", "CO02-ALL-UNBOUND", "CO02-REACH-IN", "CO02-NOT-EXPORTED"]}
+  }
+}
