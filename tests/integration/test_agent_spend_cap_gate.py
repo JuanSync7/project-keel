@@ -52,6 +52,7 @@ import on_stop_triage
 import refactor_practice
 from agents.doc_reviewer import DocReviewReport
 from agents.practice_refactor import RefactorReport
+from agents.triage import Triage
 from exit_codes import ExitCode
 from models import CallCapReached, RunNotApproved
 from models.registry import DEFAULT_MODEL
@@ -81,12 +82,14 @@ _REF = RefactorReport(
     dry_run=False,
 )
 
+_TRIAGE = Triage(text="answer", dry_run=False)
+
 # name -> (module, agent attribute, argv before flags, bound flag, what it returns)
 _CLIS = {
     "doc_review": (doc_review, "review", [], "--max-chunks", _DOC),
     "refactor_practice": (refactor_practice, "refactor", ["p"], "--max-nodes", _REF),
     "on_stop_doc_review": (on_stop_doc_review, "review", ["x"], "--max-chunks", _DOC),
-    "on_stop_triage": (on_stop_triage, "triage", ["x"], None, "answer"),
+    "on_stop_triage": (on_stop_triage, "triage", ["x"], None, _TRIAGE),
 }
 
 
