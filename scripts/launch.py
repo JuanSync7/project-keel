@@ -65,7 +65,7 @@ import subprocess
 import sys
 import time
 import uuid
-from typing import NamedTuple
+from typing import NamedTuple, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -1394,12 +1394,63 @@ def _unsafe_state(root, cfg, loaded=None):
     return None
 
 
-def _ncpu():
-    """The cpus this process may run on, or None when the host does not say."""
+def _file_text(path: str) -> str:
+    """The text of the file at *path*, or none when it cannot be read."""
     try:
-        return len(os.sched_getaffinity(0))
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):  # noqa: DROP001 -- a host without this file has no such limit, which is what no text means
+        return ""
+
+
+def _quota(folder: str) -> Optional[int]:
+    """The cpus the cgroup at *folder* may use, a part of one counting as one, or
+    None when it has no quota. cgroup v2 writes `quota period`, v1 a file for each."""
+    words = _file_text(os.path.join(folder, "cpu.max")).split() or [
+        _file_text(os.path.join(folder, name)).strip()
+        for name in ("cpu.cfs_quota_us", "cpu.cfs_period_us")
+    ]
+    if len(words) != 2 or not all(word.isdecimal() for word in words):
+        return None  # `max` in v2 and -1 in v1 both mean no quota
+    quota, period = int(words[0]), int(words[1])
+    return -(-quota // period) if period else None
+
+
+def _affinity() -> Tuple[Optional[int], str]:
+    """(the cpus this process may be scheduled on, what says so); the count is None
+    when the host does not say."""
+    try:
+        return len(os.sched_getaffinity(0)), "affinity"
     except (AttributeError, OSError):
-        return os.cpu_count()
+        return os.cpu_count(), "host"
+
+
+def usable_cpus(
+    mount: str = "/sys/fs/cgroup", own: str = "/proc/self/cgroup"
+) -> Tuple[Optional[int], str]:
+    """(the cpus this process may use, what set that number): the smallest of its
+    affinity, what Python was told and the CPU quota of its cgroup and of each one
+    above. A container's quota leaves the host's CPUs in the affinity. The count is
+    None when the host does not say."""
+    limits = [_affinity()]
+    if sys.version_info >= (3, 13):
+        limits.append((os.process_cpu_count(), "PYTHON_CPU_COUNT"))
+    for line in _file_text(own).splitlines():
+        _number, _, rest = line.partition(":")
+        controllers, _, path = rest.partition(":")
+        if controllers and "cpu" not in controllers.split(","):
+            continue
+        parts = [part for part in path.split("/") if part]
+        base = os.path.join(mount, "cpu") if controllers else mount
+        for depth in range(len(parts) + 1):
+            quota = _quota(os.path.join(base, *parts[:depth]))
+            if quota:
+                limits.append((quota, "cgroup quota"))
+    known = [(count, name) for count, name in limits if count]
+    if not known:
+        return None, "the host does not say how many CPUs it has"
+    count, name = min(known, key=lambda limit: limit[0])
+    return count, "%d CPU(s) usable, set by the %s" % (count, name)
 
 
 def _loadavg():
@@ -1687,7 +1738,8 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
     )
     if problem is None and submitting:
         free = (
-            spare((loadavg or _loadavg)(), _ncpu(), cfg.max_load_per_cpu)
+            # The load is the whole host's, so a quota on this process is no divisor.
+            spare((loadavg or _loadavg)(), _affinity()[0], cfg.max_load_per_cpu)
             if returncode == adapter.not_allocated_status
             else (False, "load not needed")
         )

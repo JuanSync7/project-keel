@@ -32,7 +32,7 @@ dev = [
   "pytest>=7.3",
   "pytest-cov",
   # `make test` and `make test-ship` use config/project.json tests.workers workers
-  # (`-n auto`, answered by tests/conftest.py), with work stealing (`--dist worksteal`).
+  # (`-n auto`, answered by tests/conftest.py: by default one for each CPU), with work stealing (`--dist worksteal`).
   "pytest-xdist>=3.2",
   "ruff==0.15.18",
   "mypy==2.1.0",

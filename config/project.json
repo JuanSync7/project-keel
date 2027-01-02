@@ -898,6 +898,7 @@
       "NO_PROXY",
       "PATH",
       "PLAYWRIGHT_BROWSERS_PATH",
+      "PYTEST_XDIST_WORKER_COUNT",
       "REQUESTS_CA_BUNDLE",
       "SHELL",
       "SOURCE_DATE_EPOCH",
@@ -1191,7 +1192,7 @@
     "scratch_root": "~/.cache/project_keel/tests",
     "memory_scratch_root": "/dev/shm/project_keel-tests",
     "memory_scratch_min_free_mb": 4096,
-    "workers": 4,
+    "workers": "auto",
     "isolation": {
       "tiers": {
         "unit": {"network": "none", "writes": "temp", "stores": "temp"},

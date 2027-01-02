@@ -243,7 +243,7 @@ verify: ## [local] Check local installs first, then run all gates (all checks + 
 # from a busy worker, so consecutive heavy modules do not leave workers idle.
 # The suite runs on as many workers as
 # config/project.json tests.workers says (tests/conftest.py answers xdist's
-# count with it; 0 keeps one process). `make test`, `make test-fast` and `make test-ship` ask
+# count with it; "auto" is one for each CPU the run may use, 0 keeps one process). `make test`, `make test-fast` and `make test-ship` ask
 # for workers. The ship set is the heaviest part of the suite, so test-ship
 # uses workers too. A tier target and a direct pytest invocation stay in one
 # process.

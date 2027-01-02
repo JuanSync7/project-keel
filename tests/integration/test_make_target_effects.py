@@ -7,7 +7,8 @@ summary: Runs every make target labelled [local] in a clone and fails one that e
 In a generated project it runs only the targets that differ from what keel shipped
 (config/shipped-targets.json), and the few whose effect a config file decides.
 
-Each target gets its own empty HOME outside the tree, so the verdict cannot depend on
+Each target is a case of its own with its own clone, so parallel workers and machines
+share them; a project's few are one case. Each gets its own empty HOME outside the tree, so the verdict cannot depend on
 the dotfiles of whoever runs it. `make_targets.effect_proof_kept_dirs` names the XDG
 directories that are kept, so tool caches survive between targets. Writes under those
 are not seen.
@@ -277,19 +278,46 @@ def _in_git(root):
     return probe.returncode == 0 and probe.stdout.strip() == "true"
 
 
-@pytest.fixture(scope="module")
-def clone(tmp_path_factory):
+@pytest.fixture
+def clone(tmp_path: Path) -> Path:
+    """This case's own copy of the tree, so no target's verdict rests on what
+    another one left in it, whichever worker or machine ran that one."""
     if shutil.which("git") is None or not _in_git(_ROOT):
         pytest.skip("cannot prove a read-only run without git")
-    work = tmp_path_factory.mktemp("effects")
-    return hermetic_git.clone_including_worktree(_ROOT, work / "repo", work)
+    repo = tmp_path / "repo"
+    hermetic_git.clone_including_worktree(_ROOT, repo, tmp_path)
+    return repo
 
 
-def test_every_local_target_leaves_the_tree_as_it_found_it(clone, tmp_path_factory):
+def _cases(root: Path) -> list[str | None]:
+    """One case for each [local] target not skipped, by name, so that workers and
+    machines share them. None, a project's one case, is every target its record does
+    not settle: a few short ones, and reading which would slow each collection."""
+    if os.path.exists(os.path.join(str(root), shipped.RECORD)):
+        return [None]
+    skip = _policy(root)["effect_proof_skip"]
+    return [target for target in _local_targets(root) if target not in skip]
+
+
+def _others(root: Path, target: str | None, settled: set[str]) -> set[str]:
+    """What the case of *target* leaves out of the sweep of *root*."""
+    if target is None:
+        return settled
+    return set(_local_targets(root)) - {target}
+
+
+@pytest.mark.parametrize("target", _cases(_ROOT), ids=lambda t: t or "changed-targets")
+def test_every_local_target_leaves_the_tree_as_it_found_it(
+    clone: Path, tmp_path: Path, target: str | None
+) -> None:
     settled, reasons = _as_shipped(clone)
     carried = [f for f in hermetic_git.untracked_files(_ROOT) if f[-1] != "/"]
-    ran, failures, skipped = _sweep(
-        clone, sys.executable, tmp_path_factory.mktemp("homes"), settled, carried
+    ran, failures, _skipped = _sweep(
+        clone,
+        sys.executable,
+        tmp_path / "homes",
+        _others(clone, target, settled),
+        carried,
     )
     if carried:
         warnings.warn(
@@ -300,11 +328,9 @@ def test_every_local_target_leaves_the_tree_as_it_found_it(clone, tmp_path_facto
         )
     # stdout, not a logger: pytest shows it under -s and on a failure, which is
     # where a reader needs to see what the proof did not cover.
-    for target, reason in skipped:
-        sys.stdout.write("effect proof skipped `make %s`: %s\n" % (target, reason))
-    for target in ran:
-        why = reasons[target] or "a config file decides what it writes or runs"
-        sys.stdout.write("effect proof ran `make %s`: %s\n" % (target, why))
+    for name in ran:
+        why = reasons[name] or "a config file decides what it writes or runs"
+        sys.stdout.write("effect proof ran `make %s`: %s\n" % (name, why))
     left = settled & set(_local_targets(clone))
     if left:
         sys.stdout.write(
@@ -312,7 +338,26 @@ def test_every_local_target_leaves_the_tree_as_it_found_it(clone, tmp_path_facto
             "%s to run every one\n" % (len(left), shipped.RECORD)
         )
     assert ran, "the sweep ran no target -- a pass over nothing proves nothing"
+    assert target is None or ran == [target]
     assert failures == [], json.dumps(failures, indent=2)
+
+
+def test_every_local_target_is_a_case_or_a_named_skip() -> None:
+    """Read from the sweep's own parameters, so a list that lost a target, or an
+    empty one, which pytest would report as a skip, is red."""
+    (mark,) = [
+        mark
+        for mark in test_every_local_target_leaves_the_tree_as_it_found_it.pytestmark
+        if mark.name == "parametrize"
+    ]
+    cases, skip = mark.args[1], _policy(_ROOT)["effect_proof_skip"]
+    for target, reason in sorted(skip.items()):
+        sys.stdout.write("effect proof skips `make %s`: %s\n" % (target, reason))
+    if cases == [None]:
+        assert os.path.exists(os.path.join(str(_ROOT), shipped.RECORD))
+        return
+    assert cases
+    assert sorted(cases) == sorted(set(_local_targets(_ROOT)) - set(skip))
 
 
 def test_every_skip_names_a_local_target():
