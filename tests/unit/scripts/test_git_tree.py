@@ -1526,3 +1526,22 @@ def test_a_program_a_helper_starts_while_git_restores_the_terminal_ends_too(
     assert ended is git_tree.GitTimedOutError
     assert len(pids) == 3
     assert not process_state.still_running(pids)
+
+
+def test_nothing_is_signalled_once_git_is_reaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reaped git's pid may belong to another program by then."""
+    signalled: list[tuple[int, int]] = []
+
+    def communicate(proc: "subprocess.Popen[bytes]", timeout: float) -> None:
+        proc.wait(timeout=30)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(git_tree.subprocess.Popen, "communicate", communicate)
+    monkeypatch.setattr(
+        git_tree.os, "kill", lambda pid, number: signalled.append((pid, number))
+    )
+    with pytest.raises(KeyboardInterrupt):
+        git_tree.run_git(str(tmp_path), ["git", "--version"], helpers=True)
+    assert signalled == []
