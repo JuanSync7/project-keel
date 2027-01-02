@@ -30,9 +30,11 @@ every filter command the repository's config names. The allowlist is this module
 own project's; `tree_snapshot`, `repository_kind` and `inside_a_repository` also
 take `policy_root`, the project whose `child_env` policy their git calls run under.
 A git call past that project's `structure.git_timeout_seconds` is stopped and raises
-GitFailedError.
+GitTimedOutError, a GitFailedError. `run_git` runs any other git command, a write
+included, under the same limit.
 
-It writes nothing and decides nothing about which gates run.
+Apart from a command handed to `run_git`, it writes nothing, and it decides nothing
+about which gates run.
 scripts/gate_evidence.py imports it under the old interpreter, so it stays 3.6-safe.
 """
 
@@ -45,12 +47,15 @@ scripts/gate_evidence.py imports it under the old interpreter, so it stays 3.6-s
 # call time on purpose: tests/unit/scripts/test_run_make_target.py patches both
 # through run_make_target's module attributes, which are these same modules.
 
+import contextlib
 import hashlib
 import json
 import os
+import signal
 import stat
 import subprocess
-from typing import Iterable, List, Optional, Set
+import time
+from typing import IO, Dict, Iterable, List, Optional, Sequence, Set
 
 import child_env
 import config_loader
@@ -64,6 +69,7 @@ __all__ = [
     "BareRepositoryError",
     "GitFailedError",
     "GitConfigError",
+    "GitTimedOutError",
     "NoGitError",
     "NoRepositoryError",
     "PathEscape",
@@ -82,11 +88,13 @@ __all__ = [
     "read_only_git",
     "repository_directory",
     "repository_kind",
+    "run_git",
     "snapshot_changes",
     "snapshot_digest",
     "staged_blob",
     "staged_paths",
     "through_symlink",
+    "timed_out",
     "tracked",
     "tracked_at_or_under",
     "tracked_files",
@@ -242,6 +250,23 @@ BARE = "bare"
 NO_REPOSITORY = "none"
 
 
+class GitTimedOutError(GitFailedError):
+    """git was still running at `structure.git_timeout_seconds` and was killed.
+    Its own class because a killed writer, unlike one that failed, may leave its
+    lock file behind: a caller that writes names it in the remedy. *summary* is the
+    message without the command, for a caller whose command can hold a credential."""
+
+    def __init__(self, limit: float, argv: Sequence[str]) -> None:
+        self.summary = "git was still running after %g seconds and was stopped" % limit
+        GitFailedError.__init__(
+            self,
+            None,
+            "raise structure.git_timeout_seconds in config/project.json if the "
+            "repository needs longer",
+            message="%s (%s)" % (self.summary, " ".join(map(str, argv))[:STDERR_MAX]),
+        )
+
+
 class BareRepositoryError(GitFailedError):
     """The directory is a bare repository: it holds history and no work tree, so
     nothing that reads a project's files or its changes can run there. A
@@ -333,16 +358,18 @@ def _policy(policy_root):
     return {} if policy_root is None else {"root": policy_root}
 
 
-def _limit(policy_root):
+def _limit(policy_root: Optional[str], stream: Optional[IO[str]] = None) -> float:
     """The seconds one git call may run, from the project the allowlist is from."""
     root = policy_root
     if root is None:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
-        return config_loader.git_timeout_seconds(root)
+        quiet = () if stream is None else (stream,)
+        seconds: float = config_loader.git_timeout_seconds(root, *quiet)
     except config_loader.ConfigError as exc:
         # What every caller of a git call already answers for this file.
         raise child_env.ChildEnvError("; ".join(exc.lines)) from exc
+    return seconds
 
 
 def _bare_or_none(root, env, policy_root=None):
@@ -385,6 +412,50 @@ _QUIET = (
 )
 
 
+def _descendants(pid: int) -> List[int]:
+    """The pids of every process *pid* started, directly or not, from /proc; none
+    on a host without one."""
+    try:
+        names = os.listdir("/proc")
+    except OSError:  # noqa: DROP001 -- documented: no /proc, so none can be named
+        return []
+    children: Dict[int, List[int]] = {}
+    for name in names:
+        if name.isdigit():
+            try:
+                with open("/proc/%s/stat" % name, "rb") as fh:
+                    # The program's name may hold spaces and `)`: the parent is
+                    # the second field after the last one.
+                    parent = int(fh.read().rsplit(b")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):  # noqa: DROP001 -- it ended while it was read
+                continue
+            children.setdefault(parent, []).append(int(name))
+    found = [pid]
+    for known in found:
+        found.extend(children.get(known, ()))
+    return found[1:]
+
+
+# How long a git stopped at the limit has to put the terminal back: killed at a
+# password prompt, it left the person typing with echo off.
+_RESTORE_SECONDS = 0.25
+
+
+def _end_whole(proc: "subprocess.Popen[bytes]") -> None:
+    """End *proc* and what it started: SIGTERM, _RESTORE_SECONDS, SIGKILL. git is not given a session or a group of
+    its own to end, because it reads a typed credential from the terminal: in a new
+    session it has none and fails at once, and in a background group the kernel
+    stops it (both measured)."""
+    # Listed first: once git ends, its helpers are init's children.
+    family = [proc.pid] + _descendants(proc.pid)
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        for pid in family:
+            with contextlib.suppress(ProcessLookupError, PermissionError):  # noqa: DROP002 -- it ended by itself, or is not this user's to end
+                os.kill(pid, number)
+        if number == signal.SIGTERM:
+            time.sleep(_RESTORE_SECONDS)
+
+
 def _run(
     root,
     argv,
@@ -394,6 +465,8 @@ def _run(
     extra_env=None,
     command=None,
     policy_root=None,
+    stream=None,
+    helpers=False,
 ):
     # Default listing calls ignore global excludes: a personal ignore must not
     # hide a change from the snapshot. Explicit commands keep their own policy.
@@ -406,9 +479,26 @@ def _run(
         env = child_env.build_child_env(repo_context=True, **scope)
     else:
         env = child_env.build_child_env(**scope)
-    limit = _limit(policy_root)
+    limit = _limit(policy_root, stream)
     argv = command if command is not None else ["git", *_QUIET] + list(argv)
     try:
+        if helpers:
+            with subprocess.Popen(  # noqa: S603 — argv list, never a shell string
+                argv,
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            ) as proc:
+                try:
+                    out, err = proc.communicate(timeout=limit)
+                except subprocess.TimeoutExpired:
+                    _end_whole(proc)
+                    raise
+                except BaseException:
+                    proc.kill()
+                    raise
+            return subprocess.CompletedProcess(argv, proc.returncode, out, err)
         return subprocess.run(  # noqa: S603 — argv list, never a shell string
             argv,
             cwd=root,
@@ -420,21 +510,45 @@ def _run(
             timeout=limit,
         )
     except subprocess.TimeoutExpired as exc:
-        raise GitFailedError(
-            None,
-            "raise structure.git_timeout_seconds in config/project.json if the "
-            "repository needs longer",
-            message="git was still running after %g seconds and was stopped (%s)"
-            % (limit, " ".join(map(str, argv))[:STDERR_MAX]),
-        ) from exc
+        raise GitTimedOutError(limit, argv) from exc
     except FileNotFoundError as exc:
         # The spawn reports a missing program and a missing working directory
         # with the same error; only the first is "git is not installed".
-        if os.path.isdir(root):
+        if root is None or os.path.isdir(root):
             raise NoGitError("git is not installed (%s)" % exc) from exc
         raise GitFailedError(None, str(exc)) from exc
     except OSError as exc:
         raise GitFailedError(None, str(exc)) from exc
+
+
+def timed_out(exc: Optional[BaseException]) -> bool:
+    """Whether *exc*, or an error it was raised from, is a GitTimedOutError: for a
+    caller that reads a git refusal as an answer, which a stopped git is not."""
+    while exc is not None and not isinstance(exc, GitTimedOutError):
+        exc = exc.__cause__
+    return exc is not None
+
+
+def run_git(
+    root: Optional[str],
+    command: Sequence[str],
+    stdin: Optional[bytes] = None,
+    *,
+    stream: Optional[IO[str]] = None,
+    helpers: bool = False,
+) -> "subprocess.CompletedProcess[bytes]":
+    """The finished process of *command*, a whole git argv, run at *root* (None:
+    the current directory) under the time limit, for a caller whose command is not
+    one of the reads below. The caller judges its status. Raises NoGitError when
+    git is not installed, GitTimedOutError past the limit and GitFailedError when
+    git cannot be started. *stream* takes the config loader's line for a default
+    limit in place of stderr. With *helpers*, for a command that reaches a remote
+    and reads no *stdin*, the programs git started are stopped with it where /proc
+    lists them."""
+    done: "subprocess.CompletedProcess[bytes]" = _run(
+        root, (), command=command, stdin=stdin, stream=stream, helpers=helpers
+    )
+    return done
 
 
 def _failed(proc, root, policy_root=None):
