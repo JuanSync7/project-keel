@@ -33,6 +33,7 @@ import ci_adapters
 import optional_deps
 import source_tree
 from copier_collection import PREFIX
+from script_copy import copy_with_imports
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -142,8 +143,9 @@ def test_make_new_starts_copier_under_the_child_environment_allowlist(
         "print(sys.argv[1], os.environ.get('KEEL_TEST_NOT_ALLOWLISTED', 'unset'))\n",
         encoding="utf-8",
     )
-    for name in ("scripts", "config"):
-        (tmp_path / name).symlink_to(_ROOT / name, target_is_directory=True)
+    copy_with_imports(tmp_path, _ROOT, ["scripts/child_exec.py"])
+    (tmp_path / "config").mkdir()
+    shutil.copy(_ROOT / "config" / "project.json", tmp_path / "config")
     argv = shlex.split(_recipe_line(_make_n_new(PY=sys.executable), "--vcs-ref"))
     run = subprocess.run(
         argv,
