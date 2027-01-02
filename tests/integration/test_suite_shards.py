@@ -9,7 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import config_loader
 import pytest
+import test_make_target_effects as sweep
 from child_env import build_child_env
 from exit_codes import ExitCode
 
@@ -168,6 +170,20 @@ def test_the_deal_keeps_a_module_whole_and_splits_a_renderer_by_its_fixtures():
     assert share[5:9] == [3, 1, 2, 3]
     assert set(share[9:]) == {1, 2, 3}
     assert suite_shards.deal(light + held, {"ship.py"}, 1) == [1] * 5
+
+
+def test_the_longest_modules_are_dealt_out_case_by_case():
+    """One case of the sweep of make targets runs the whole unit tier, so that module
+    in one share would hold the share back with every other target behind it."""
+    assert all((_ROOT / name).is_file() for name in suite_shards._BY_CASE)
+    assert suite_shards.split_modules() == {
+        *suite_shards._BY_CASE,
+        *config_loader.read(str(_ROOT))["tests"]["ship_set"],
+    }
+    # The id the deal starts first is one pytest collects.
+    name, _, target = suite_shards._FIRST.split("::")[1].partition("[")
+    assert hasattr(sweep, name)
+    assert target[:-1] in sweep._cases(_ROOT)
 
 
 # --- the workflow ------------------------------------------------------------

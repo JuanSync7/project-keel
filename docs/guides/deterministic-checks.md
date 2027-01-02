@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2027-01-01
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -634,7 +634,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   a `cd` that an earlier recipe line leaves in force under `.ONESHELL`. Measured over keel's Makefile: 38 annotated targets, 33
   `[local]`, 5 carrying `tree`. The label is a static claim; the runtime half is
   `tests/integration/test_make_target_effects.py`, which runs every `[local]`
-  target through `scripts/run_make_target.py` and fails one that changed the
+  target, each as a case of its own in its own clone, through
+  `scripts/run_make_target.py` and fails one that changed the
   tree or wrote the fresh empty `HOME` it runs under. Each target gets its own
   `HOME`, so a verdict does not depend on the dotfiles of the host or user that
   runs it; `make_targets.effect_proof_kept_dirs` names the XDG base dirs kept

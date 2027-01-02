@@ -3,9 +3,9 @@ title: Suite shards — run one share of keel's whole suite, then prove the shar
 summary: `run 2/5 OUT` runs the second of five shares of the suite and records the cases that finished. `judge DIR` fails unless the records together hold every collected case exactly once. Keel's own CI uses both; a project runs `make test`.
 
 A share is a list of units dealt out in turn. A unit is a whole test module, because its
-cases share caches, except in config/project.json `tests.ship_set`, where one case can
-take minutes: there it is the cases that share module fixtures, or one case when more
-than _TOGETHER share them. pytest's arguments are fixed and PYTEST_ADDOPTS is held to the
+cases share caches, except in config/project.json `tests.ship_set` and `_BY_CASE`, where
+one case can take minutes: there it is the cases that share module fixtures, or one case
+when more than _TOGETHER share them. pytest's arguments are fixed and PYTEST_ADDOPTS is held to the
 full gate's list, so every share collects what `make test` collects.
 
 The proof is a digest: each share hashes every id it collected before it dropped the
@@ -30,8 +30,13 @@ import selection_guard
 
 _USAGE = "suite_shards.py run SHARE/OF OUT.json | judge DIR"
 _TOGETHER = 25
-# The longest case in the suite. Started last, it alone would set a share's time.
-_FIRST = "tests/integration/test_make_target_effects.py"
+_SWEEP = "tests/integration/test_make_target_effects.py"
+# Modules outside `tests.ship_set` that take a quarter of an hour or more and share no
+# fixture, so dealing out their cases costs nothing.
+_BY_CASE = (_SWEEP, "tests/integration/test_check_structure_manifest_refusal.py")
+# The longest case in the suite: every unit test in one process. Started last, it
+# alone would set a share's time.
+_FIRST = _SWEEP + "::test_every_local_target_leaves_the_tree_as_it_found_it[unit]"
 _seen: dict = {}
 _done: list = []
 _seconds: Counter = Counter()
@@ -55,6 +60,16 @@ def deal(cases, split, of):
     return share
 
 
+def split_modules():
+    """The modules dealt out case by case: each has cases that take minutes."""
+    key = ("tests", "ship_set")
+    rows = config_loader.rows(key)
+    read = config_loader.resolve(
+        config_loader.read(str(_ROOT)), rows, config_loader.CONFIG_FILE
+    )
+    return {*_BY_CASE, *read[key]}
+
+
 def _case(item, root):
     defs = item._fixtureinfo.name2fixturedefs
     wide = [name for name in defs if defs[name][-1].scope in ("class", "module")]
@@ -68,15 +83,10 @@ def pytest_addoption(parser):
 def pytest_collection_modifyitems(config, items):
     """Hash the whole collection, then keep this process's share of it."""
     number, of = map(int, config.getoption("--suite-share").split("/"))
-    key = ("tests", "ship_set")
-    rows = config_loader.rows(key)
-    read = config_loader.resolve(
-        config_loader.read(str(_ROOT)), rows, config_loader.CONFIG_FILE
-    )
     _seen["whole"] = digest(item.nodeid for item in items)
-    shares = deal([_case(i, config.rootpath) for i in items], set(read[key]), of)
+    shares = deal([_case(i, config.rootpath) for i in items], split_modules(), of)
     kept = [item for item, share in zip(items, shares, strict=True) if share == number]
-    kept.sort(key=lambda item: not item.nodeid.startswith(_FIRST))
+    kept.sort(key=lambda item: item.nodeid != _FIRST)
     items[:] = kept
 
 
