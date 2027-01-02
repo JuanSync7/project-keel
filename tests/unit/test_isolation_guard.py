@@ -27,6 +27,7 @@ import isolation_guard as ig
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import config_loader
+from child_env import build_child_env
 
 pytestmark = pytest.mark.unit
 
@@ -941,6 +942,14 @@ def test_auto_in_a_suite_a_test_started_takes_a_share_of_the_cpus(
     got, why = ig.worker_count(root, environ, lambda: (cpus, "the reason"))
     assert got == count
     assert "beside %s workers" % outer in why
+
+
+def test_a_child_started_through_the_allowlist_learns_of_the_workers_beside_it(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PYTEST_XDIST_WORKER_COUNT", "4")
+    root = _workers_config(tmp_path, workers="auto")
+    assert ig.worker_count(root, build_child_env(), lambda: (16, ""))[0] == 4
 
 
 def test_a_number_holds_in_a_suite_a_test_started(tmp_path):
