@@ -568,6 +568,7 @@ def test_without_a_quota_the_affinity_is_the_count(tmp_path, monkeypatch, cpus):
 
 
 _V2 = "0::/a/b\n"
+_SPACED = {"a b/c/cpu.max": "200000 100000"}
 _V1 = "5:cpuset:/other\n4:cpu,cpuacct:/a/b\n0::/\n"
 
 
@@ -580,6 +581,8 @@ _V1 = "5:cpuset:/other\n4:cpu,cpuacct:/a/b\n0::/\n"
         (_V2, {"cpu.max": "100000 100000", "a/b/cpu.max": "400000 100000"}, 1),
         # a container whose own path is not visible below the mount.
         ("0::/../../kube\n", {"cpu.max": "200000 100000"}, 2),
+        # a name with a space in it, which a systemd unit may have.
+        ("0::/a b/c\n", _SPACED, 2),
         # a part of a CPU counts as one, and a run has at least one worker.
         (_V2, {"a/b/cpu.max": "250000 100000"}, 3),
         (_V2, {"a/b/cpu.max": "10000 100000"}, 1),
@@ -591,6 +594,9 @@ _V1 = "5:cpuset:/other\n4:cpu,cpuacct:/a/b\n0::/\n"
             {
                 "cpu/a/b/cpu.cfs_quota_us": "150000",
                 "cpu/a/b/cpu.cfs_period_us": "50000",
+                # the group of another controller: not a limit on the CPU.
+                "cpu/other/cpu.cfs_quota_us": "50000",
+                "cpu/other/cpu.cfs_period_us": "50000",
             },
             3,
         ),
@@ -1386,7 +1392,7 @@ def test_farm_fallback_that_never_starts_restores_the_original_record(
     (tmp_path / "config/project.json").write_text(json.dumps(manifest))
     monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
     monkeypatch.setattr(launch, "host_kind", lambda *args, **kwargs: ("shared", "test"))
-    monkeypatch.setattr(launch, "usable_cpus", lambda: (8, "test"))
+    monkeypatch.setattr(launch.os, "sched_getaffinity", lambda _pid: range(8))
     path = str(tmp_path / manifest["launcher"]["durations_file"])
     lock = launch._duration_lock(str(tmp_path), path)
     original = _record("succeeded", 1)
@@ -1766,7 +1772,9 @@ def test_main_uses_the_after_farm_decision(
     (tmp_path / "config/project.json").write_text(json.dumps(manifest))
     monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
     monkeypatch.setattr(launch, "host_kind", lambda *a, **kw: ("shared", "test"))
-    monkeypatch.setattr(launch, "usable_cpus", lambda: (8, "test"))
+    # The load is the whole host's, so this process's quota must not divide it.
+    monkeypatch.setattr(launch.os, "sched_getaffinity", lambda _pid: range(64))
+    monkeypatch.setattr(launch, "usable_cpus", lambda: (2, "quota"))
     calls: list[tuple[Any, ...]] = []
     after_farm = launch.after_farm
 
@@ -1793,7 +1801,7 @@ def test_main_uses_the_after_farm_decision(
         runner=runner,
         clock=iter([0, 705, 705, 708]).__next__,
         nicer=lambda n: None,
-        loadavg=lambda: (0, 0, 0) if result == "spare" else None,
+        loadavg=lambda: (8, 8, 8) if result == "spare" else None,
     )
     assert len(calls) == 1
     assert calls[0][0:2] == (status, adapter)
