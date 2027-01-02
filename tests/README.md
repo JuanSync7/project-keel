@@ -10,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -112,7 +112,8 @@ named after the test, and removes a passed one's.
 `make verify` reaches workers through `make test`.
 The ship set is the heaviest part of the suite, so `make test-ship` uses workers.
 `conftest.py` answers xdist's count with `tests.workers` (read by
-`isolation_guard.py` `worker_count`). A count of 0 runs the selection in one process. Work stealing lets idle workers take queued tests from a busy worker. A tier target passes no `-n`, so it stays in one process. A direct
+`isolation_guard.py` `worker_count`); `"auto"` is one worker for each CPU the run may use,
+counted by `scripts/launch.py` `usable_cpus`. A count of 0 runs the selection in one process. Work stealing lets idle workers take queued tests from a busy worker. A tier target passes no `-n`, so it stays in one process. A direct
 `pytest` call or a nested session uses the caller's `-n` choice. Each worker judges its own tests' reaches. The unused-exemption
 check needs every test that ran, so a worker hands its record (`usage`) to the
 controller when it ends, the controller adds the records up (`merge_usage`)

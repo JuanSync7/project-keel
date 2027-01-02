@@ -910,19 +910,56 @@ def _workers_config(tmp_path, **tests):
 
 @pytest.mark.parametrize("count", [0, 1, 4])
 def test_the_worker_count_is_the_configured_one(tmp_path, count):
-    assert ig.worker_count(_workers_config(tmp_path, workers=count)) == count
+    root = _workers_config(tmp_path, workers=count)
+    got, why = ig.worker_count(root, {}, lambda: (64, "64 of affinity"))
+    assert (got, why) == (count, "tests.workers is %d" % count)
+
+
+@pytest.mark.parametrize("cpus", [1, 2, 4, 8, 16])
+def test_auto_is_one_worker_for_each_cpu_the_run_may_use(tmp_path, cpus):
+    root = _workers_config(tmp_path, workers="auto")
+    got, why = ig.worker_count(root, {}, lambda: (cpus, "the reason"))
+    assert got == cpus
+    assert why == "tests.workers is auto: the reason"
+
+
+def test_auto_on_a_host_that_counts_no_cpu_is_one_worker(tmp_path):
+    root = _workers_config(tmp_path, workers="auto")
+    assert ig.worker_count(root, {}, lambda: (None, "unknown"))[0] == 1
+
+
+@pytest.mark.parametrize(
+    "cpus, outer, count", [(4, "4", 2), (8, "4", 2), (16, "4", 4), (1, "1", 1)]
+)
+def test_auto_in_a_suite_a_test_started_takes_a_share_of_the_cpus(
+    tmp_path, cpus, outer, count
+):
+    """pytest-xdist gives each worker, and so each suite a test starts, the
+    number of workers beside it."""
+    root = _workers_config(tmp_path, workers="auto")
+    environ = {"PYTEST_XDIST_WORKER_COUNT": outer}
+    got, why = ig.worker_count(root, environ, lambda: (cpus, "the reason"))
+    assert got == count
+    assert "beside %s workers" % outer in why
+
+
+def test_a_number_holds_in_a_suite_a_test_started(tmp_path):
+    root = _workers_config(tmp_path, workers=3)
+    environ = {"PYTEST_XDIST_WORKER_COUNT": "4"}
+    assert ig.worker_count(root, environ, lambda: (8, ""))[0] == 3
 
 
 def test_no_configured_worker_count_is_one_process(tmp_path, capsys):
-    assert ig.worker_count(_workers_config(tmp_path)) == 0
+    assert ig.worker_count(_workers_config(tmp_path), {})[0] == 0
     assert "[using default] tests.workers = 0" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("value", [-1, "4", 2.5, None])
+@pytest.mark.parametrize("value", [-1, "4", "AUTO", "", 2.5, None, True])
 def test_a_worker_count_the_loader_refuses_names_the_key(tmp_path, value):
     with pytest.raises(ig.ConfigError) as caught:
-        ig.worker_count(_workers_config(tmp_path, workers=value))
+        ig.worker_count(_workers_config(tmp_path, workers=value), {})
     assert "tests.workers" in str(caught.value)
+    assert '"auto"' in str(caught.value)
 
 
 # --- the store copy ----------------------------------------------------------

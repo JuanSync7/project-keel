@@ -1507,6 +1507,13 @@ version rather than a bare commit:
   comment in a project's own file unused (`RUF100`);
   `.venv/bin/ruff check --fix --fixable RUF100 .` removes them and
   keeps every waiver still in use.
+- **The test suite uses every CPU the run may use.** config/project.json
+  `tests.workers` now takes `"auto"`, which a new project ships with in place of `4`:
+  one pytest-xdist worker for each CPU, counted from the affinity and a container's
+  CPU quota. pytest prints the source in its `workers:` header line. A number still
+  wins, and 0 still means one process. On `copier update` a project that never edited
+  the line receives `"auto"`; one that set its own number keeps it in a conflict on
+  that one line. On a machine you share, set a number.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

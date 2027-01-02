@@ -730,7 +730,7 @@
     "scratch_root": "~/.cache/{{ project_slug }}/tests",
     "memory_scratch_root": "/dev/shm/{{ project_slug }}-tests",
     "memory_scratch_min_free_mb": 4096,
-    "workers": 4,
+    "workers": "auto",
     "isolation": {
       "tiers": {
         "unit": {"network": "none", "writes": "temp", "stores": "temp"},
