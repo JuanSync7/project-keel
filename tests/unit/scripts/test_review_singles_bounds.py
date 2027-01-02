@@ -263,10 +263,15 @@ def _wait_exit(seconds: float) -> bool:
 def _wait_poll(seconds: float) -> bool:
     near, far = socket.socketpair()
     with near, far:
-        far.send(b"x")
         poller = select.poll()
         poller.register(near, select.POLLIN)
-        return bool(poller.poll(math.ceil(seconds * 1000)))
+        # Late, so a limit that is cut short is caught.
+        late = threading.Timer(0.2, far.send, (b"x",))
+        late.start()
+        try:
+            return bool(poller.poll(math.ceil(seconds * 1000)))
+        finally:
+            late.join()
 
 
 def _wait_socket(seconds: float) -> bool:
@@ -309,9 +314,11 @@ def _wait_sleep(seconds: float) -> bool:
 
     before = signal.signal(signal.SIGALRM, wake)
     try:
-        signal.setitimer(signal.ITIMER_REAL, 0.05)
         try:
+            # Inside, so an alarm that comes before the sleep is caught too.
+            signal.setitimer(signal.ITIMER_REAL, 0.05)
             time.sleep(seconds)
+            signal.setitimer(signal.ITIMER_REAL, 0)
         except Woken:  # noqa: DROP001 -- the alarm is what this sleep waits for
             return True
         return False
