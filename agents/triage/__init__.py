@@ -5,6 +5,6 @@ public_api: yes
 summary: An LLM 'brain' that triages an event payload into a short summary.
 """
 
-from ._brain import triage
+from ._brain import Triage, triage
 
-__all__ = ["triage"]
+__all__ = ["Triage", "triage"]

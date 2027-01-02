@@ -1408,8 +1408,8 @@ print("echo" if termios.tcgetattr(terminal)[3] & termios.ECHO else "no echo")
 @process_state.needs_proc
 @pytest.mark.parametrize("limit, said", [("3", b"stopped"), ("60", b"interrupted")])
 def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(
-    tmp_path, limit, said
-):
+    tmp_path: Path, limit: str, said: bytes
+) -> None:
     """SIGKILL came before git restored it, so the person typed unseen. The
     interrupt goes to this Python alone, as `kill -INT` sends it: git gets none."""
     env = hermetic_git.git_env(tmp_path)
@@ -1454,11 +1454,13 @@ _DEAF = (
 )
 
 
-def _deaf_git(tmp_path, monkeypatch, ending):
+def _deaf_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: BaseException
+) -> tuple[type[BaseException], list[int]]:
     """Run that git with helpers, *ending* raised as soon as its helper runs."""
     pids = tmp_path / "pids"
 
-    def communicate(proc, timeout=None):
+    def communicate(proc: object, timeout: float | None = None) -> None:
         _wait_for(pids, 2)
         raise ending
 
@@ -1469,7 +1471,7 @@ def _deaf_git(tmp_path, monkeypatch, ending):
     return caught.type, [int(pid) for pid in pids.read_text().split()]
 
 
-def _wait_for(pids, count):
+def _wait_for(pids: Path, count: int) -> None:
     deadline = time.monotonic() + 30
     while not pids.exists() or len(pids.read_text().split()) < count:
         assert time.monotonic() < deadline, "the stand-in git did not start"
@@ -1477,7 +1479,9 @@ def _wait_for(pids, count):
 
 
 @process_state.needs_proc
-def test_an_interrupt_before_the_limit_ends_the_helpers(tmp_path, monkeypatch):
+def test_an_interrupt_before_the_limit_ends_the_helpers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Only git was killed, and its helper went on with the clone."""
     ended, pids = _deaf_git(tmp_path, monkeypatch, KeyboardInterrupt())
     assert ended is KeyboardInterrupt
@@ -1487,11 +1491,11 @@ def test_an_interrupt_before_the_limit_ends_the_helpers(tmp_path, monkeypatch):
 
 @process_state.needs_proc
 def test_an_interrupt_while_git_restores_the_terminal_still_ends_it(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The interrupt left the wait, and the SIGKILL after it with it."""
 
-    def interrupted(seconds):
+    def interrupted(seconds: float) -> None:
         raise KeyboardInterrupt
 
     monkeypatch.setattr(git_tree, "time", types.SimpleNamespace(sleep=interrupted))
@@ -1505,11 +1509,11 @@ def test_an_interrupt_while_git_restores_the_terminal_still_ends_it(
 
 @process_state.needs_proc
 def test_a_program_a_helper_starts_while_git_restores_the_terminal_ends_too(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """It was not in the list taken before the SIGTERM."""
 
-    def started_meanwhile(seconds):
+    def started_meanwhile(seconds: float) -> None:
         (tmp_path / "go").touch()
         _wait_for(tmp_path / "pids", 3)
 

@@ -1507,6 +1507,12 @@ version rather than a bare commit:
   comment in a project's own file unused (`RUF100`);
   `.venv/bin/ruff check --fix --fixable RUF100 .` removes them and
   keeps every waiver still in use.
+- `agents.triage.triage()` returns a frozen `Triage` with `text` and `dry_run`
+  instead of a bare `str`, so a caller can tell a dry run's prompt from a model's
+  answer. Code of yours that uses the returned string reads `.text`; in a dry
+  run that is the prompt alone, without the `[dry-run]` line, which
+  `scripts/hooks/on_stop_triage.py` still prints. The prompt moved to
+  `agents/triage/prompt.md`, and the words sent to a model are the same.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

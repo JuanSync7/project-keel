@@ -46,6 +46,8 @@ from scripts.resource_limits import (
 # triage sends exactly one prompt per run (evals/_doers.py prompt_sha256 holds
 # its doer to one), so one call is the run's whole bound.
 _CALLS = 1
+# Tells a reader of the hook's output that no model was called.
+_DRY_RUN_LINE = "[dry-run] would run on a model:\n"
 
 
 @child_env_errors
@@ -94,14 +96,15 @@ def main(argv: list[str] | None = None) -> int:
             chosen = model_budget.announce("on_stop_triage", args.model)
             if chosen is not None:
                 sys.stderr.write(chosen + "\n")
-        reply = triage(
+        result = triage(
             payload,
             execute=args.execute,
             model=args.model,
             max_model_calls=_CALLS if args.execute else None,
         )
+        shown = _DRY_RUN_LINE + result.text if result.dry_run else result.text
         # A reply can hold half a surrogate pair, which print would refuse.
-        print(reply.encode("utf-8", "backslashreplace").decode("utf-8"))
+        print(shown.encode("utf-8", "backslashreplace").decode("utf-8"))
     except RunNotApproved as exc:
         what, on, next_step = exc.parts
         return report(ExitCode.USAGE, "on_stop_triage: " + what, on, next_step)

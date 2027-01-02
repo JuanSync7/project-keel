@@ -47,7 +47,7 @@ def alive(pid):
     return stat.rsplit(")", 1)[1].split()[0] not in _GONE_STATES
 
 
-def still_running(pids):
+def still_running(pids: list[int]) -> list[int]:
     """Those of *pids* that still run once they have had 10 seconds to go."""
     deadline = time.monotonic() + 10  # init reaps them in its own time
     while any(map(alive, pids)) and time.monotonic() < deadline:

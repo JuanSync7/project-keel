@@ -2,22 +2,46 @@
 title: Triage brain
 layer: backend
 public_api: no
-summary: Builds a triage prompt and (only when authorized) runs it on a model, held to the approved count of model calls (models.CountedModel) when it builds the backend itself. Blank replies raise models.IncompleteReply.
+summary: Fills prompt.md with the event payload and (only when authorized) runs it on a model, held to the approved count of model calls (models.CountedModel) when it builds the backend itself. Blank replies raise models.IncompleteReply.
 """
 
 from __future__ import annotations
 
+import os
+from dataclasses import dataclass
+
 from models import CountedModel, IncompleteReply, ModelBackend, get_model
 
-__all__ = ["triage"]
+__all__ = ["Triage", "triage"]
 
-_PROMPT = """\
-You are a triage assistant. Given the event payload below, produce a 3-line
-summary: (1) what happened, (2) likely cause, (3) suggested next action.
+_SLOT = "{payload}"
 
---- payload ---
-{payload}
-"""
+
+@dataclass(frozen=True)
+class Triage:
+    """What a triage run gives back."""
+
+    text: str  # the model's reply; in a dry run, the prompt that WOULD be sent
+    dry_run: bool
+
+
+def _system_prompt() -> str:
+    with open(
+        os.path.join(os.path.dirname(__file__), "prompt.md"), encoding="utf-8"
+    ) as fh:
+        return fh.read()
+
+
+def _prompt(payload: str) -> str:
+    """prompt.md with *payload* in its one slot. Any other number of slots is a
+    ValueError: filling it would drop the payload, or send it twice."""
+    parts = _system_prompt().split(_SLOT)
+    if len(parts) != 2:
+        raise ValueError(
+            "agents/triage/prompt.md must hold %s exactly once, found %d"
+            % (_SLOT, len(parts) - 1)
+        )
+    return parts[0] + payload + parts[1]
 
 
 def triage(
@@ -27,14 +51,14 @@ def triage(
     model: str | None = None,
     backend: ModelBackend | None = None,
     max_model_calls: int | None = None,
-) -> str:
+) -> Triage:
     """Triage an event payload into a short summary.
 
     The agent holds only reasoning/policy: it builds the prompt and asks
     ``models/`` for a backend by name — it never hardcodes a provider. Per
     the repo rules a model-calling action defaults to a dry run: with
-    ``execute=False`` (the default) we return the rendered prompt and never
-    call a model. Pass ``execute=True`` to actually run.
+    ``execute=False`` (the default) the result carries the prompt that
+    would be sent and no model is called. Pass ``execute=True`` to actually run.
 
     ``backend`` hands in an already-built backend instead of a name, so the
     eval harness can drive this real prompt through a recording backend
@@ -49,9 +73,9 @@ def triage(
     """
     if model is not None and backend is not None:
         raise ValueError("pass model or backend, not both")
-    prompt = _PROMPT.format(payload=payload)
+    prompt = _prompt(payload)
     if not execute:
-        return "[dry-run] would run on a model:\n" + prompt
+        return Triage(text=prompt, dry_run=True)
     if backend is None and max_model_calls is None:
         raise ValueError(
             "triage(execute=True) on a model needs max_model_calls, the approved count"
@@ -62,4 +86,4 @@ def triage(
     reply = chosen.run(prompt)
     if not reply.strip():
         raise IncompleteReply("triage reply is blank")  # practice-ok: models' own type
-    return reply
+    return Triage(text=reply, dry_run=False)

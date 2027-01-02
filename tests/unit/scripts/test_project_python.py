@@ -8,6 +8,7 @@ import ast
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -348,8 +349,12 @@ def test_git_metadata_preserves_filesystem_bytes(
 
 @pytest.mark.parametrize("word", ["--show-toplevel", "--git-common-dir"])
 def test_a_git_that_never_answers_is_ended_with_the_next_step(
-    project, tmp_path, monkeypatch, capsys, word
-):
+    project: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    word: str,
+) -> None:
     """Every hook starts through this launcher, so a hung git held them all."""
     root, _ = project
     monkeypatch.chdir(root)
@@ -365,8 +370,8 @@ def test_a_git_that_never_answers_is_ended_with_the_next_step(
 
 
 def test_an_at_sign_in_the_path_hides_the_path_and_not_the_remedy(
-    tmp_path, monkeypatch, capsys
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     root = tmp_path / "me@home"
     env = hermetic_git.git_env_vars(tmp_path)
     root.mkdir()
@@ -383,8 +388,8 @@ def test_an_at_sign_in_the_path_hides_the_path_and_not_the_remedy(
 
 
 def test_a_default_git_limit_is_not_announced_at_every_hook(
-    tmp_path, monkeypatch, capsys
-):
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A project without the key read one more line on stderr at each hook."""
     monkeypatch.setattr(config_loader, "_ANNOUNCED", set())
     monkeypatch.setattr(config_loader, "read", lambda *a, **k: {})

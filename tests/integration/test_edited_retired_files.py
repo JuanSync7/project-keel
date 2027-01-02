@@ -24,6 +24,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, Dict, List
 
 import pytest
 
@@ -1520,8 +1521,8 @@ def test_a_kept_link_says_so_when_it_points_at_nothing(tmp_path):
 
 
 def test_a_git_stopped_at_any_call_of_a_carry_loses_nothing_and_a_rerun_merges_it(
-    tmp_path, monkeypatch, capsys
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A merge stopped at the time limit counted as one git refused: exit 0, the
     text back at its old name, and no later run merged it."""
     monkeypatch.syspath_prepend(str(_ROOT / "scripts" / "jobs"))
@@ -1537,10 +1538,10 @@ def test_a_git_stopped_at_any_call_of_a_carry_loses_nothing_and_a_rerun_merges_i
     before = _state(project)
     merged = {name: value for name, value in before.items() if name != "a/AGENTS.md"}
     real = git_tree._run
-    calls = []
-    answers = {}
+    calls: List[Any] = []
+    answers: Dict[Any, Any] = {}
 
-    def run(root, args, **kwargs):
+    def run(root: Any, args: Any, **kwargs: Any) -> Any:
         calls.append(args)
         if len(calls) == stop_at:
             raise git_tree.GitTimedOutError(1, ["git"])

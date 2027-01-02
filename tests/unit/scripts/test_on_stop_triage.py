@@ -18,6 +18,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import model_budget
 import on_stop_doc_review as doc_review_hook
 import on_stop_triage as hook
+from agents.triage import Triage
 from models import ModelUnavailable
 
 pytestmark = pytest.mark.unit
@@ -53,12 +54,23 @@ def test_dry_run_prints_the_preview_and_needs_no_model(monkeypatch, capsys):
     monkeypatch.setattr(
         hook,
         "triage",
-        lambda payload, execute, model, max_model_calls: (
-            "PREVIEW %s %s" % (payload, execute)
+        lambda payload, execute, model, max_model_calls: Triage(
+            text="PREVIEW %s %s" % (payload, execute), dry_run=True
         ),
     )
     assert hook.main(["payload"]) == 0
-    assert "PREVIEW payload False" in capsys.readouterr().out
+    assert capsys.readouterr().out == (
+        "[dry-run] would run on a model:\nPREVIEW payload False\n"
+    )
+
+
+def test_a_models_answer_is_printed_with_no_dry_run_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answer = Triage(text="the disk is full", dry_run=False)
+    monkeypatch.setattr(hook, "triage", lambda *a, **k: answer)
+    assert hook.main(["a failing job", "--execute"]) == 0
+    assert capsys.readouterr().out == "the disk is full\n"
 
 
 @pytest.mark.parametrize("doer, agent", [(hook, "triage"), (doc_review_hook, "review")])
@@ -81,7 +93,8 @@ def test_a_reply_utf_8_cannot_hold_is_printed_not_lost(monkeypatch):
     JSON escape can carry, must not cost the whole text."""
     out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
     monkeypatch.setattr(sys, "stdout", out)
-    monkeypatch.setattr(hook, "triage", lambda *a, **k: "cause \ud800 found")
+    answer = Triage(text="cause \ud800 found", dry_run=False)
+    monkeypatch.setattr(hook, "triage", lambda *a, **k: answer)
     assert hook.main(["a failing job", "--execute"]) == 0
     out.flush()
     assert out.buffer.getvalue() == b"cause \\ud800 found\n"
