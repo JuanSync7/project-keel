@@ -77,7 +77,7 @@ GITHUB_CONSTANTS = {
             "run": 'python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"',
         },
         {
-            "uses": "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1",
+            "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
             "with": {
                 "python-version": "${{ steps.toolchain.outputs.python }}",
                 "cache": "pip",
@@ -85,7 +85,7 @@ GITHUB_CONSTANTS = {
             },
         },
         {
-            "uses": "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+            "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
             "with": {"node-version": "${{ steps.toolchain.outputs.node }}"},
         },
     ],

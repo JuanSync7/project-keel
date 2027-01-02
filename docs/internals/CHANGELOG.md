@@ -1532,6 +1532,11 @@ version rather than a bare commit:
   3.11, and an update keeps the recorded answer. If your `config/project.json` has
   `toolchain.python_next`, delete the key, or rename it when your own workflow reads
   it.
+- **The workflows use newer GitHub actions.** `setup-python` is v7.1.0 and `setup-node`
+  v7.2.0, in the `ci.yml` a project gets too; keel's own workflows also move to
+  `upload-artifact` v7.0.2 and `download-artifact` v8.0.2. Each stays pinned to its
+  commit. If you edited one of these lines, `copier update` conflicts there: take the
+  newer one.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
