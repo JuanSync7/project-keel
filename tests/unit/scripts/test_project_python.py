@@ -354,7 +354,7 @@ def test_a_git_that_never_answers_is_ended_with_the_next_step(
     root, _ = project
     monkeypatch.chdir(root)
     monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, word))
-    monkeypatch.setattr(config_loader, "git_timeout_seconds", lambda checkout: 3.0)
+    monkeypatch.setattr(config_loader, "git_timeout_seconds", lambda *a, **k: 3.0)
     assert project_python.main(["script.py"]) == ExitCode.USAGE
     message = capsys.readouterr().err
     assert "project_python: git did not answer in time (USAGE)" in message
@@ -362,3 +362,37 @@ def test_a_git_that_never_answers_is_ended_with_the_next_step(
     assert "git was still running after 3 seconds and was stopped" in message
     assert "raise structure.git_timeout_seconds in config/project.json" in message
     assert "no work tree" not in message
+
+
+def test_an_at_sign_in_the_path_hides_the_path_and_not_the_remedy(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "me@home"
+    env = hermetic_git.git_env_vars(tmp_path)
+    root.mkdir()
+    _git(root, env, "init", "-q")
+    monkeypatch.chdir(root)
+    path = hermetic_git.hanging_git_path(tmp_path, "--is-bare-repository")
+    monkeypatch.setenv("PATH", path)
+    monkeypatch.setattr(config_loader, "git_timeout_seconds", lambda *a, **k: 3.0)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    message = capsys.readouterr().err
+    assert "me@home" not in message
+    assert "git was still running after 3 seconds and was stopped" in message
+    assert "raise structure.git_timeout_seconds in config/project.json" in message
+
+
+def test_a_default_git_limit_is_not_announced_at_every_hook(
+    tmp_path, monkeypatch, capsys
+):
+    """A project without the key read one more line on stderr at each hook."""
+    monkeypatch.setattr(config_loader, "_ANNOUNCED", set())
+    monkeypatch.setattr(config_loader, "read", lambda *a, **k: {})
+    monkeypatch.setattr(project_python.git_tree.child_env, "build_child_env", dict)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda argv, **k: subprocess.CompletedProcess(argv, 0, b"x\n", b""),
+    )
+    assert project_python._git("rev-parse") == "x"
+    assert capsys.readouterr().err == ""
