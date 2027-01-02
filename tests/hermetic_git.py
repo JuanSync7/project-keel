@@ -167,6 +167,9 @@ def git_env(work_dir):
 def hanging_git_path(work_dir, word, before=""):
     """A PATH whose git runs *before* (shell text) and then never answers once
     *word* is one of its arguments; every other call reaches the real git."""
+    _scripts_on_path(_REPO_ROOT)
+    from child_env import build_child_env
+
     real = shutil.which("git")
     assert real is not None, "git is not installed"
     folder = os.path.join(str(work_dir), "hanging git")
@@ -178,7 +181,7 @@ def hanging_git_path(work_dir, word, before=""):
             'exec "%s" "$@"\n' % (word, before, real)
         )
     os.chmod(program, 0o755)
-    return folder + os.pathsep + os.environ["PATH"]
+    return folder + os.pathsep + build_child_env()["PATH"]
 
 
 def untracked_files(src):
