@@ -55,7 +55,7 @@ import signal
 import stat
 import subprocess
 import time
-from typing import Iterable, List, Optional, Set
+from typing import IO, Dict, Iterable, List, Optional, Sequence, Set
 
 import child_env
 import config_loader
@@ -256,7 +256,7 @@ class GitTimedOutError(GitFailedError):
     lock file behind: a caller that writes names it in the remedy. *summary* is the
     message without the command, for a caller whose command can hold a credential."""
 
-    def __init__(self, limit, argv):
+    def __init__(self, limit: float, argv: Sequence[str]) -> None:
         self.summary = "git was still running after %g seconds and was stopped" % limit
         GitFailedError.__init__(
             self,
@@ -358,18 +358,18 @@ def _policy(policy_root):
     return {} if policy_root is None else {"root": policy_root}
 
 
-def _limit(policy_root, stream=None):
+def _limit(policy_root: Optional[str], stream: Optional[IO[str]] = None) -> float:
     """The seconds one git call may run, from the project the allowlist is from."""
     root = policy_root
     if root is None:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
-        if stream is None:
-            return config_loader.git_timeout_seconds(root)
-        return config_loader.git_timeout_seconds(root, stream)
+        quiet = () if stream is None else (stream,)
+        seconds: float = config_loader.git_timeout_seconds(root, *quiet)
     except config_loader.ConfigError as exc:
         # What every caller of a git call already answers for this file.
         raise child_env.ChildEnvError("; ".join(exc.lines)) from exc
+    return seconds
 
 
 def _bare_or_none(root, env, policy_root=None):
@@ -412,14 +412,14 @@ _QUIET = (
 )
 
 
-def _descendants(pid):
+def _descendants(pid: int) -> List[int]:
     """The pids of every process *pid* started, directly or not, from /proc; none
     on a host without one."""
     try:
         names = os.listdir("/proc")
     except OSError:  # noqa: DROP001 -- documented: no /proc, so none can be named
         return []
-    children = {}
+    children: Dict[int, List[int]] = {}
     for name in names:
         if name.isdigit():
             try:
@@ -441,7 +441,7 @@ def _descendants(pid):
 _RESTORE_SECONDS = 0.25
 
 
-def _end_whole(proc):
+def _end_whole(proc: "subprocess.Popen[bytes]") -> None:
     """End *proc* and what it started: SIGTERM, _RESTORE_SECONDS, SIGKILL. git is not given a session or a group of
     its own to end, because it reads a typed credential from the terminal: in a new
     session it has none and fails at once, and in a background group the kernel
@@ -521,7 +521,7 @@ def _run(
         raise GitFailedError(None, str(exc)) from exc
 
 
-def timed_out(exc):
+def timed_out(exc: Optional[BaseException]) -> bool:
     """Whether *exc*, or an error it was raised from, is a GitTimedOutError: for a
     caller that reads a git refusal as an answer, which a stopped git is not."""
     while exc is not None and not isinstance(exc, GitTimedOutError):
@@ -529,7 +529,14 @@ def timed_out(exc):
     return exc is not None
 
 
-def run_git(root, command, stdin=None, *, stream=None, helpers=False):
+def run_git(
+    root: Optional[str],
+    command: Sequence[str],
+    stdin: Optional[bytes] = None,
+    *,
+    stream: Optional[IO[str]] = None,
+    helpers: bool = False,
+) -> "subprocess.CompletedProcess[bytes]":
     """The finished process of *command*, a whole git argv, run at *root* (None:
     the current directory) under the time limit, for a caller whose command is not
     one of the reads below. The caller judges its status. Raises NoGitError when
@@ -538,7 +545,10 @@ def run_git(root, command, stdin=None, *, stream=None, helpers=False):
     limit in place of stderr. With *helpers*, for a command that reaches a remote
     and reads no *stdin*, the programs git started are stopped with it where /proc
     lists them."""
-    return _run(root, (), command=command, stdin=stdin, stream=stream, helpers=helpers)
+    done: "subprocess.CompletedProcess[bytes]" = _run(
+        root, (), command=command, stdin=stdin, stream=stream, helpers=helpers
+    )
+    return done
 
 
 def _failed(proc, root, policy_root=None):

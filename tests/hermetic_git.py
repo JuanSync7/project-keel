@@ -164,7 +164,7 @@ def git_env(work_dir):
     return env
 
 
-def hanging_git_path(work_dir, word, before=""):
+def hanging_git_path(work_dir: "os.PathLike[str]", word: str, before: str = "") -> str:
     """A PATH whose git runs *before* (shell text) and then never answers once
     *word* is one of its arguments; every other call reaches the real git."""
     _scripts_on_path(_REPO_ROOT)
@@ -181,7 +181,8 @@ def hanging_git_path(work_dir, word, before=""):
             'exec "%s" "$@"\n' % (word, before, real)
         )
     os.chmod(program, 0o755)
-    return folder + os.pathsep + build_child_env()["PATH"]
+    path: str = build_child_env()["PATH"]
+    return folder + os.pathsep + path
 
 
 def untracked_files(src):

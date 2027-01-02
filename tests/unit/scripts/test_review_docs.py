@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, Type
 
 import pytest
 
@@ -1550,14 +1551,14 @@ def test_a_name_stdout_cannot_encode_is_listed_escaped(
     assert b"\\xe9" in ran.stdout or chr(233).encode("utf-8") in ran.stdout
 
 
-def _hang(monkeypatch, tmp_path, word, before=""):
+def _hang(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, word: str) -> None:
     """git never answers a call that holds *word*, and the limit is 3 seconds."""
-    path = hermetic_git.hanging_git_path(tmp_path, word, before)
+    path = hermetic_git.hanging_git_path(tmp_path, word)
     monkeypatch.setenv("PATH", path)
     monkeypatch.setattr(config_loader, "git_timeout_seconds", lambda root: 3.0)
 
 
-def _says_git_was_stopped(text):
+def _says_git_was_stopped(text: str) -> bool:
     assert "git was still running after 3 seconds and was stopped" in text
     assert "raise structure.git_timeout_seconds in config/project.json" in text
     return True
@@ -1573,8 +1574,12 @@ def _says_git_was_stopped(text):
     ids=["declare_no_app", "keep_edited_retired", "finish_update"],
 )
 def test_an_update_job_ends_a_git_that_never_answers(
-    repo, tmp_path, monkeypatch, job, error
-):
+    repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    job: Any,
+    error: Type[Exception],
+) -> None:
     """Only the filter listing before the call had a limit."""
     _hang(monkeypatch, tmp_path, "cat-file")
     read = job._read_git if job is finish_update else job._git
@@ -1584,8 +1589,11 @@ def test_an_update_job_ends_a_git_that_never_answers(
 
 
 def test_an_update_job_whose_git_hangs_exits_usage_with_the_next_step(
-    repo, tmp_path, monkeypatch, capsys
-):
+    repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     _hang(monkeypatch, tmp_path, "rev-parse")
     (repo / "config").mkdir(exist_ok=True)
     (repo / "config" / "project.json").write_text("{}", encoding="utf-8")
@@ -1596,7 +1604,9 @@ def test_an_update_job_whose_git_hangs_exits_usage_with_the_next_step(
     assert "repair the repository, then run the job again" in text
 
 
-def test_a_hung_merge_keeps_the_edited_text(tmp_path, monkeypatch):
+def test_a_hung_merge_keeps_the_edited_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _hang(monkeypatch, tmp_path, "merge-file")
     with pytest.raises(keep_edited_retired.GuardError, match="^git merge-file: ") as e:
         keep_edited_retired.merge(b"ours\n", b"base\n", b"theirs\n")

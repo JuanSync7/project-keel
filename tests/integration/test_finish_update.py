@@ -793,8 +793,12 @@ def test_a_head_that_records_no_src_path_needs_a_template_flag(tmp_path):
     ],
 )
 def test_a_template_clone_that_never_answers_is_ended(
-    tmp_path, monkeypatch, capsys, source, shown
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+    shown: str,
+) -> None:
     """A remote that accepts and then says nothing held the command for ever."""
     job = _module()
     _, project, env = _make(tmp_path, src=source)
@@ -817,7 +821,9 @@ def test_a_template_clone_that_never_answers_is_ended(
     scratch.rmdir()  # refused when a checkout was left in it
 
 
-def test_a_checkout_that_never_answers_is_not_a_missing_commit(tmp_path, monkeypatch):
+def test_a_checkout_that_never_answers_is_not_a_missing_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     job = _module()
     template, _, _ = _make(tmp_path)
     monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "checkout"))
@@ -831,7 +837,9 @@ def test_a_checkout_that_never_answers_is_not_a_missing_commit(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("trap", ["", "trap '' TERM; "], ids=["ends", "ignores-TERM"])
-def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch, trap):
+def test_a_stopped_clone_ends_the_helpers_git_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trap: str
+) -> None:
     """A network helper outlived git, with the address in its arguments."""
     job = _module()
     template, _, _ = _make(tmp_path)

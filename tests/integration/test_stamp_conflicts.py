@@ -18,6 +18,7 @@ import random
 import subprocess
 import sys
 from pathlib import Path
+from typing import List
 
 import pytest
 
@@ -685,7 +686,9 @@ def test_schema_beside_an_edited_first_key_resolves_only_the_exact_shape(
     [("add", []), ("update-index", ["--finish-with", sys.executable])],
     ids=["merge", "update"],
 )
-def test_an_index_write_that_never_ends_names_the_lock_it_leaves(tmp_path, word, argv):
+def test_an_index_write_that_never_ends_names_the_lock_it_leaves(
+    tmp_path: Path, word: str, argv: List[str]
+) -> None:
     """A killed git keeps its index.lock, and every later `git add` refuses it."""
     project, env = _repo(tmp_path, _STAMP_ONLY)
     script_copy.copy_with_imports(tmp_path / "judge", _ROOT, (_JOB_REL,))

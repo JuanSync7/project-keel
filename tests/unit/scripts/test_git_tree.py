@@ -1396,7 +1396,9 @@ except git_tree.GitTimedOutError:
 """
 
 
-def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(tmp_path):
+def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(
+    tmp_path: Path,
+) -> None:
     """SIGKILL came before git restored it, so the person typed unseen."""
     env = hermetic_git.git_env(tmp_path)
     for name in ("GIT_ASKPASS", "SSH_ASKPASS", "GIT_TERMINAL_PROMPT"):
