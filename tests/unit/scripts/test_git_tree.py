@@ -16,9 +16,12 @@ import json
 import os
 import pty
 import select
+import signal
 import subprocess
 import sys
 import termios
+import time
+import types
 from pathlib import Path
 
 import pytest
@@ -31,6 +34,7 @@ import git_tree
 import run_make_target as rmt
 
 import hermetic_git
+import process_state
 
 pytestmark = pytest.mark.unit
 
@@ -1383,30 +1387,45 @@ def test_a_refused_git_limit_starts_no_git(repo, tmp_path, monkeypatch, limit):
 
 
 _ASKING = """
-import os, sys
+import os, signal, sys, termios
 sys.path.insert(0, sys.argv[1])
-os.open(sys.argv[2], os.O_RDWR)  # a session's first terminal is its own
+signal.signal(signal.SIGINT, signal.default_int_handler)  # a background job ignores it
+terminal = os.open(sys.argv[2], os.O_RDWR)  # a session's first terminal is its own
 import config_loader, git_tree
-config_loader.git_timeout_seconds = lambda root: 3.0
+config_loader.git_timeout_seconds = lambda root: float(sys.argv[3])
 ask = "!printf 'protocol=http\\nhost=x\\nusername=u\\n\\n' | git credential fill"
 try:
     git_tree.run_git(None, ["git", "-c", "alias.ask=" + ask, "ask"], helpers=True)
 except git_tree.GitTimedOutError:
     print("stopped")
+except KeyboardInterrupt:
+    print("interrupted")
+# Asked here: a session that ends hangs git up, and git restores it then.
+print("echo" if termios.tcgetattr(terminal)[3] & termios.ECHO else "no echo")
 """
 
 
+@process_state.needs_proc
+@pytest.mark.parametrize("limit, said", [("3", b"stopped"), ("60", b"interrupted")])
 def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(
-    tmp_path: Path,
+    tmp_path: Path, limit: str, said: bytes
 ) -> None:
-    """SIGKILL came before git restored it, so the person typed unseen."""
+    """SIGKILL came before git restored it, so the person typed unseen. The
+    interrupt goes to this Python alone, as `kill -INT` sends it: git gets none."""
     env = hermetic_git.git_env(tmp_path)
     for name in ("GIT_ASKPASS", "SSH_ASKPASS", "GIT_TERMINAL_PROMPT"):
         env.pop(name, None)
     ours, theirs = pty.openpty()
     try:
         with subprocess.Popen(
-            [sys.executable, "-c", _ASKING, str(_ROOT / "scripts"), os.ttyname(theirs)],
+            [
+                sys.executable,
+                "-c",
+                _ASKING,
+                str(_ROOT / "scripts"),
+                os.ttyname(theirs),
+                limit,
+            ],
             cwd=str(tmp_path),
             env=env,
             stdout=subprocess.PIPE,
@@ -1417,9 +1436,112 @@ def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(
                 prompt += os.read(ours, 1024)
             assert b"Password" in prompt
             assert not termios.tcgetattr(theirs)[3] & termios.ECHO
+            if said == b"interrupted":
+                asking.send_signal(signal.SIGINT)
             out, _ = asking.communicate(timeout=20)
-        assert out == b"stopped\n"
-        assert termios.tcgetattr(theirs)[3] & termios.ECHO
+        assert out.split(b"\n") == [said, b"echo", b""]
     finally:
         os.close(ours)
         os.close(theirs)
+
+
+# A git and its helper, both deaf to SIGTERM. The helper starts one more program
+# once the file `go` is there, so a test says when, or after 30 seconds alone.
+_DEAF = (
+    "trap '' TERM; (n=0; until [ -e go ] || [ $n = 30 ]; do sleep 1; n=$((n+1)); done; "
+    "sleep 41 & "
+    "echo $! >> pids; wait) & echo $$ $! >> pids"
+)
+
+
+def _deaf_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: BaseException
+) -> tuple[type[BaseException], list[int]]:
+    """Run that git with helpers, *ending* raised as soon as its helper runs."""
+    pids = tmp_path / "pids"
+
+    def communicate(proc: object, timeout: float | None = None) -> None:
+        _wait_for(pids, 2)
+        raise ending
+
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "ask", _DEAF))
+    monkeypatch.setattr(git_tree.subprocess.Popen, "communicate", communicate)
+    with pytest.raises((git_tree.GitTimedOutError, KeyboardInterrupt)) as caught:
+        git_tree.run_git(str(tmp_path), ["git", "ask"], helpers=True)
+    return caught.type, [int(pid) for pid in pids.read_text().split()]
+
+
+def _wait_for(pids: Path, count: int) -> None:
+    deadline = time.monotonic() + 30
+    while not pids.exists() or len(pids.read_text().split()) < count:
+        assert time.monotonic() < deadline, "the stand-in git did not start"
+        time.sleep(0.02)
+
+
+@process_state.needs_proc
+def test_an_interrupt_before_the_limit_ends_the_helpers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only git was killed, and its helper went on with the clone."""
+    ended, pids = _deaf_git(tmp_path, monkeypatch, KeyboardInterrupt())
+    assert ended is KeyboardInterrupt
+    assert len(pids) == 2
+    assert not process_state.still_running(pids)
+
+
+@process_state.needs_proc
+def test_an_interrupt_while_git_restores_the_terminal_still_ends_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The interrupt left the wait, and the SIGKILL after it with it."""
+
+    def interrupted(seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(git_tree, "time", types.SimpleNamespace(sleep=interrupted))
+    ended, pids = _deaf_git(
+        tmp_path, monkeypatch, subprocess.TimeoutExpired(["git"], 1)
+    )
+    assert ended is KeyboardInterrupt
+    assert len(pids) == 2
+    assert not process_state.still_running(pids)
+
+
+@process_state.needs_proc
+def test_a_program_a_helper_starts_while_git_restores_the_terminal_ends_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It was not in the list taken before the SIGTERM."""
+
+    def started_meanwhile(seconds: float) -> None:
+        (tmp_path / "go").touch()
+        _wait_for(tmp_path / "pids", 3)
+
+    monkeypatch.setattr(
+        git_tree, "time", types.SimpleNamespace(sleep=started_meanwhile)
+    )
+    ended, pids = _deaf_git(
+        tmp_path, monkeypatch, subprocess.TimeoutExpired(["git"], 1)
+    )
+    assert ended is git_tree.GitTimedOutError
+    assert len(pids) == 3
+    assert not process_state.still_running(pids)
+
+
+def test_nothing_is_signalled_once_git_is_reaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reaped git's pid may belong to another program by then."""
+    signalled: list[tuple[int, int]] = []
+
+    def communicate(proc: "subprocess.Popen[bytes]", timeout: float) -> None:
+        proc.wait(timeout=30)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(git_tree.subprocess.Popen, "communicate", communicate)
+    monkeypatch.setattr(
+        git_tree.os, "kill", lambda pid, number: signalled.append((pid, number))
+    )
+    with pytest.raises(KeyboardInterrupt):
+        git_tree.run_git(str(tmp_path), ["git", "--version"], helpers=True)
+    assert signalled == []

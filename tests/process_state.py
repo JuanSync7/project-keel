@@ -9,12 +9,21 @@ passes.
 """
 
 import os
+import time
+
+import pytest
 
 # The /proc/<pid>/stat states of a task that runs nothing more.
 _GONE_STATES = ("Z", "X")
 
 # What reading /proc raises for a process that has been reaped.
 _REAPED = (FileNotFoundError, ProcessLookupError)
+
+# Without /proc `alive` says every process is gone, and git_tree cannot name what
+# git started.
+needs_proc = pytest.mark.skipif(
+    not os.path.isdir("/proc"), reason="git's helpers are found through /proc"
+)
 
 
 def alive(pid):
@@ -36,3 +45,11 @@ def alive(pid):
     # The command name in parentheses may hold spaces or `)`; the state is
     # the first field after the last `)`.
     return stat.rsplit(")", 1)[1].split()[0] not in _GONE_STATES
+
+
+def still_running(pids: list[int]) -> list[int]:
+    """Those of *pids* that still run once they have had 10 seconds to go."""
+    deadline = time.monotonic() + 10  # init reaps them in its own time
+    while any(map(alive, pids)) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return [pid for pid in pids if alive(pid)]
