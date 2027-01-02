@@ -1513,8 +1513,9 @@ version rather than a bare commit:
   CPU quota. pytest prints the source in its `workers:` header line. A number still
   wins, and 0 still means one process. On `copier update` a project that never edited
   the line receives `"auto"`; one that set its own number keeps it in a conflict on
-  that one line, and the update stops with exit 1 until you resolve it. On a machine
-  you share, set a number.
+  that one line, and the update stops with exit 1 until you resolve it. `child_env.names`
+  gains `PYTEST_XDIST_WORKER_COUNT`, so a name you added beside it in that list can
+  conflict the same way. On a machine you share, set a number.
 - `agents.triage.triage()` returns a frozen `Triage` with `text` and `dry_run`
   instead of a bare `str`, so a caller can tell a dry run's prompt from a model's
   answer. Code of yours that uses the returned string reads `.text`; in a dry
