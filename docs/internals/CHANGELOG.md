@@ -1515,6 +1515,12 @@ version rather than a bare commit:
   the line receives `"auto"`; one that set its own number keeps it in a conflict on
   that one line, and the update stops with exit 1 until you resolve it. On a machine
   you share, set a number.
+- `agents.triage.triage()` returns a frozen `Triage` with `text` and `dry_run`
+  instead of a bare `str`, so a caller can tell a dry run's prompt from a model's
+  answer. Code of yours that uses the returned string reads `.text`; in a dry
+  run that is the prompt alone, without the `[dry-run]` line, which
+  `scripts/hooks/on_stop_triage.py` still prints. The prompt moved to
+  `agents/triage/prompt.md`, and the words sent to a model are the same.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -880,9 +880,9 @@ A new `agents/<name>/` is done when it has: `__init__.py` (defines
 provider), a markdown `prompt.md` (system prompt), a `tools.md`
 manifest, and `README.md` + `AGENTS.md` (+ the one-line `CLAUDE.md` import). Default
 any model call / state change to **dry-run** (`execute=False`). The
-`index_enforcer`/`wiki_navigator` examples return frozen dataclasses
-(not a bare `str` like `triage`) because retrieval needs structured
-citations + provenance — a deliberate, documented exception.
+agents here return frozen dataclasses, never a bare `str`, so a caller can
+tell a dry run's prompt from a model's answer and can read citations and
+provenance where there are any.
 
 An agent here is an **in-process** brain (the host imports it; it gets its
 model from `models/`). A service that crosses a **process boundary** to be
