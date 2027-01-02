@@ -954,6 +954,14 @@ def test_a_child_started_through_the_allowlist_learns_of_the_workers_beside_it(
     assert ig.worker_count(root, build_child_env(), lambda: (16, ""))[0] == 4
 
 
+def test_a_child_started_through_the_allowlist_keeps_the_cpu_count_it_was_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Python 3.13 reads this variable; without it a child counts the host's CPUs."""
+    monkeypatch.setenv("PYTHON_CPU_COUNT", "4")
+    assert build_child_env().get("PYTHON_CPU_COUNT") == "4"
+
+
 def test_a_number_holds_in_a_suite_a_test_started(tmp_path: Path) -> None:
     root = _workers_config(tmp_path, workers=3)
     environ = {"PYTEST_XDIST_WORKER_COUNT": "4"}

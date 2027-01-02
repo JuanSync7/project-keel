@@ -2848,6 +2848,12 @@ version rather than a bare commit:
   directory declared in `structure.extra_toplevel`. Nothing said so.
   `docs/guides/limits-and-troubleshooting.md` now does, and names what still
   reads such a file.
+- **`tests.workers` `"auto"` keeps the CPU count you set.** `PYTHON_CPU_COUNT`, which
+  Python 3.13 and newer read, was dropped on the way to a program keel starts, so a
+  gate run through `scripts/run_make_target.py` and a suite inside a test counted
+  the whole machine. `child_env.names` now lists it; a name you added beside it in that
+  list can conflict on `copier update`. A cgroup v1 CPU quota is also found on a host that
+  mounts it as `cpu,cpuacct` with no `cpu` link.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

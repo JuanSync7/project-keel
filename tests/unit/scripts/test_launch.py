@@ -614,6 +614,15 @@ _V1 = "5:cpuset:/other\n4:cpu,cpuacct:/a/b\n0::/\n"
             {"cpu/a/b/cpu.cfs_quota_us": "-1", "cpu/a/b/cpu.cfs_period_us": "100000"},
             8,
         ),
+        # v1 mounted under its controllers' names, with no `cpu` link beside it.
+        (
+            _V1,
+            {
+                "cpu,cpuacct/a/b/cpu.cfs_quota_us": "200000",
+                "cpu,cpuacct/a/b/cpu.cfs_period_us": "100000",
+            },
+            2,
+        ),
         # text that is no quota says nothing.
         (_V2, {"a/b/cpu.max": "many\n"}, 8),
         (_V2, {"a/b/cpu.max": "100000 0\n"}, 8),
