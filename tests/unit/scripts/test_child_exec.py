@@ -301,6 +301,18 @@ def test_a_module_flag_without_a_module_name_is_usage(
     assert child_exec.MODULE_FLAG in capsys.readouterr().err
 
 
+def test_a_module_whose_interpreter_cannot_start_is_usage_naming_both(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def gone(program: str, argv: list[str], env: dict[str, str]) -> None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
+
+    monkeypatch.setattr(child_exec.os, "execve", gone)
+    assert child_exec.main([child_exec.MODULE_FLAG, "tool"]) is ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert sys.executable in err and "tool" in err
+
+
 def test_a_module_gets_its_arguments_and_gives_back_its_own_status(
     tmp_path: Path,
 ) -> None:

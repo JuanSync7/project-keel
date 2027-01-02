@@ -102,7 +102,16 @@ def _start_module(args):
         env = child_env.build_child_env()
     except child_env.ChildEnvError as exc:
         return _no_environment(args[0], exc)
-    os.execve(sys.executable, [sys.executable, "-m"] + args, env)
+    try:
+        os.execve(sys.executable, [sys.executable, "-m"] + args, env)
+    except OSError as exc:
+        return report(
+            ExitCode.USAGE,
+            "child_exec: the interpreter %s cannot be started (%s)"
+            % (sys.executable, exc.strerror),
+            args[0],
+            "run it with a Python that exists",
+        )
     return ExitCode.OK  # unreachable: a successful exec never returns
 
 
