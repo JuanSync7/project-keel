@@ -1512,10 +1512,15 @@ version rather than a bare commit:
   `make verify`, with files to copy. The root `AGENTS.md` falls from 2,314 words to about
   900: it keeps the rules only review holds, says to read no other document before a first
   change, and names the page for each later kind of work. What it dropped is on those
-  pages. `tests/AGENTS.md` is shorter the same way. A project that edited either file, or
-  the steps of `CONTRIBUTING.md`, can meet a conflict there on `copier update`.
+  pages. `tests/AGENTS.md` is shorter the same way. **If you added rules to either
+  file**, `copier update` conflicts there: take the template's side, below `=======`, then
+  add your own rules again under it. Keeping your side leaves the old rules beside the new
+  ones. The upgrade guide gives the commands.
 - **`make new-test` names the test of `_json.py` `test_json.py`,** as the shipped tests do.
   It wrote `test__json.py`.
+- **The steps to add a key to `config/project.json` are in one place,** CONVENTIONS §8. The
+  settings reference said a project owes no row for a setting it adds; that holds for a
+  variable or a flag, and a key needs one, as ADR-K-0038 decides and the gate enforces.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

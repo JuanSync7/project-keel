@@ -3,5 +3,7 @@
   `make verify`, with files to copy. The root `AGENTS.md` falls from 2,314 words to about
   900: it keeps the rules only review holds, says to read no other document before a first
   change, and names the page for each later kind of work. What it dropped is on those
-  pages. `tests/AGENTS.md` is shorter the same way. A project that edited either file, or
-  the steps of `CONTRIBUTING.md`, can meet a conflict there on `copier update`.
+  pages. `tests/AGENTS.md` is shorter the same way. **If you added rules to either
+  file**, `copier update` conflicts there: take the template's side, below `=======`, then
+  add your own rules again under it. Keeping your side leaves the old rules beside the new
+  ones. The upgrade guide gives the commands.

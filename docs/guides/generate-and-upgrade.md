@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2027-01-01
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -869,8 +869,9 @@ The update brings the config/project.json `toolchain` block,
 
 `docs/reference/settings.md` and `docs/reference/features.md` describe what keel ships.
 Your own make target, workflow, script, variable or flag needs no row in either, and
-nothing you put inside a documented setting does. A key no setting row covers is still
-refused, because it is more often a misspelling. If you removed something keel shipped,
+nothing you put inside a documented setting does. Your own key in `config/project.json`
+is different: it needs a row in `settings.md`, because a key no row covers is more often
+a misspelling. CONVENTIONS §8 gives the steps, "To add a key". If you removed something keel shipped,
 delete its row. `docs/adr/keel/K-0038-a-project-owes-no-row-for-what-it-adds.md` is the
 proposed decision.
 
@@ -935,6 +936,21 @@ the top of `ci.yml`. You may meet the change three ways.
    `# keel-adapter: gitlab` line. An update that chooses gitlab leaves the file
    conflicted, yours above copier's `=======` line and keel's below it
    (measured with copier 9.19), so resolve it as you would any conflict.
+
+### The agent rules are shorter
+
+The root `AGENTS.md` and `tests/AGENTS.md` keep what only review holds and name the
+page for the rest, so most of their lines changed. If you edited neither, the update
+replaces them. If you added rules of your own, expect one large conflict:
+
+1. Take the template's side, the lines below `=======`:
+   `git checkout --theirs AGENTS.md`.
+2. Add your own rules again under it. `git show HEAD:AGENTS.md` prints your old file.
+3. `git add AGENTS.md`.
+
+Keeping your side leaves the old rules beside the new ones, and an agent reads both.
+`CONTRIBUTING.md` opens with a new section and its numbered steps are now a table, so
+steps you edited there conflict the same way.
 
 ### The comments in `config/project.json` are one line each
 

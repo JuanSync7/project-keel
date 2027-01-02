@@ -10,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -285,7 +285,7 @@ edit that leaves the decision untouched, and that edit restamps `updated:`.
 | Every guide roster row names its audiences from `doc_drift.audiences`, in that order | `tests/integration/test_doc_drift.py` (`doc_drift.roster`, `audiences`) | gate |
 | The limits guide names every waiver the checkers, the child-process allowlist and the drift test grant, and every exit code of a script `make verify` runs | `tests/integration/test_doc_drift.py` (`doc_drift.limits_guide`, `gate_target`) | gate |
 | The upgrade guide gives every copier task and migration its own row in copier's order, names every exclusion, states the copier version floor, and gives each script's exit codes (template only) | the template's `tests/integration/test_doc_drift_proof.py` (`doc_drift.upgrade_guide`) | gate |
-| The settings reference has one row for each JSON key path, copier question, make variable, environment variable and command-line flag the code reads, and states each literal default as the code holds it; a generated project owes none for what it adds | `tests/integration/test_reference_drift.py` (`doc_drift.settings_reference`) | gate |
+| The settings reference has one row for each JSON key path, copier question, make variable, environment variable and command-line flag the code reads, and states each literal default as the code holds it; of what it adds, a generated project owes one only for a JSON key | `tests/integration/test_reference_drift.py` (`doc_drift.settings_reference`) | gate |
 | The feature catalogue has one row for each feature of a shape the tree declares, each make target's row carries its effect label, and every row states its limits; a generated project owes none for what it adds | `tests/integration/test_reference_drift.py` (`doc_drift.features_reference`) | gate |
 | A tool card's `## Args` table has one row for each flag its script declares, and states each literal default as the script holds it | `tests/integration/test_tool_card_drift.py` | gate |
 | A backticked path that resolves to nothing | `scripts/jobs/review_docs.py` under `make advise` | advisory |

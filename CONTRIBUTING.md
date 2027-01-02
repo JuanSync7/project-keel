@@ -72,7 +72,7 @@ open that section, not the whole file.
 | write more than a small function | Read `docs/guides/python-style.md`. |
 | write a document | Read `docs/guides/doc-style.md`. |
 | plan work of several commits | Read `docs/guides/dev-loops.md`. |
-| add a setting or a feature to keel itself | Add its row to `docs/reference/settings.md` or `docs/reference/features.md` in the same change. A setting is a JSON key, copier question, make variable, environment variable or command-line flag. A feature is a check letter, make target, checker script, copier job, gate test, scripts module another module imports, agent, MCP server, model or runtime adapter, workflow or skill; its row states its limits. `tests/integration/test_reference_drift.py` fails until the row is there. A generated project owes no row for what it adds. |
+| add a setting or a feature to keel itself | Add its row to `docs/reference/settings.md` or `docs/reference/features.md` in the same change. A setting is a JSON key, copier question, make variable, environment variable or command-line flag. A feature is a check letter, make target, checker script, copier job, gate test, scripts module another module imports, agent, MCP server, model or runtime adapter, workflow or skill; its row states its limits. `tests/integration/test_reference_drift.py` fails until the row is there. Of what it adds, a generated project owes a row only for a key in `config/project.json` (§8, "To add a key"). |
 
 When a merge conflicts only on a document's `updated:` date,
 `python3 scripts/jobs/resolve_stamp_conflicts.py` keeps the later one and names

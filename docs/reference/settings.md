@@ -9,7 +9,7 @@ owner: TBD
 summary: Every setting keel reads, with its type, default, valid values, reader, effect, what it is not for, and which projects receive it. The rows are derived-equal to the code by tests/integration/test_reference_drift.py.
 id: docs-reference-settings
 created: 2026-10-09
-updated: 2027-01-01
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -23,8 +23,10 @@ environment variable and each command-line flag. `config/project.json`
 `tests/integration/test_reference_drift.py` fails when a setting the code reads
 has no row, when a row names a setting the code no longer reads, or when a
 literal default here differs from the code's. In a generated project it describes
-what keel shipped: a setting you add needs no row, and a setting's row covers what
-you put inside it. Each section's table has the
+what keel shipped: a variable, flag or make variable you add needs no row, and a
+setting's row covers what you put inside it. A key you add to `config/project.json`
+needs a row, because a key no row covers is more often a misspelling; CONVENTIONS §8,
+"To add a key", gives the steps. Each section's table has the
 same eight columns; the `## Conventions` section at the end says how a key is
 spelled and what the Ships column means.
 

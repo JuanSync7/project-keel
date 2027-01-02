@@ -36,7 +36,7 @@ only while the lock lists its id. This file wins where they differ.
 
 ## Every change
 - **Test first.** The test of `src/<pkg>/<mod>.py` is
-  `tests/unit/<pkg>/test_<mod>.py`. Write that file yourself: `make new-test` makes
+  `tests/unit/<pkg>/test_<mod>.py`, and of `_<mod>.py` the same. Write that file yourself: `make new-test` makes
   it for a person. See it fail for the right reason, make the smallest change that passes, then
   refactor. A public symbol with no test is unfinished.
 - **Write Python to the house pattern.** A module, a test too, opens with a
@@ -72,7 +72,7 @@ only while the lock lists its id. This file wins where they differ.
 | add or change a make target | §7, "Make targets declare their effect" |
 | start a child process | §7, "Child processes get an allowlisted environment" |
 | end a program | `docs/guides/python-style.md` §3; shell, `docs/guides/shell-style.md` §4 |
-| read a setting or a secret | §8 |
+| read or add a setting or a secret | §8 |
 | add a route, a page or an endpoint, or write a requirement | §17, `docs/specs/README.md` |
 | fix a reported bug | [the bug-report path](docs/guides/generic-solution.md#from-a-bug-report-to-a-class-fix); review alone holds its search, scope and repair |
 | plan work of more than one edit | `docs/guides/dev-loops.md` |
