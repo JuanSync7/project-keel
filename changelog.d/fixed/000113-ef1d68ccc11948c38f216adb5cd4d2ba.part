@@ -1,10 +1,13 @@
 - **A git that never answers no longer holds a hook or a `copier update` for ever.**
-  `scripts/project_python.py`, which starts the hooks, and the migrations
+  `scripts/project_python.py`, which starts the hooks, and the jobs
   `keep_edited_retired.py`, `declare_no_app.py`, `resolve_stamp_conflicts.py` and
-  `finish_update.py` ran git with no limit. Each call ends after
-  `structure.git_timeout_seconds`, 300 unless the project sets it, and the command
-  exits 2 naming the git command, the key and the next step. That includes
-  `finish_update.py`'s clone of the template: raise the key if yours takes longer.
-  A stopped merge of an edited file puts your text back at its old name. A stopped
-  `git add` can leave `.git/index.lock`, and the message says to remove it.
-  `git_tree.run_git` is the shared call, and a stopped git raises `GitTimedOutError`.
+  `finish_update.py` ran git with no limit. Each call they make may take
+  `structure.git_timeout_seconds`, 300 unless the project sets it. The limit is per
+  call, so a job that makes many can run longer. Past it the command exits 2 and
+  names the key and the next step; an edited file the update was carrying to a new
+  name stays in HEAD, and a rerun carries it. Raise the key if `finish_update.py`'s
+  clone of your template takes longer. On a host with `/proc` the programs that clone
+  started end with it. A stopped `git add` can leave `.git/index.lock`, and the
+  message says to remove it. A git that another program starts (the secret scanner,
+  copier, a make recipe) is not held to this limit. `git_tree.run_git` is the shared
+  call, and a stopped git raises `GitTimedOutError`.
