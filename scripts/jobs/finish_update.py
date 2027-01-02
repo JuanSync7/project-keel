@@ -33,7 +33,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
@@ -202,14 +201,21 @@ def _jinja():
     return jinja2
 
 
-def _run_git(argv, cwd, what):
-    """git's stdout (bytes) for *argv* at *cwd*; FinishError naming *what*."""
+def _run_git(argv, cwd, what, refused=None, *, helpers=False):
+    """git's stdout (bytes) for *argv* at *cwd*; FinishError naming *what*, or
+    *refused* when git ran and said no. *helpers* is git_tree.run_git's. Its
+    two writes, the clone and the checkout, go to a scratch directory `finish`
+    removes, so one stopped at the time limit leaves nothing in the project."""
     try:
-        env = child_env.build_child_env()
-        proc = subprocess.run(
-            argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env
-        )
-    except (OSError, child_env.ChildEnvError) as e:
+        proc = git_tree.run_git(cwd, argv, helpers=helpers)
+    except git_tree.GitTimedOutError as e:
+        # An ssh address holds an @, for which `shown` would hide the whole reason.
+        raise FinishError("%s: %s: %s" % (what, e.summary, e.stderr)) from e
+    except (
+        git_tree.NoGitError,
+        git_tree.GitFailedError,
+        child_env.ChildEnvError,
+    ) as e:
         raise FinishError(
             "%s: %s" % (what, config_loader.shown(str(e), bare=True))
         ) from e
@@ -219,7 +225,9 @@ def _run_git(argv, cwd, what):
             (line for line in err if line.lstrip().startswith(("fatal:", "error:"))),
             err[-1] if err else "git failed",
         )
-        raise FinishError("%s: %s" % (what, config_loader.shown(reason, bare=True)))
+        raise FinishError(
+            "%s: %s" % (refused or what, config_loader.shown(reason, bare=True))
+        )
     return proc.stdout
 
 
@@ -334,10 +342,13 @@ def checkout(source, commit, dest):
         ["git", "clone", "--quiet", "--no-checkout", source, dest],
         None,
         "cloning the template %s" % config_loader.shown(source, bare=True),
+        helpers=True,
     )
     _run_git(
         ["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", commit],
         dest,
+        "checking out %s of the template %s"
+        % (commit, config_loader.shown(source, bare=True)),
         "the template %s has no commit %s; pass --template a clone that holds it"
         % (config_loader.shown(source, bare=True), commit),
     )
