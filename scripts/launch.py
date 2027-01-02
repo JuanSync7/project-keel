@@ -65,7 +65,7 @@ import subprocess
 import sys
 import time
 import uuid
-from typing import NamedTuple
+from typing import NamedTuple, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -1394,7 +1394,7 @@ def _unsafe_state(root, cfg, loaded=None):
     return None
 
 
-def _file_text(path):
+def _file_text(path: str) -> str:
     """The text of the file at *path*, or none when it cannot be read."""
     try:
         with open(path, encoding="utf-8") as fh:
@@ -1403,7 +1403,7 @@ def _file_text(path):
         return ""
 
 
-def _quota(folder):
+def _quota(folder: str) -> Optional[int]:
     """The cpus the cgroup at *folder* may use, a part of one counting as one, or
     None when it has no quota. cgroup v2 writes `quota period`, v1 a file for each."""
     words = _file_text(os.path.join(folder, "cpu.max")).split() or [
@@ -1416,7 +1416,7 @@ def _quota(folder):
     return -(-quota // period) if period else None
 
 
-def _affinity():
+def _affinity() -> Tuple[Optional[int], str]:
     """(the cpus this process may be scheduled on, what says so); the count is None
     when the host does not say."""
     try:
@@ -1425,7 +1425,9 @@ def _affinity():
         return os.cpu_count(), "host"
 
 
-def usable_cpus(mount="/sys/fs/cgroup", own="/proc/self/cgroup"):
+def usable_cpus(
+    mount: str = "/sys/fs/cgroup", own: str = "/proc/self/cgroup"
+) -> Tuple[Optional[int], str]:
     """(the cpus this process may use, what set that number): the smallest of its
     affinity, what Python was told and the CPU quota of its cgroup and of each one
     above. A container's quota leaves the host's CPUs in the affinity. The count is
@@ -1444,7 +1446,7 @@ def usable_cpus(mount="/sys/fs/cgroup", own="/proc/self/cgroup"):
             quota = _quota(os.path.join(base, *parts[:depth]))
             if quota:
                 limits.append((quota, "cgroup quota"))
-    known = [limit for limit in limits if limit[0]]
+    known = [(count, name) for count, name in limits if count]
     if not known:
         return None, "the host does not say how many CPUs it has"
     count, name = min(known, key=lambda limit: limit[0])

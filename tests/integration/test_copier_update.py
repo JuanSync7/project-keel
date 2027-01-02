@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -691,7 +692,7 @@ def ci_rechosen(tmp_path_factory):
             _git("commit", "--quiet", "-m", "update", cwd=project)
         return record
 
-    def moved():
+    def moved() -> dict[str, Any]:
         project = work / "moved"
         generate(project, "github")
         stages = {"generated github": state(project)}
@@ -704,7 +705,7 @@ def ci_rechosen(tmp_path_factory):
             stages[stage] = state(project)
         return stages
 
-    def owned():
+    def owned() -> tuple[Any, bytes]:
         project = work / "owned"
         generate(project, "both")
         (project / ".gitlab-ci.yml").write_bytes(_OWN_GITLAB)
@@ -824,10 +825,10 @@ def ci_declined(tmp_path_factory):
     mp.setenv("COPIER_CACHE_DIR", str(work / "copier-cache"))
     paths = ci_adapters.pipeline(_ROOT)["adapters"]
 
-    def before_the_marker():
+    def before_the_marker() -> str:
         # Older than the ci_pipeline question too: a project generated there has
         # neither.
-        added = _git(
+        added: str = _git(
             "log",
             "--reverse",
             "--format=%H",
@@ -839,7 +840,7 @@ def ci_declined(tmp_path_factory):
         ).split()[0]
         return added + "^"
 
-    def make(answer, kind):
+    def make(answer: str, kind: str) -> tuple[Any, ...]:
         start, ref = _DECLINED[(answer, kind)]
         project = work / ("%s-%s" % (answer, kind))
         data = {"project_name": "demo_proj", "frontend_stack": "none"}

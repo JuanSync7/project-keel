@@ -60,7 +60,7 @@ def deal(cases, split, of):
     return share
 
 
-def split_modules():
+def split_modules() -> set[str]:
     """The modules dealt out case by case: each has cases that take minutes."""
     key = ("tests", "ship_set")
     rows = config_loader.rows(key)

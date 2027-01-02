@@ -173,7 +173,7 @@ def test_the_deal_keeps_a_module_whole_and_splits_a_renderer_by_its_fixtures():
     assert suite_shards.deal(light + held, {"ship.py"}, 1) == [1] * 5
 
 
-def test_the_longest_modules_are_dealt_out_case_by_case():
+def test_the_longest_modules_are_dealt_out_case_by_case() -> None:
     """One case of the sweep of make targets runs the whole unit tier, so that module
     in one share would hold the share back with every other target behind it."""
     assert all((_ROOT / name).is_file() for name in suite_shards._BY_CASE)
@@ -187,7 +187,9 @@ def test_the_longest_modules_are_dealt_out_case_by_case():
     assert target[:-1] in sweep._cases(_ROOT)
 
 
-def test_a_share_starts_the_case_that_runs_every_unit_test_first(monkeypatch):
+def test_a_share_starts_the_case_that_runs_every_unit_test_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Where it falls in file order changes with every test added, and begun late it
     alone would set the share's time."""
     path, case = suite_shards._FIRST.split("::")

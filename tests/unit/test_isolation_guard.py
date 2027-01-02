@@ -917,14 +917,16 @@ def test_the_worker_count_is_the_configured_one(tmp_path, count):
 
 
 @pytest.mark.parametrize("cpus", [1, 2, 4, 8, 16])
-def test_auto_is_one_worker_for_each_cpu_the_run_may_use(tmp_path, cpus):
+def test_auto_is_one_worker_for_each_cpu_the_run_may_use(
+    tmp_path: Path, cpus: int
+) -> None:
     root = _workers_config(tmp_path, workers="auto")
     got, why = ig.worker_count(root, {}, lambda: (cpus, "the reason"))
     assert got == cpus
     assert why == "tests.workers is auto: the reason"
 
 
-def test_auto_on_a_host_that_counts_no_cpu_is_one_worker(tmp_path):
+def test_auto_on_a_host_that_counts_no_cpu_is_one_worker(tmp_path: Path) -> None:
     root = _workers_config(tmp_path, workers="auto")
     assert ig.worker_count(root, {}, lambda: (None, "unknown"))[0] == 1
 
@@ -933,8 +935,8 @@ def test_auto_on_a_host_that_counts_no_cpu_is_one_worker(tmp_path):
     "cpus, outer, count", [(4, "4", 2), (8, "4", 2), (16, "4", 4), (1, "1", 1)]
 )
 def test_auto_in_a_suite_a_test_started_takes_a_share_of_the_cpus(
-    tmp_path, cpus, outer, count
-):
+    tmp_path: Path, cpus: int, outer: str, count: int
+) -> None:
     """pytest-xdist gives each worker, and so each suite a test starts, the
     number of workers beside it."""
     root = _workers_config(tmp_path, workers="auto")
@@ -945,14 +947,14 @@ def test_auto_in_a_suite_a_test_started_takes_a_share_of_the_cpus(
 
 
 def test_a_child_started_through_the_allowlist_learns_of_the_workers_beside_it(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("PYTEST_XDIST_WORKER_COUNT", "4")
     root = _workers_config(tmp_path, workers="auto")
     assert ig.worker_count(root, build_child_env(), lambda: (16, ""))[0] == 4
 
 
-def test_a_number_holds_in_a_suite_a_test_started(tmp_path):
+def test_a_number_holds_in_a_suite_a_test_started(tmp_path: Path) -> None:
     root = _workers_config(tmp_path, workers=3)
     environ = {"PYTEST_XDIST_WORKER_COUNT": "4"}
     assert ig.worker_count(root, environ, lambda: (8, ""))[0] == 3

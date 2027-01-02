@@ -542,7 +542,13 @@ def test_placeholder_uses_only_the_record_read_under_lock(
 # --- the cpus this process may use ------------------------------------------
 
 
-def _host(tmp_path, monkeypatch, affinity, own="", files=()):
+def _host(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    affinity: int,
+    own: str = "",
+    files: dict[str, str] | None = None,
+) -> tuple[int | None, str]:
     """A host whose affinity is *affinity*, with the cgroup *files* ({path below the
     cgroup mount: text}) and *own* as /proc/self/cgroup."""
     monkeypatch.setattr(
@@ -553,15 +559,18 @@ def _host(tmp_path, monkeypatch, affinity, own="", files=()):
     record.write_text(own, encoding="utf-8")
     mount = tmp_path / "cgroup"
     mount.mkdir()
-    for rel, text in dict(files).items():
+    for rel, text in (files or {}).items():
         path = mount / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    return launch.usable_cpus(str(mount), str(record))
+    found: tuple[int | None, str] = launch.usable_cpus(str(mount), str(record))
+    return found
 
 
 @pytest.mark.parametrize("cpus", [1, 2, 4, 8, 16])
-def test_without_a_quota_the_affinity_is_the_count(tmp_path, monkeypatch, cpus):
+def test_without_a_quota_the_affinity_is_the_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cpus: int
+) -> None:
     got, why = _host(tmp_path, monkeypatch, cpus, "0::/\n")
     assert got == cpus
     assert "affinity" in why
@@ -611,14 +620,22 @@ _V1 = "5:cpuset:/other\n4:cpu,cpuacct:/a/b\n0::/\n"
         ("", {}, 8),
     ],
 )
-def test_a_cgroup_quota_lowers_the_count(tmp_path, monkeypatch, own, files, count):
+def test_a_cgroup_quota_lowers_the_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    own: str,
+    files: dict[str, str],
+    count: int,
+) -> None:
     got, why = _host(tmp_path, monkeypatch, 8, own, files)
     assert got == count
     assert ("quota" in why) is (count < 8)
 
 
 @pytest.mark.skipif(sys.version_info < (3, 13), reason="Python 3.13 reads it first")
-def test_python_told_of_fewer_cpus_lowers_the_count(tmp_path, monkeypatch):
+def test_python_told_of_fewer_cpus_lowers_the_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """PYTHON_CPU_COUNT, which Python 3.13 answers os.process_cpu_count with."""
     _host(tmp_path, monkeypatch, 8)
     monkeypatch.setattr(launch.os, "process_cpu_count", lambda: 3, raising=False)
@@ -627,8 +644,8 @@ def test_python_told_of_fewer_cpus_lowers_the_count(tmp_path, monkeypatch):
 
 
 def test_a_host_without_affinity_or_cgroups_falls_back_to_its_cpu_count(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delattr(launch.os, "sched_getaffinity", raising=False)
     monkeypatch.setattr(launch.os, "process_cpu_count", lambda: None, raising=False)
     monkeypatch.setattr(launch.os, "cpu_count", lambda: 6)

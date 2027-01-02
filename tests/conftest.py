@@ -384,7 +384,7 @@ def _say(config, message):
 # unable to judge its tests, which fails the run rather than passing it.
 _USAGE = "isolation_usage"
 _LOST = []
-_WORKERS = []
+_WORKERS: list[tuple[int, str]] = []
 
 
 @pytest.hookimpl(optionalhook=True)

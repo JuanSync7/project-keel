@@ -279,15 +279,17 @@ def _in_git(root):
 
 
 @pytest.fixture
-def clone(tmp_path):
+def clone(tmp_path: Path) -> Path:
     """This case's own copy of the tree, so no target's verdict rests on what
     another one left in it, whichever worker or machine ran that one."""
     if shutil.which("git") is None or not _in_git(_ROOT):
         pytest.skip("cannot prove a read-only run without git")
-    return hermetic_git.clone_including_worktree(_ROOT, tmp_path / "repo", tmp_path)
+    repo = tmp_path / "repo"
+    hermetic_git.clone_including_worktree(_ROOT, repo, tmp_path)
+    return repo
 
 
-def _cases(root):
+def _cases(root: Path) -> list[str | None]:
     """One case for each [local] target not skipped, by name, so that workers and
     machines share them. None, a project's one case, is every target its record does
     not settle: a few short ones, and reading which would slow each collection."""
@@ -297,7 +299,7 @@ def _cases(root):
     return [target for target in _local_targets(root) if target not in skip]
 
 
-def _others(root, target, settled):
+def _others(root: Path, target: str | None, settled: set[str]) -> set[str]:
     """What the case of *target* leaves out of the sweep of *root*."""
     if target is None:
         return settled
@@ -305,7 +307,9 @@ def _others(root, target, settled):
 
 
 @pytest.mark.parametrize("target", _cases(_ROOT), ids=lambda t: t or "changed-targets")
-def test_every_local_target_leaves_the_tree_as_it_found_it(clone, tmp_path, target):
+def test_every_local_target_leaves_the_tree_as_it_found_it(
+    clone: Path, tmp_path: Path, target: str | None
+) -> None:
     settled, reasons = _as_shipped(clone)
     carried = [f for f in hermetic_git.untracked_files(_ROOT) if f[-1] != "/"]
     ran, failures, _skipped = _sweep(
@@ -338,7 +342,7 @@ def test_every_local_target_leaves_the_tree_as_it_found_it(clone, tmp_path, targ
     assert failures == [], json.dumps(failures, indent=2)
 
 
-def test_every_local_target_is_a_case_or_a_named_skip():
+def test_every_local_target_is_a_case_or_a_named_skip() -> None:
     """Read from the sweep's own parameters, so a list that lost a target, or an
     empty one, which pytest would report as a skip, is red."""
     (mark,) = [
