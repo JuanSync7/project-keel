@@ -344,3 +344,21 @@ def test_git_metadata_preserves_filesystem_bytes(
     root.rename(renamed)
     monkeypatch.chdir(renamed)
     assert project_python._git("rev-parse", "--show-toplevel") == str(renamed)
+
+
+@pytest.mark.parametrize("word", ["--show-toplevel", "--git-common-dir"])
+def test_a_git_that_never_answers_is_ended_with_the_next_step(
+    project, tmp_path, monkeypatch, capsys, word
+):
+    """Every hook starts through this launcher, so a hung git held them all."""
+    root, _ = project
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, word))
+    monkeypatch.setattr(config_loader, "git_timeout_seconds", lambda checkout: 3.0)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    message = capsys.readouterr().err
+    assert "project_python: git did not answer in time (USAGE)" in message
+    assert str(root) in message
+    assert "git was still running after 3 seconds and was stopped" in message
+    assert "raise structure.git_timeout_seconds in config/project.json" in message
+    assert "no work tree" not in message
