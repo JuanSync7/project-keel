@@ -44,10 +44,12 @@ from scripts.resource_limits import ChildSession
 
 __all__ = [
     "APP_KINDS",
+    "SECONDS_TEXT",
     "LiveServerError",
     "free_port",
     "live_server",
     "app_routes",
+    "is_seconds",
     "load_apps_config",
     "load_e2e_config",
     "load_mcp_config",
@@ -64,7 +66,7 @@ _SERVER = "server"
 _APPS = "apps"
 _REST = "rest"
 # The server keys and the type each must hold. A bool is an int to isinstance,
-# so numbers are checked with _is_number, which refuses it.
+# so numbers are checked with is_seconds, which refuses it.
 _SERVER_STRINGS = ("app", "host", "probe_path")
 _SERVER_NUMBERS = (
     "probe_interval_s",
@@ -85,8 +87,17 @@ class LiveServerError(Exception):
     """The server could not be configured, started or made ready."""
 
 
-def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+# What is_seconds accepts, for a refusal.
+SECONDS_TEXT = "a positive number of seconds, at most %d" % config_loader.MOST_SECONDS
+
+
+def is_seconds(value):
+    """True for a number of seconds every wait a test makes on it takes."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 0 < value <= config_loader.MOST_SECONDS
+    )
 
 
 def _configured(root, *keys):
@@ -122,9 +133,9 @@ def load_server_config(root):
                 "%s: `%s.%s` must be a non-empty string" % (_MANIFEST, where, key)
             )
     for key in _SERVER_NUMBERS:
-        if not _is_number(server.get(key)) or server[key] <= 0:
+        if not is_seconds(server.get(key)):
             raise LiveServerError(
-                "%s: `%s.%s` must be a positive number" % (_MANIFEST, where, key)
+                "%s: `%s.%s` must be %s" % (_MANIFEST, where, key, SECONDS_TEXT)
             )
     try:
         loopback = ipaddress.ip_address(server["host"]).is_loopback
@@ -208,9 +219,9 @@ def load_mcp_config(root):
     """(`e2e.list_timeout_s`, `e2e.mcp_env`) checked; an error names the key."""
     block, _manifest = load_e2e_config(root)
     timeout = block.get("list_timeout_s")
-    if not _is_number(timeout) or timeout <= 0:
+    if not is_seconds(timeout):
         raise LiveServerError(
-            "%s: `%s.list_timeout_s` must be a positive number" % (_MANIFEST, _BLOCK)
+            "%s: `%s.list_timeout_s` must be %s" % (_MANIFEST, _BLOCK, SECONDS_TEXT)
         )
     env = block.get("mcp_env")
     if not isinstance(env, dict) or not all(

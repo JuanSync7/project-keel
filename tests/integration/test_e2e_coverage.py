@@ -272,7 +272,7 @@ def derive_openapi(root, rest_dir, e2e):
     errors = route_form_errors(root, rest_dir)
     if errors:
         raise GateError("\n".join(errors))
-    timeout = _expect_number(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
+    timeout = _expect_seconds(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
     try:
         walk = live_server.rest_routes(str(root), str(rest_dir), timeout)
     except live_server.LiveServerError as exc:
@@ -390,7 +390,7 @@ def _derive_fastapi_openapi_app(root, name, entry, e2e):
     errors = route_form_errors(root, directory)
     if errors:
         raise GateError("\n".join(errors))
-    timeout = _expect_number(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
+    timeout = _expect_seconds(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
     try:
         walk = live_server.app_routes(
             str(root),
@@ -422,10 +422,11 @@ _APP_DERIVERS = {"fastapi-openapi": _derive_fastapi_openapi_app}
 _APP_DEPENDENCY = {"fastapi-openapi": ("fastapi", "transport")}
 
 
-def _expect_number(value, key):
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+def _expect_seconds(value, key):
+    if not live_server.is_seconds(value):
         raise GateError(
-            "%s: `%s` must be a positive number, not %r" % (_MANIFEST, key, value)
+            "%s: `%s` must be %s, not %r"
+            % (_MANIFEST, key, live_server.SECONDS_TEXT, value)
         )
     return value
 
@@ -446,7 +447,7 @@ def _mcp_servers(mcp_dir):
 def derive_mcp(root, mcp_dir, e2e):
     """`mcp <serverInfo.name>/<tool>` for every tool each server lists when
     asked over its own stdio."""
-    timeout = _expect_number(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
+    timeout = _expect_seconds(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
     extra = _expect(e2e.get("mcp_env"), dict, "e2e.mcp_env")
     messages = [
         {

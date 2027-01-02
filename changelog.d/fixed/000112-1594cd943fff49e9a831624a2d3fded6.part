@@ -1,0 +1,12 @@
+- **A time limit the loader accepts is one its reader can wait for.** Most keys in
+  seconds of `scripts/config_loader.py` `KEYS` stopped near 9.2e9 seconds, but a
+  wait on a child's pipes raises `OverflowError` from 2147484, and on Python 3.10 to
+  3.12 a socket limit of 4294968 ended after less than a second. Each such key, the
+  `timeout` of `run_bounded` and the limits under `e2e` accept at most 2073600
+  seconds (24 days), `canary.step_timeout_minutes` at most 34560 minutes.
+  `layers.frontend.journey.server_timeout_ms` had no limit and ended at once from
+  2147483648; each shipped `playwright.config.ts` accepts at most 2073600000. A
+  project that holds a larger value is refused, and the line names the key.
+  `structure.git_timeout_seconds` takes the 24 days in place of its week.
+  `make_targets.gate_timeout_seconds` and `make_targets.refresh_timeout_seconds`
+  keep their week, and `make_targets.gate_stop_grace_seconds` its hour.

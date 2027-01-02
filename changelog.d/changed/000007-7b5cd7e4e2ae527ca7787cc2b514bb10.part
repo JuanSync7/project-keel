@@ -8,4 +8,4 @@
   never left unbounded; an empty map is refused, and a refusal names each
   adapter it refuses. Every seconds key, these and
   `tests.child_timeout_seconds` and `transports.serve.shutdown_grace_seconds`,
-  stops at `threading.TIMEOUT_MAX`, past which a thread wait overflows.
+  stops at 2073600 (24 days), which every kind of wait takes.

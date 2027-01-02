@@ -852,6 +852,9 @@ def test_mcp_derivation_asks_each_server_over_stdio_and_times_out_closed(tmp_pat
     with pytest.raises(GateError) as caught:
         derive_mcp(root, servers, dict(e2e, list_timeout_s=1))
     assert "e2e.list_timeout_s" in str(caught.value), str(caught.value)
+    with pytest.raises(GateError, match="e2e.list_timeout_s` must be"):
+        # The first number of seconds a wait on a child's pipes overflows on.
+        derive_mcp(root, servers, dict(e2e, list_timeout_s=2147484))
     pid = int((servers / "hang.py.pid").read_text(encoding="utf-8"))
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)  # killed with its group, and reaped
