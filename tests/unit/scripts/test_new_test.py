@@ -39,8 +39,8 @@ def _source(root, path="src/backend/nested/widgets.py"):
     ],
 )
 def test_scaffold_mirrors_a_source_module_and_fails_until_implemented(
-    tmp_path, module, mirror
-):
+    tmp_path: Path, module: str, mirror: str
+) -> None:
     source = _source(tmp_path, "src/backend/nested/" + module + ".py")
     assert (
         new_test.main([str(source.relative_to(tmp_path))], root=tmp_path) == ExitCode.OK
@@ -201,8 +201,8 @@ def _collect(root):
     ],
 )
 def test_duplicate_flat_module_is_refused_before_any_write(
-    tmp_path, capsys, module, mirror
-):
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], module: str, mirror: str
+) -> None:
     first = "src/backend/" + module + ".py"
     second = "src/backend/agent_surface/" + module + ".py"
     _source(tmp_path, first)

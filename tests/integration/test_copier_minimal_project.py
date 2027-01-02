@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -119,7 +120,9 @@ def test_a_minimal_project_stays_under_its_recorded_size(made):
     assert len(files) <= _MAX_FILES and lines <= _MAX_LINES, remedy
 
 
-def test_the_rules_loaded_for_a_first_change_stay_short(made):
+def test_the_rules_loaded_for_a_first_change_stay_short(
+    made: tuple[Path, Path, dict[str, str]],
+) -> None:
     """An agent loads the AGENTS.md of each directory it writes in and of every
     directory above it. What a document orders read beyond those is review's: only
     its wording says so."""
@@ -279,7 +282,7 @@ def test_the_projects_own_structure_checks_run_every_target_that_reaches_them(pr
     assert "check-docs" in found and "check-python" not in found
 
 
-def _passes_the_gates(project, names, tests):
+def _passes_the_gates(project: Path, names: Sequence[str], tests: list[str]) -> None:
     """Structure, lint and format on *names*, and the *tests*, in the project."""
     env = build_child_env(root=str(project), extra={"PYTHONPATH": "src:."})
     for argv in (
@@ -313,7 +316,7 @@ def test_the_readmes_own_route_passes_the_gates_as_pasted(project):
     _passes_the_gates(project, names, tests)
 
 
-def test_the_first_change_passes_the_gates_as_pasted(project):
+def test_the_first_change_passes_the_gates_as_pasted(project: Path) -> None:
     """CONTRIBUTING.md says its first section is all a first commit needs, so the
     files and the subject it shows must be enough."""
     text = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
