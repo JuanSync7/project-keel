@@ -131,6 +131,30 @@ def test_make_new_pins_the_template_revision_it_generates_from():
     )
 
 
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_make_new_starts_copier_under_the_child_environment_allowlist(
+    tmp_path: Path,
+) -> None:
+    """The recipe line itself runs, with a stand-in for copier: a variable nobody
+    declared, which may be a credential, never reaches copier or a template task."""
+    (tmp_path / "copier.py").write_text(
+        "import os, sys\n"
+        "print(sys.argv[1], os.environ.get('KEEL_TEST_NOT_ALLOWLISTED', 'unset'))\n",
+        encoding="utf-8",
+    )
+    for name in ("scripts", "config"):
+        (tmp_path / name).symlink_to(_ROOT / name, target_is_directory=True)
+    argv = shlex.split(_recipe_line(_make_n_new(PY=sys.executable), "--vcs-ref"))
+    run = subprocess.run(
+        argv,
+        cwd=str(tmp_path),
+        env=build_child_env(extra={"KEEL_TEST_NOT_ALLOWLISTED": "leaked"}),
+        capture_output=True,
+        text=True,
+    )
+    assert (run.returncode, run.stdout) == (0, "copy unset\n"), run.stderr
+
+
 @pytest.mark.skipif(
     shutil.which("make") is None or shutil.which("git") is None,
     reason="needs make and git",

@@ -2814,6 +2814,12 @@ version rather than a bare commit:
   into the project. An older copier now stops with its own message; run
   `pipx upgrade copier`. The weekly canary runs the generation and update tests on
   exactly this version.
+- **`make new` hands copier only the variables the project allows.** The recipe
+  started copier with your whole shell environment, and copier passes it to the
+  template's tasks, so a credential in the shell reached all of them. The recipe now
+  starts it through `scripts/child_exec.py --module`, which applies
+  `config/project.json` `child_env`. `COPIER_SETTINGS_PATH` or an SSH agent no longer
+  reaches copier there; `copier copy` run by hand is unchanged.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

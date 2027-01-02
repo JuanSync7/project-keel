@@ -8,7 +8,8 @@ summary: Tests the small program that restarts a shell script with only the allo
 The file is started by its path, never by a search of PATH, under the interpreter its
 first line names, so the execute bit does not matter. A marker exported by the parent
 does not skip the restart. A broken allowlist is CONFIG; a missing or unreadable program
-is USAGE.
+is USAGE. `--module` starts a Python module the same way, for a make recipe that runs a
+Python tool.
 """
 
 import errno
@@ -275,3 +276,49 @@ def test_a_script_without_the_execute_bit_reruns_when_handed_to_a_shell(tmp_path
     script.chmod(0o644)
     r = _run(["sh", script], {_OUTSIDE: "leaked"})
     assert (r.returncode, r.stdout) == (0, "body outside=unset\n"), r.stderr
+
+
+def test_a_module_runs_under_this_interpreter_and_the_allowlist(
+    execed: list[tuple[str, list[str], dict[str, str]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(_OUTSIDE, "1")
+    with pytest.raises(_Execed):
+        child_exec.main([child_exec.MODULE_FLAG, "tool", "copy", "a b", "--flag"])
+    [(program, argv, env)] = execed
+    assert program == sys.executable
+    assert argv == [sys.executable, "-m", "tool", "copy", "a b", "--flag"]
+    assert _OUTSIDE not in env and env["PATH"] == os.environ["PATH"]
+
+
+@pytest.mark.parametrize("name", [None, "", "-c", "--version"])
+def test_a_module_flag_without_a_module_name_is_usage(
+    execed: list[object], capsys: pytest.CaptureFixture[str], name: str | None
+) -> None:
+    args = [child_exec.MODULE_FLAG] + ([] if name is None else [name])
+    assert child_exec.main(args) is ExitCode.USAGE
+    assert execed == []
+    assert child_exec.MODULE_FLAG in capsys.readouterr().err
+
+
+def test_a_module_gets_its_arguments_and_gives_back_its_own_status(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "probe_tool.py").write_text(
+        "import os, sys\n"
+        "print(sys.argv[1:], os.environ.get(%r, 'unset'))\n"
+        "sys.exit(7)\n" % _OUTSIDE,
+        encoding="utf-8",
+    )
+    r = _run(
+        [
+            sys.executable,
+            _ROOT / "scripts" / "child_exec.py",
+            child_exec.MODULE_FLAG,
+            "probe_tool",
+            "a b",
+        ],
+        {_OUTSIDE: "leaked"},
+        cwd=str(tmp_path),
+    )
+    assert (r.returncode, r.stdout) == (7, "['a b'] unset\n"), r.stderr

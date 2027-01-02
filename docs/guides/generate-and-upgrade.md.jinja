@@ -275,8 +275,10 @@ each twin to its plain file:
 
 In a checkout of keel, `make new DEST=../my-project` runs the same `copier copy`
 against the checkout. `VCS_REF` picks the commit and defaults to `HEAD`. It
-resolves a relative `DEST` from the template checkout folder. It
-refuses, with exit 2:
+resolves a relative `DEST` from the template checkout folder. Copier and the
+template's tasks get only the variables `config/project.json` `child_env` admits,
+so a credential in your shell does not reach them; `COPIER_SETTINGS_PATH` or an
+SSH agent does not either. It refuses, with exit 2:
 
 - without `DEST` (it prints the usage line);
 - when the checkout is not a git checkout, because copier would record no
