@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -644,10 +645,10 @@ def test_checkout_source_refusal_hides_credentials(monkeypatch, capsys, step):
     job = _module()
     source = "https://user:sample-token@example.invalid/template.git"
 
-    def failed_git(argv, cwd, what):
+    def failed_git(argv, cwd, what, refused="", **options):
         if argv[1] == "clone" and step == "checkout":
             return b""
-        raise job.FinishError(what)
+        raise job.FinishError(what + refused)
 
     monkeypatch.setattr(job, "_run_git", failed_git)
     monkeypatch.setattr(
@@ -813,3 +814,43 @@ def test_a_template_clone_that_never_answers_is_ended(
     assert "run this command again" in text
     assert _state(project) == before
     scratch.rmdir()  # refused when a checkout was left in it
+
+
+def test_a_checkout_that_never_answers_is_not_a_missing_commit(tmp_path, monkeypatch):
+    job = _module()
+    template, _, _ = _make(tmp_path)
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "checkout"))
+    monkeypatch.setattr(job.config_loader, "git_timeout_seconds", lambda root: 3.0)
+    with pytest.raises(job.FinishError) as caught:
+        job.checkout(str(template), "v2", str(tmp_path / "scratch"))
+    text = str(caught.value)
+    assert text.startswith("checking out v2 of the template %s: git was" % template)
+    assert "raise structure.git_timeout_seconds in config/project.json" in text
+    assert "has no commit" not in text
+
+
+def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch):
+    """A network helper outlived git, with the address in its arguments."""
+    job = _module()
+    template, _, _ = _make(tmp_path)
+    pids = tmp_path / "pids"
+    # A helper with a helper of its own, as `git remote-http` has.
+    helper = '(sleep 41 & echo $! >> "%s"; wait) & echo $! >> "%s"' % (pids, pids)
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "clone", helper))
+    monkeypatch.setattr(job.config_loader, "git_timeout_seconds", lambda root: 3.0)
+    with pytest.raises(job.FinishError, match="git was still running"):
+        job.checkout(str(template), "v2", str(tmp_path / "scratch"))
+    started = [int(pid) for pid in pids.read_text().split()]
+    assert len(started) == 2
+    deadline = time.monotonic() + 10  # init reaps them in its own time
+    while any(_runs(pid) for pid in started) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not [pid for pid in started if _runs(pid)]
+
+
+def _runs(pid):
+    try:
+        stat = Path("/proc/%d/stat" % pid).read_text()
+    except FileNotFoundError:
+        return False
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
