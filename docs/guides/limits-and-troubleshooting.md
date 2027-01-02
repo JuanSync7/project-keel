@@ -277,6 +277,14 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   backend may still ship it when it sits inside a package the project ships.
   Declare only a tree you do not ship. The key does not reach mypy, and ruff
   skips a git-ignored path by its own default, so neither tool reads the key.
+- **Python in a directory the project adds.** A top-level directory declared in
+  `config/project.json` `structure.extra_toplevel`, the
+  `structure.project_checks` one included, is not one of the code roots
+  (`CODE_ROOTS` in `scripts/check_structure.py`). `make verify` therefore does
+  not lint, format-check or type-check Python there, and check_C, check_D,
+  check_E and check_O do not read it. The ruff commit hooks do judge a file
+  there when a commit changes it. Code every gate must judge belongs in a
+  code root.
 - **check_D's scope.** check_D flags an import of any module whose name has a
   leading-underscore segment, so it also flags the stdlib `_thread`, the
   `_pytest` internals and a package importing its own private module by its

@@ -2820,6 +2820,11 @@ version rather than a bare commit:
   starts it through `scripts/child_exec.py --module`, which applies
   `config/project.json` `child_env`. `COPIER_SETTINGS_PATH` or an SSH agent no longer
   reaches copier there; `copier copy` run by hand is unchanged.
+- **The limits guide says what does not judge Python in a directory you add.**
+  `make verify` does not lint, type-check or read a header in a top-level
+  directory declared in `structure.extra_toplevel`. Nothing said so.
+  `docs/guides/limits-and-troubleshooting.md` now does, and names what still
+  reads such a file.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
