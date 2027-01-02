@@ -865,12 +865,13 @@ The update brings the config/project.json `toolchain` block,
 ### What you add owes no row, heading or trigger
 
 `docs/reference/settings.md` and `docs/reference/features.md` describe what keel ships.
-Your own make target, workflow, script, variable or flag needs no row in either, and
-nothing you put inside a documented setting does. Your own key in `config/project.json`
-is different: it needs a row in `settings.md`, because a key no row covers is more often
-a misspelling. CONVENTIONS §8 gives the steps, "To add a key". If you removed something keel shipped,
-delete its row. `docs/adr/keel/K-0038-a-project-owes-no-row-for-what-it-adds.md` is the
-proposed decision.
+Your own make target, workflow, script or flag needs no row in either, nor does a
+variable your own code reads, nor anything you put inside a documented setting. A key in
+`config/project.json`, or any variable you give a `KEYS` row in
+`scripts/config_loader.py`, needs a row in `settings.md`; such a variable also needs its
+name in `.env.example`. CONVENTIONS §8 gives the steps, "To add a key". If you removed
+something keel shipped, delete its row. `docs/adr/keel/K-0038-a-project-owes-no-row-for-what-it-adds.md` is the
+accepted decision.
 
 Your CI trigger is a setting. If you changed `on:` in `.github/workflows/ci.yml`, write
 the same events in `ci_pipeline.github_on` in `config/project.json`; the failure prints

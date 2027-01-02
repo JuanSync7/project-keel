@@ -1041,7 +1041,8 @@ runtime adapter, workflow and skill the tree declares, each make target's row
 carries the effect label its help opens with, and every row's Limits cell is
 non-empty. In a generated project both documents describe what keel shipped: a
 feature, variable or flag the project added owes no row, a setting's row covers
-what the project puts inside it, a JSON key no row covers fails, and a row that is false still fails.
+what the project puts inside it, a JSON key no row covers fails, as
+does a variable with a `KEYS` row and no settings row, and a row that is false still fails.
 
 **Run.** `python scripts/jobs/review_docs.py [--json] [--strict] [--today YYYY-MM-DD]`
 · `make advise`

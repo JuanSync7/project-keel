@@ -736,12 +736,19 @@ that only `make test` and `make verify` run fail a missing or wrong row.
    it sets. Use `NONE` in place of a default when an absent key must be refused.
 3. Add its row to the `config/project.json` table of `docs/reference/settings.md`. In
    the template that page is built from one file per row, in the folder named
-   `settings.d` beside it, and `python scripts/refresh.py` builds it. When the key has a default, the row quotes the line the loader
-   writes when the key is absent, `[using default] <key> = <value>`, as the
-   `tests.durations` row does. A generated project owes this row too.
-4. Read it with `config_loader.resolve`, or with `scripts/config_get.py` in a shell
-   script. Then run `tests/integration/test_reference_drift.py` and
+   `settings.d` beside it: name yours `<number>-<key>.part` like its neighbours, and
+   `python scripts/refresh.py` builds the page. When the key has a default, the row
+   quotes the line the loader writes when the key is absent,
+   `[using default] <key> = <value>`, as the `tests.durations` row does. A generated
+   project owes this row too.
+4. Read it with `config_loader.resolve`, as `_stop_grace` in `scripts/gate_evidence.py`
+   does, or with `scripts/config_get.py` in a shell script. Then run
+   `tests/integration/test_reference_drift.py` and
    `tests/integration/test_config_default_lines_docs.py`.
+
+A variable your own code reads needs no row. One you give a `KEYS` row, as a credential
+must have, needs a row in the page's environment variable table and its name in
+`.env.example`.
 
 ## 9. Integrating a third-party tool (e.g. cdmon)
 
@@ -1178,8 +1185,8 @@ It is keyed **by layer/concern, never one global `language`**:
   and `features_reference` (`docs/reference/features.md`, whose rows equal
   every feature the tree declares, each stating its limits and the copier
   answers under which it ships). In a generated project the rows describe what
-  keel shipped: what the project adds owes none, except a key in these JSON files (§8),
-  and a false row still fails.
+  keel shipped: what the project adds owes none, except a key in these JSON files
+  or a variable with a `KEYS` row (§8), and a false row still fails.
 
 - `template.twins` (template repos only) — keel is itself a copier template, so
   every `*.jinja` file is declared here with what it is FOR: `parity` (must

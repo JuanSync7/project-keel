@@ -1526,7 +1526,8 @@ version rather than a bare commit:
   It wrote `test__json.py`.
 - **The steps to add a key to `config/project.json` are in one place,** CONVENTIONS §8. The
   settings reference said a project owes no row for a setting it adds; that holds for a
-  variable or a flag, and a key needs one, as ADR-K-0038 decides and the gate enforces.
+  flag or a variable your own code reads. A key, or a variable with a `KEYS` row in
+  `scripts/config_loader.py`, needs one, and such a variable its name in `.env.example`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

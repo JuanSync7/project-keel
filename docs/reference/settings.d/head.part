@@ -23,10 +23,11 @@ environment variable and each command-line flag. `config/project.json`
 `tests/integration/test_reference_drift.py` fails when a setting the code reads
 has no row, when a row names a setting the code no longer reads, or when a
 literal default here differs from the code's. In a generated project it describes
-what keel shipped: a variable, flag or make variable you add needs no row, and a
-setting's row covers what you put inside it. A key you add to `config/project.json`
-needs a row, because a key no row covers is more often a misspelling; CONVENTIONS §8,
-"To add a key", gives the steps. Each section's table has the
+what keel shipped. A variable your own code reads, a flag or a make variable you add
+needs no row, and a setting's row covers what you put inside it. A key in
+`config/project.json`, or any variable you give a `KEYS` row in
+`scripts/config_loader.py`, needs one; such a variable also needs its name in
+`.env.example`. CONVENTIONS §8, "To add a key", gives the steps. Each section's table has the
 same eight columns; the `## Conventions` section at the end says how a key is
 spelled and what the Ships column means.
 
