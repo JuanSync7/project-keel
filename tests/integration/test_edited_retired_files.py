@@ -1524,8 +1524,8 @@ def test_a_git_stopped_at_any_call_of_a_carry_loses_nothing_and_a_rerun_merges_i
 ):
     """A merge stopped at the time limit counted as one git refused: exit 0, the
     text back at its old name, and no later run merged it."""
-    for folder in ("jobs", ""):
-        monkeypatch.syspath_prepend(str(_ROOT / "scripts" / folder))
+    monkeypatch.syspath_prepend(str(_ROOT / "scripts" / "jobs"))
+    monkeypatch.syspath_prepend(str(_ROOT / "scripts"))
     import git_tree
     import keep_edited_retired
 
