@@ -748,7 +748,8 @@ that only `make test` and `make verify` run fail a missing or wrong row.
 
 A variable your own code reads needs no row. One you give a `KEYS` row, as a credential
 must have, needs a row in the page's environment variable table and its name in
-`.env.example`.
+`.env.example`. The row quotes its default line as in step 3; for a secret the value is
+written `<hidden>`.
 
 ## 9. Integrating a third-party tool (e.g. cdmon)
 

@@ -1467,7 +1467,7 @@ version rather than a bare commit:
   still a finding keeps warning after the update. An entry for something these rules
   now allow under `src/` matches no finding any more; `make gate-baseline` drops it.
 - **What a project adds owes no row in keel's reference tables.** Your own make target,
-  workflow, script, variable or flag needs no row in `docs/reference/settings.md` or
+  workflow, script or flag, or a variable your own code reads, needs no row in `docs/reference/settings.md` or
   `features.md`, and a setting filled in the shape its row documents passes. A key no
   row covers and a row that is false still fail. Your README's headings and layout tree
   are yours, and `data/` in `.gitignore` is accepted.
