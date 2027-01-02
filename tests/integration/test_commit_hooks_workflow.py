@@ -50,10 +50,10 @@ def faults(data: Dict[str, Any], base: Dict[str, Any]) -> List[str]:
         return found + ["the jobs are %s" % sorted(jobs)]
     job = jobs["hooks"]
     for part in (data, job, *job["steps"]):
-        # An env could carry SKIP, which pre-commit reads to leave a hook out.
-        found += [
-            "%s is set" % k for k in ("env", "if", "continue-on-error") if k in part
-        ]
+        # An env could carry SKIP, which pre-commit reads to leave a hook out, and
+        # another shell could go on after a command that failed.
+        unset = ("env", "if", "continue-on-error", "shell", "defaults")
+        found += ["%s is set" % key for key in unset if key in part]
     first = job["steps"][0]
     if first.get("with", {}).get("fetch-depth") != 0:
         found.append("the history is cut, and the secret scan reads all of it")
@@ -81,6 +81,12 @@ _PLANTS: Dict[str, Callable[[Dict[str, Any]], object]] = {
     "a condition": lambda d: _job(d)["steps"][-1].update({"if": "false"}),
     "a failure let through": lambda d: _job(d)["steps"][-2].update(
         {"continue-on-error": True}
+    ),
+    "a shell that goes on after a failure": lambda d: _job(d)["steps"][-1].update(
+        shell="bash {0}"
+    ),
+    "that shell for every step": lambda d: d.update(
+        defaults={"run": {"shell": "bash {0}"}}
     ),
     "a shallow clone": lambda d: _job(d)["steps"][0]["with"].update({"fetch-depth": 1}),
     "no setup": lambda d: _job(d)["steps"].pop(-3),

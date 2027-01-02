@@ -82,8 +82,9 @@ def _install_inputs(
     root: Path, directory: Path, words: List[str]
 ) -> Optional[Set[str]]:
     """Every local file a command that installs Python packages reads, or None when
-    it installs none. `make setup` installs the project itself, in editable form."""
-    if words[:2] == ["make", "setup"]:
+    it installs none. `make setup` installs the project itself, in editable form; with
+    any argument but PY it may run nothing, as `-n` does, so it is not counted."""
+    if words[:2] == ["make", "setup"] and all(w.startswith("PY=") for w in words[2:]):
         return _project_inputs(root, directory, ["."])
     if _install_kind(words) != "pip":
         return None

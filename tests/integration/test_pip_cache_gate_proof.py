@@ -141,8 +141,9 @@ def test_make_setup_installs_the_project(tmp_path: Path, install: str) -> None:
     run["if"] = "false"
     assert cache_faults(tmp_path, workflows)[1], "a conditional setup passed"
     del run["if"]
-    run["run"] = "make setup-docs"
-    assert cache_faults(tmp_path, workflows)[1], "another target counted as setup"
+    for other in ("make setup-docs", "make setup -n", "make setup MAKEFLAGS=-n"):
+        run["run"] = other
+        assert cache_faults(tmp_path, workflows)[1], other
     (tmp_path / "other.txt").write_text("")
     run["run"] = install
     setup["with"]["cache-dependency-path"] = "other.txt"
