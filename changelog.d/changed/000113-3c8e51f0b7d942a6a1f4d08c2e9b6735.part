@@ -1,0 +1,5 @@
+- **The workflows use newer GitHub actions.** `setup-python` is v7.1.0, `setup-node`
+  v7.2.0 and `upload-artifact` v7.0.2, in the GitHub workflows a project gets too
+  (`ci.yml`, `scheduled.yml`, and `pages.yml` with Astro); keel's own workflows also
+  move to `download-artifact` v8.0.2. Each stays pinned to its commit. If you edited
+  one of these lines, `copier update` conflicts there: take the newer one.
