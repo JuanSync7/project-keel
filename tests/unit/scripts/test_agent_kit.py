@@ -25,6 +25,8 @@ sys.path.insert(0, str(_ROOT / "tests"))
 
 import agent_kit
 import changed_cache
+import git_tree
+from child_env import build_child_env
 from exit_codes import ExitCode
 
 import hermetic_git
@@ -484,6 +486,29 @@ def test_the_licence_notices_are_beside_the_tool() -> None:
     for name, words in (("LICENSE", "MIT License"), ("LICENSE-docs", "CC BY 4.0")):
         text = (_ROOT / ".agents" / name).read_text(encoding="utf-8")
         assert words in text and "Copyright (c)" in text, name
+
+
+def test_ruff_leaves_every_pinned_file_alone() -> None:
+    """The commit hook hands ruff each changed file by name, this tool among them, and
+    its formatter would rewrite it. `--force-exclude` is how that hook calls ruff."""
+    files = sorted(git_tree.tracked_files(str(_ROOT), [".agents"]))
+    shown = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--show-files",
+            "--force-exclude",
+            *files,
+        ],
+        cwd=_ROOT,
+        env=build_child_env(root=str(_ROOT)),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert _TOOL in files and not shown.stdout.strip(), shown.stdout
 
 
 def test_every_page_the_agent_rules_name_is_a_pinned_one() -> None:

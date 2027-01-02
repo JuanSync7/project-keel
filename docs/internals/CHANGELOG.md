@@ -2786,6 +2786,12 @@ version rather than a bare commit:
   `structure.git_timeout_seconds` takes the 24 days in place of its week.
   `make_targets.gate_timeout_seconds` and `make_targets.refresh_timeout_seconds`
   keep their week, and `make_targets.gate_stop_grace_seconds` its hour.
+- **The commit hook no longer rewrites agent-kit's own program.** ruff left out
+  `.agents/skills/` only, so a commit that changed `.agents/agent-kit-sync` had it
+  reformatted, and `make check-agent-kit` then refused it. `extend-exclude` in
+  `pyproject.toml` names all of `.agents/`. In keel's own repository a `commit-hooks`
+  workflow sets up a new clone and runs every hook over every file, which is how it
+  was found.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

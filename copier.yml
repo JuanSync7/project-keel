@@ -258,6 +258,10 @@ _exclude:
   # coverage. Never shipped, so no `_migrations` removal.
   - "tests/integration/test_python_next_wiring.py"
   - ".github/workflows/python-next.yml"
+  # Keel's own check that a new clone's hooks run. A project's ci.yml runs the same
+  # checks through make. Never shipped, so no `_migrations` removal.
+  - ".github/workflows/commit-hooks.yml"
+  - "tests/integration/test_commit_hooks_workflow.py"
   # Keel raises the action commits its workflows name; a project gets them from
   # `copier update`, and a bot raising the same lines would make each one
   # conflict. Never shipped, so no `_migrations` removal.

@@ -8,6 +8,9 @@ The gate itself, test_pip_cache_gate.py, ships to projects; its proof stays in
 the template (ADR K-0033).
 """
 
+from pathlib import Path
+from typing import Any, Dict, Tuple
+
 import pytest
 from test_pip_cache_gate import cache_faults
 from test_toolchain_gate import _workflows
@@ -15,14 +18,16 @@ from test_toolchain_gate import _workflows
 pytestmark = pytest.mark.integration
 
 
-def _workflow(tmp_path, *, install="pip install -e .", paths="pyproject.toml"):
+def _workflow(
+    tmp_path: Path, *, install: str = "pip install -e .", paths: str = "pyproject.toml"
+) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     """Write a one-job workflow fixture and its pyproject.toml under tmp_path."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n')
-    setup = {
+    setup: Dict[str, Any] = {
         "uses": "actions/setup-python@v6",
         "with": {"cache": "pip", "cache-dependency-path": paths},
     }
-    run = {"run": install}
+    run: Dict[str, Any] = {"run": install}
     return {"extra.yaml": {"jobs": {"build": {"steps": [setup, run]}}}}, setup, run
 
 
@@ -127,6 +132,21 @@ def test_missing_install_input_is_a_failure(tmp_path):
 def test_attached_editable_options_read_the_project(tmp_path, editable):
     workflows, _, _ = _workflow(tmp_path, install="pip install " + editable)
     assert cache_faults(tmp_path, workflows) == (1, [])
+
+
+@pytest.mark.parametrize("install", ["make setup", "make setup PY=python"])
+def test_make_setup_installs_the_project(tmp_path: Path, install: str) -> None:
+    workflows, setup, run = _workflow(tmp_path, install=install)
+    assert cache_faults(tmp_path, workflows) == (1, [])
+    run["if"] = "false"
+    assert cache_faults(tmp_path, workflows)[1], "a conditional setup passed"
+    del run["if"]
+    run["run"] = "make setup-docs"
+    assert cache_faults(tmp_path, workflows)[1], "another target counted as setup"
+    (tmp_path / "other.txt").write_text("")
+    run["run"] = install
+    setup["with"]["cache-dependency-path"] = "other.txt"
+    assert cache_faults(tmp_path, workflows)[1], "an unkeyed setup passed"
 
 
 def test_a_project_named_in_requirements_is_also_keyed(tmp_path):

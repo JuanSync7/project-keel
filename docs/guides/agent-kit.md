@@ -10,7 +10,7 @@ tags: [agent-kit, playbooks, agents, pinning, guide]
 summary: How to take a playbook from the public repository agent-kit at a version, what fails when a copy is edited, how to learn of a newer version, and how to send a correction back.
 id: docs-guides-agent-kit
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -56,8 +56,8 @@ does.
 While a copy is as the lock records, no other gate about how this repository writes its
 own files reads it: `scripts/changed_cache.py` `left_out_trees` leaves its folder out. The
 committed-secret gate and the secret scanner read it like any other file. ruff leaves out
-all of `.agents/skills/`, edited or not, by `extend-exclude` in `pyproject.toml`, so its
-commit hook does not rewrite a copy.
+all of `.agents/`, edited or not, by `extend-exclude` in `pyproject.toml`, so its commit
+hook rewrites neither a copy nor agent-kit's own program.
 
 ## Take a newer version
 
