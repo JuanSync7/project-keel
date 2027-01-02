@@ -34,6 +34,7 @@ import git_tree
 import run_make_target as rmt
 
 import hermetic_git
+import process_state
 
 pytestmark = pytest.mark.unit
 
@@ -1404,7 +1405,7 @@ print("echo" if termios.tcgetattr(terminal)[3] & termios.ECHO else "no echo")
 """
 
 
-@hermetic_git.needs_proc
+@process_state.needs_proc
 @pytest.mark.parametrize("limit, said", [("3", b"stopped"), ("60", b"interrupted")])
 def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(
     tmp_path, limit, said
@@ -1445,9 +1446,10 @@ def test_a_git_stopped_at_a_password_prompt_gives_the_terminal_its_echo_back(
 
 
 # A git and its helper, both deaf to SIGTERM. The helper starts one more program
-# once the file `go` is there, so a test says when.
+# once the file `go` is there, so a test says when, or after 30 seconds alone.
 _DEAF = (
-    "trap '' TERM; (until [ -e go ]; do sleep 0.05; done; sleep 41 & "
+    "trap '' TERM; (n=0; until [ -e go ] || [ $n = 30 ]; do sleep 1; n=$((n+1)); done; "
+    "sleep 41 & "
     "echo $! >> pids; wait) & echo $$ $! >> pids"
 )
 
@@ -1474,16 +1476,16 @@ def _wait_for(pids, count):
         time.sleep(0.02)
 
 
-@hermetic_git.needs_proc
+@process_state.needs_proc
 def test_an_interrupt_before_the_limit_ends_the_helpers(tmp_path, monkeypatch):
     """Only git was killed, and its helper went on with the clone."""
     ended, pids = _deaf_git(tmp_path, monkeypatch, KeyboardInterrupt())
     assert ended is KeyboardInterrupt
     assert len(pids) == 2
-    assert not hermetic_git.still_running(pids)
+    assert not process_state.still_running(pids)
 
 
-@hermetic_git.needs_proc
+@process_state.needs_proc
 def test_an_interrupt_while_git_restores_the_terminal_still_ends_it(
     tmp_path, monkeypatch
 ):
@@ -1498,10 +1500,10 @@ def test_an_interrupt_while_git_restores_the_terminal_still_ends_it(
     )
     assert ended is KeyboardInterrupt
     assert len(pids) == 2
-    assert not hermetic_git.still_running(pids)
+    assert not process_state.still_running(pids)
 
 
-@hermetic_git.needs_proc
+@process_state.needs_proc
 def test_a_program_a_helper_starts_while_git_restores_the_terminal_ends_too(
     tmp_path, monkeypatch
 ):
@@ -1519,4 +1521,4 @@ def test_a_program_a_helper_starts_while_git_restores_the_terminal_ends_too(
     )
     assert ended is git_tree.GitTimedOutError
     assert len(pids) == 3
-    assert not hermetic_git.still_running(pids)
+    assert not process_state.still_running(pids)

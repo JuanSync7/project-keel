@@ -22,9 +22,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
-
-import pytest
 
 # Every knob below broke a real run, or would have:
 #   user.*             — `git commit` refuses without an identity
@@ -185,29 +182,6 @@ def hanging_git_path(work_dir, word, before=""):
         )
     os.chmod(program, 0o755)
     return folder + os.pathsep + build_child_env()["PATH"]
-
-
-# Without /proc git_tree cannot name what git started, and a test cannot see it run.
-needs_proc = pytest.mark.skipif(
-    not os.path.isdir("/proc"), reason="git's helpers are found through /proc"
-)
-
-
-def still_running(pids):
-    """Those of *pids* that still run once they have had 10 seconds to go."""
-    deadline = time.monotonic() + 10  # init reaps them in its own time
-    while any(map(_runs, pids)) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    return [pid for pid in pids if _runs(pid)]
-
-
-def _runs(pid):
-    try:
-        with open("/proc/%d/stat" % pid, encoding="utf-8") as fh:
-            stat = fh.read()
-    except (FileNotFoundError, ProcessLookupError):  # noqa: DROP001 -- no such process is the answer asked for
-        return False
-    return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
 
 def untracked_files(src):
