@@ -1,0 +1,46 @@
+name: commit-hooks
+# A new clone, set up as docs/guides/generate-and-upgrade.md tells a person to, and then
+# every commit hook over every file. ci.yml runs the same checks through make, so it
+# cannot see a hook that no longer starts, or one that rewrites a file the gate leaves
+# alone. Keel-only (copier.yml `_exclude`).
+# tests/integration/test_commit_hooks_workflow.py holds this file to that.
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hooks:
+    runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours.
+    timeout-minutes: 30
+    steps:
+      # All of the history: with nothing staged, the secret hook scans every commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: "${{ steps.toolchain.outputs.node }}" }
+      - run: make setup PY=python
+      - run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
+      # The line above runs no commit-msg hook and does not show that git starts either.
+      - name: a commit runs the installed hooks
+        run: |
+          try() { git -c user.name=ci -c user.email=ci@example.invalid commit --allow-empty -m "$1"; }
+          try "chore: run the installed hooks"
+          if try "A subject with no type"; then
+            echo "::error::the commit-msg hook accepted a subject with no declared type"
+            exit 1
+          fi

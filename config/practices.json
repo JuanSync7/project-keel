@@ -117,7 +117,7 @@
       "ratchet": {
         "_comment": "Code roots mypy does not check yet, each with its measured errors and the places that hide one. See `rulesets.mypy.ratchet.*` in docs/reference/settings.md.",
         "tests": {
-          "errors": 10882,
+          "errors": 10878,
           "hidden": 1,
           "removed_when": "the test suite is annotated; blocked first on the roots it imports (disallow_untyped_calls fires in the CALLER), so this is the LAST rung, not the first"
         },
