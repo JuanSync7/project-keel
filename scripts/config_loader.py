@@ -2789,10 +2789,10 @@ KEYS = tuple(
                 accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
             ),
             _row(
-                ("toolchain", "python_next"),
+                ("toolchain", "python_second"),
                 "nonempty_str_or_null",
                 None,
-                "the optional newer Python release tested in CI; null tests no second release",
+                "the optional second Python release tested in CI; null tests no second release",
                 accepts=(
                     _or_null(_dotted_release),
                     "a version written MAJOR.MINOR[.PATCH]",

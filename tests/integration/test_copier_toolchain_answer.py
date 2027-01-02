@@ -4,7 +4,8 @@ kind: tests
 layer: n/a
 summary: Tests the copier question for the Python release that CI installs: a project that raises its Python floor must get a release that satisfies it. The validator must agree with packaging's rules, and the real copier must refuse a mismatch.
 
-The default is keel's own configured `toolchain.python`. A release that is not two or
+The default is a release keel's own CI runs its whole suite on: config/project.json
+`toolchain.python` or `toolchain.python_second`. A release that is not two or
 three numbers with dots, or a floor clause the validator cannot judge, is refused.
 Template only: a project that still carries this module skips it, because it has no
 copier.yml.
@@ -185,15 +186,14 @@ def test_the_floor_question_refuses_unsafe_text_and_names_the_raw_clause(floor):
     assert "answer" in verdict and "ASCII" in verdict, verdict
 
 
-def test_the_default_is_keels_configured_release_and_keels_floor_accepts_it():
+def test_the_default_is_a_release_keels_suite_runs_on_and_keels_floor_accepts_it():
     questions = _questions()
     loaded = config_loader.read(str(_ROOT))
-    rows = config_loader.rows(("toolchain", "python"))
-    configured = config_loader.resolve(loaded, rows, config_loader.CONFIG_FILE)[
-        ("toolchain", "python")
-    ]
-    assert questions[_QUESTION]["default"] == configured
-    assert _verdict(questions[_FLOOR]["default"], configured) == ""
+    rows = config_loader.rows(("toolchain", "python"), ("toolchain", "python_second"))
+    tested = config_loader.resolve(loaded, rows, config_loader.CONFIG_FILE).values()
+    default = questions[_QUESTION]["default"]
+    assert default in tested, "no suite of keel's runs on the release a project gets"
+    assert _verdict(questions[_FLOOR]["default"], default) == ""
 
 
 def test_the_twin_renders_the_answer_into_toolchain_python():

@@ -1,8 +1,8 @@
 """
-title: Integration — keel's next Python release runs the whole suite in shares
+title: Integration — keel's second Python release runs the whole suite in shares
 kind: tests
 layer: n/a
-summary: Holds .github/workflows/python-next.yml to the sharded suite in suite-shards.yml, so the second Python release runs the whole suite, and proves the judge refuses drift.
+summary: Holds .github/workflows/python-second.yml to the sharded suite in suite-shards.yml, so the second Python release runs the whole suite, and proves the judge refuses drift.
 
 suite-shards.yml is held to ci.yml by tests/integration/test_suite_shards.py. The
 differences allowed here are the Python release, pytest's -v, the artifact names, the
@@ -23,10 +23,10 @@ import optional_deps
 yaml = optional_deps.importorskip("yaml", extra="template")
 pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
-_WORKFLOW = ".github/workflows/python-next.yml"
+_WORKFLOW = ".github/workflows/python-second.yml"
 _BASE = ".github/workflows/suite-shards.yml"
-_TEST = "tests/integration/test_python_next_wiring.py"
-_PREFIX = "python-next-shard-"
+_TEST = "tests/integration/test_python_second_wiring.py"
+_PREFIX = "python-second-shard-"
 # Reporting only: tests/selection_guard.py accepts -v because it selects nothing.
 _REPORTING = {"PYTEST_ADDOPTS": "-v"}
 _VERDICT = {
@@ -43,13 +43,13 @@ def _load(relative):
 
 
 def expected_workflow(base):
-    """What python-next.yml must hold, derived from suite-shards.yml."""
+    """What python-second.yml must hold, derived from suite-shards.yml."""
     shard = copy.deepcopy(base["jobs"]["shard"])
     del shard["needs"], shard["if"]
     for step in shard["steps"]:
         if str(step.get("uses", "")).startswith("actions/setup-python@"):
             step["with"]["python-version"] = (
-                "${{ steps.toolchain.outputs.python_next }}"
+                "${{ steps.toolchain.outputs.python_second }}"
             )
         if "suite_shards.py run" in step.get("run", ""):
             step["env"] = {**step["env"], **_REPORTING}
@@ -65,11 +65,11 @@ def expected_workflow(base):
             step["with"]["pattern"] = _PREFIX + "*"
     judge["steps"] = [_VERDICT, *after]
     return {
-        "name": "python-next",
+        "name": "python-second",
         "on": {"pull_request": None, "push": {"branches": ["main"]}},
         "permissions": base["permissions"],
         "concurrency": base["concurrency"],
-        "jobs": {"shard": shard, "suite-next": judge},
+        "jobs": {"shard": shard, "suite-second": judge},
     }
 
 
@@ -92,7 +92,7 @@ def workflow_faults(data, base):
     return faults
 
 
-def test_the_next_python_workflow_is_the_sharded_suite_on_that_release():
+def test_the_second_python_workflow_is_the_sharded_suite_on_that_release():
     assert workflow_faults(_load(_WORKFLOW), _load(_BASE)) == []
 
 
@@ -107,7 +107,7 @@ def _shard(data):
 _PLANTS = {
     "triggers": lambda d: d.update(on=["push", "pull_request"]),
     "literal-python": lambda d: _shard(d)["steps"][2]["with"].update(
-        {"python-version": "3.14"}
+        {"python-version": "3.11"}
     ),
     "extra-job": lambda d: d["jobs"].update(lint=_shard(d)),
     "extra-run": lambda d: _shard(d)["steps"].append({"run": "make lint"}),
@@ -123,13 +123,13 @@ _PLANTS = {
     "no-concurrency": lambda d: d.pop("concurrency"),
     "fail-fast": lambda d: _shard(d)["strategy"].update({"fail-fast": True}),
     "lost-share": lambda d: _shard(d)["strategy"]["matrix"]["shard"].pop(),
-    "judge-skips": lambda d: d["jobs"]["suite-next"].pop("if"),
-    "no-judge": lambda d: d["jobs"]["suite-next"]["steps"].pop(),
+    "judge-skips": lambda d: d["jobs"]["suite-second"].pop("if"),
+    "no-judge": lambda d: d["jobs"]["suite-second"]["steps"].pop(),
 }
 
 
 @pytest.mark.parametrize("plant", sorted(_PLANTS))
-def test_the_judge_refuses_a_drifted_next_python_workflow(plant):
+def test_the_judge_refuses_a_drifted_second_python_workflow(plant):
     data, base = json.loads(json.dumps([_load(_WORKFLOW), _load(_BASE)]))
     _PLANTS[plant](data)
     assert workflow_faults(data, base), plant
@@ -145,7 +145,7 @@ def test_the_judge_refuses_empty_inputs():
     [("success", True), ("failure", False), ("cancelled", False), ("skipped", False)],
 )
 def test_the_last_job_is_green_only_when_every_shard_passed(result, green):
-    script = _load(_WORKFLOW)["jobs"]["suite-next"]["steps"][0]["run"]
+    script = _load(_WORKFLOW)["jobs"]["suite-second"]["steps"][0]["run"]
     assert script.count("${{ needs.shard.result }}") == 2
     script = script.replace("${{ needs.shard.result }}", result)
     # GitHub runs a `run:` with `bash -e`.
@@ -158,13 +158,13 @@ def test_the_last_job_is_green_only_when_every_shard_passed(result, green):
     assert (ran.returncode == 0) is green
 
 
-def test_next_python_workflow_and_its_gate_are_keel_only():
+def test_second_python_workflow_and_its_gate_are_keel_only():
     excluded = yaml.safe_load((_ROOT / "copier.yml").read_text("utf-8"))["_exclude"]
     assert _WORKFLOW in excluded
     assert _TEST in excluded
 
 
-def test_generated_toolchain_keeps_the_primary_choice_and_disables_python_next():
+def test_generated_toolchain_keeps_the_primary_choice_and_disables_python_second():
     jinja2 = optional_deps.importorskip("jinja2", extra="template")
     text = (_ROOT / "config/project.json.jinja").read_text("utf-8")
     block = text.split('  "toolchain": {', 1)[1].split("\n  },", 1)[0]
@@ -175,4 +175,4 @@ def test_generated_toolchain_keeps_the_primary_choice_and_disables_python_next()
     )
     toolchain = json.loads(rendered)
     assert toolchain["python"] == "3.12"
-    assert toolchain["python_next"] is None
+    assert toolchain["python_second"] is None

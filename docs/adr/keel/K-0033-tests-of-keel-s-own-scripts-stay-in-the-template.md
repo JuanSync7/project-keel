@@ -9,7 +9,7 @@ tags: [adr, template, tests, copier]
 summary: "A test that proves a tool keel ships and judges no file a project's author writes stays in the template: tests/unit/scripts/, the tests of the test helpers, about 40 modules of tests/integration/ and the helpers only they use. A module that also judges project files ships, or its judging test moves to a small one that does; the planted cases of a gate that ships are in test_<name>_proof.py, which one glob leaves out. A script header or a practice names a test left behind as template-test:<path>, which resolves on the file in the template and on the recorded _commit in a project. copier.yml _exclude is the one list; an update removes each listed test the project never changed, keeps and names a changed one, and leaves the project's own tests alone."
 id: docs-adr-0033-tests-of-keel-s-own-scripts-stay-in-the-template
 created: 2026-12-25
-updated: 2027-01-01
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -150,8 +150,8 @@ applies the decision above to more tests and says what that costs a project.
   catches a fault, or that the eval run or the model adapter behaves:
   - on its machine and operating system. keel's CI runs on Ubuntu alone;
   - on its Python. keel's CI runs every test on `toolchain.python` at each push, and on
-    `toolchain.python_next` for each pull request and each push to main
-    (`.github/workflows/python-next.yml`). Each week it runs the unit tests, the
+    `toolchain.python_second` for each pull request and each push to main
+    (`.github/workflows/python-second.yml`). Each week it runs the unit tests, the
     `test_*_proof.py` modules and the deadline tests on the oldest Python
     (`.github/workflows/canary.yml`). It infers the releases between, and the other
     integration modules left behind do not run on the oldest;

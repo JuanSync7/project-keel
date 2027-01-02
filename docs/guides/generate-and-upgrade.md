@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2027-01-01
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -231,8 +231,8 @@ exactly the files this judgment says arrive.
 | `tests/suite_shards.py` | never | deals out keel's suite for that workflow |
 | `tests/integration/test_suite_shards.py` | never | a test of that workflow |
 | `tests/integration/test_corpus_ranking.py` | never | asks keel's own corpus questions about keel |
-| `tests/integration/test_python_next_wiring.py` | never | a test of keel's additional Python release job |
-| `.github/workflows/python-next.yml` | never | keel's release coverage; generated projects choose their own |
+| `tests/integration/test_python_second_wiring.py` | never | a test of keel's additional Python release job |
+| `.github/workflows/python-second.yml` | never | keel's release coverage; generated projects choose their own |
 | `.github/dependabot.yml` | never | raises keel's workflow action commits; yours arrive with `copier update`, and a bot raising the same lines would make each update conflict |
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |

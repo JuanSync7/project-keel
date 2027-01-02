@@ -4632,20 +4632,20 @@ def test_a_generated_project_canary_target_names_the_template_checkout(
     assert "_src_path" in ran.stderr, ran.stderr
 
 
-_PYTHON_NEXT_ONLY = (
-    ".github/workflows/python-next.yml",
-    "tests/integration/test_python_next_wiring.py",
+_PYTHON_SECOND_ONLY = (
+    ".github/workflows/python-second.yml",
+    "tests/integration/test_python_second_wiring.py",
 )
 
 
-def test_a_generated_project_omits_keels_next_python_job(tmp_path, generate):
+def test_a_generated_project_omits_keels_second_python_job(tmp_path, generate):
     """A generated project's release coverage is independent of keel's CI."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
-    for rel in _PYTHON_NEXT_ONLY:
+    for rel in _PYTHON_SECOND_ONLY:
         assert not (dest / rel).exists(), rel
     manifest = json.loads((dest / "config/project.json").read_text("utf-8"))
-    assert manifest["toolchain"]["python_next"] is None
+    assert manifest["toolchain"]["python_second"] is None
     assert manifest["toolchain"]["python"] == "3.11"
 
 

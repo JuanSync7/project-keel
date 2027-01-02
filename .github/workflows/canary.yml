@@ -21,7 +21,7 @@ concurrency:
 jobs:
   # The unit tests and the gates' proofs on the oldest Python keel claims,
   # pyproject.toml requires-python. suite-shards.yml tests toolchain.python on
-  # every push, and python-next.yml owns toolchain.python_next.
+  # every push, and python-second.yml owns toolchain.python_second.
   python-floor:
     runs-on: ubuntu-24.04
     timeout-minutes: 60

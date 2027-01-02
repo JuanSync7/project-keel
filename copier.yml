@@ -256,8 +256,8 @@ _exclude:
   - "tests/integration/test_corpus_ranking.py"
   # Keel tests its own suite on a second Python release; a project chooses its own
   # coverage. Never shipped, so no `_migrations` removal.
-  - "tests/integration/test_python_next_wiring.py"
-  - ".github/workflows/python-next.yml"
+  - "tests/integration/test_python_second_wiring.py"
+  - ".github/workflows/python-second.yml"
   # Keel raises the action commits its workflows name; a project gets them from
   # `copier update`, and a bot raising the same lines would make each one
   # conflict. Never shipped, so no `_migrations` removal.
@@ -482,7 +482,8 @@ toolchain_python:
   default: "3.11"
   # Asked, not computed: a computed (`when: false`) value is not recorded in the
   # answers file, and no release can be derived from a floor (">=3.12" admits
-  # many). It renders config/project.json `toolchain.python`, which
+  # many). The default is a release keel's whole suite runs on, not always keel's
+  # own `toolchain.python`. It renders config/project.json `toolchain.python`, which
   # tests/integration/test_toolchain_gate.py holds to backend_python, so the
   # validator refuses here, at generation, the pair that gate would fail later.
   # It judges each comma clause by packaging's version-specifier rules for plain
