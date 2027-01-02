@@ -108,7 +108,9 @@ _TWIN_ANSWERS_BLOCK = (
 # (test_shipped_install_command_reaches_every_extra_check_venv_judges). Everything else in that file shapes the
 # gate and must be identical, so it is pinned as text below. The one other
 # difference is ruff's `per-file-target-version`, which only a floor of 3.14 or
-# higher gets: keel's own floor is lower, so keel's file sets none. A Jinja string
+# higher gets: keel's own floor is lower, so keel's file sets none. Keel's mypy judges
+# for its floor; a project's judges for the release that runs it, because a package it
+# installs may ship stubs its floor cannot parse. A Jinja string
 # literal inside a TOML string is single-quoted: a double quote ends the TOML
 # string, and the unrendered template must still parse as TOML
 # (test_requirement_traceability reads its pytest ini from it).
@@ -119,6 +121,11 @@ _PYPROJECT_ANSWER_FIELDS = (
     ),
     ('name = "project_keel"', 'name = "{{ project_slug }}"'),
     ('requires-python = ">=3.10"', 'requires-python = "{{ backend_python }}"'),
+    (
+        "# The floor, whatever release runs mypy: an API newer than it is a type error.\n"
+        'python_version = "3.10"\n',
+        "",
+    ),
     (
         "# the demo IS stdout\n",
         "# the demo IS stdout"
