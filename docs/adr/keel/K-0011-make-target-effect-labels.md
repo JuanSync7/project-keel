@@ -146,7 +146,7 @@ the gate runner needs to know that a target leaves the tree alone.
   child's environment; `tests/integration/test_write_guard.py` proves it by
   running its attended cases through the runner.
 - **Some `[local]` targets are not proven by running.** The sweep skips `test`,
-  `verify`, `integration`, `run` and the servers by reason; their prerequisites
+  `verify`, `integration` and the servers by reason; their prerequisites
   are proven, and the skip list is tested for staleness (the skip list is now
   data, which names the targets skipped today:
   `make_targets.effect_proof_skip`, CONVENTIONS §15).
