@@ -11,7 +11,7 @@ tags: [adr, decisions, template]
 summary: The architecture decisions the template ships into every project, numbered in their own space as K-NNNN-<slug>.md and cited as ADR-K-NNNN.
 id: docs-adr-keel-readme
 created: 2026-10-07
-updated: 2027-01-01
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -70,4 +70,4 @@ copy the update names, as the parent README describes.
 | `K-0035-a-changed-source-rebuilds-its-derived-files.md` | When a source changes, `scripts/refresh.py` rebuilds the files made from it before a gate and in the commit hook; with `CI` or `RALPH` set a committed one is only checked, and only a rebuild that would lose text stops. | Making a writer safe to run twice: `docs/guides/idempotency.md`. |
 | `K-0036-a-service-reads-its-settings-into-a-dataclass.md` | A service declares its settings and secrets as the fields of one dataclass, and `backend.util.read_settings` fills it from the environment, naming every missing or wrong variable at once; no settings file is parsed. | keel's own keys in config/project.json: `K-0022-one-config-loader.md`. |
 | `K-0038-a-project-owes-no-row-for-what-it-adds.md` | Keel's reference tables, README headings and `.gitignore` rule are owed by keel; a generated project owes none for what it adds, and names its own CI events in config/project.json `ci_pipeline.github_on`. | Which tests ship at all: `K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md`. |
-| `K-0039-pinned-pages-from-agent-kit.md` | Proposed: keel pins agent-kit's `agent`, `coding` and `review` in `.agents/skills/`, copied and judged by agent-kit's own tool, whose sha256 `scripts/agent_kit.py` holds; the gate needs no network, `pinned-pages.yml` compares with agent-kit itself, every walk leaves out an unchanged copy, and a generated project gets the tool and no page. | Why agent-kit is the one source: `K-0032-playbooks-come-from-agent-kit-not-the-vault.md`. |
+| `K-0039-pinned-pages-from-agent-kit.md` | Keel pins agent-kit's `agent`, `coding` and `review` in `.agents/skills/`, copied and judged by agent-kit's own tool, whose sha256 `scripts/agent_kit.py` holds; the gate needs no network, `pinned-pages.yml` compares with agent-kit itself, every walk leaves out an unchanged copy, and a generated project gets the tool and no page. | Why agent-kit is the one source: `K-0032-playbooks-come-from-agent-kit-not-the-vault.md`. |

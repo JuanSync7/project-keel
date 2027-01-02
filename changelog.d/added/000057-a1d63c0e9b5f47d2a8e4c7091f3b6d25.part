@@ -3,4 +3,4 @@
   `make verify` fails a copy that was edited, with no network. A project starts with
   none. keel pins three for its own work, and the root `AGENTS.md` says which page to
   open for which request. It says
-  nothing to a project that pins none (ADR K-0039, proposed).
+  nothing to a project that pins none (ADR K-0039).
