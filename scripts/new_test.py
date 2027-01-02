@@ -151,7 +151,9 @@ def _destination(root: Path, source: str) -> Path:
             + "/__init__.py first"
         )
     unit_root = root / "tests" / "unit"
-    target = unit_root.joinpath(*path.parts[1:-1], "test_" + path.name)
+    # `_json.py` is tested by `test_json.py`, through the package that exports it.
+    name = path.name if path.name.startswith("__") else path.name.removeprefix("_")
+    target = unit_root.joinpath(*path.parts[1:-1], "test_" + name)
     if not target.resolve().is_relative_to(unit_root):
         raise ValueError("the mirror destination must stay inside tests/unit")
     return target

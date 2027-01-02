@@ -30,13 +30,22 @@ def _source(root, path="src/backend/nested/widgets.py"):
     return source
 
 
-@pytest.mark.parametrize("module", ["widgets", "_private", "__init__"])
-def test_scaffold_mirrors_a_source_module_and_fails_until_implemented(tmp_path, module):
+@pytest.mark.parametrize(
+    "module, mirror",
+    [
+        ("widgets", "test_widgets"),
+        ("_private", "test_private"),
+        ("__init__", "test___init__"),
+    ],
+)
+def test_scaffold_mirrors_a_source_module_and_fails_until_implemented(
+    tmp_path, module, mirror
+):
     source = _source(tmp_path, "src/backend/nested/" + module + ".py")
     assert (
         new_test.main([str(source.relative_to(tmp_path))], root=tmp_path) == ExitCode.OK
     )
-    target = tmp_path / "tests/unit/backend/nested" / ("test_" + module + ".py")
+    target = tmp_path / "tests/unit/backend/nested" / (mirror + ".py")
     namespace = runpy.run_path(str(target))
     with pytest.raises(pytest.fail.Exception, match="Implement"):
         namespace["test_behavior"]()
@@ -182,8 +191,18 @@ def _collect(root):
     )
 
 
-@pytest.mark.parametrize("module", ["contracts", "__init__", "_impl", "widgets"])
-def test_duplicate_flat_module_is_refused_before_any_write(tmp_path, capsys, module):
+@pytest.mark.parametrize(
+    "module, mirror",
+    [
+        ("contracts", "test_contracts"),
+        ("__init__", "test___init__"),
+        ("_impl", "test_impl"),
+        ("widgets", "test_widgets"),
+    ],
+)
+def test_duplicate_flat_module_is_refused_before_any_write(
+    tmp_path, capsys, module, mirror
+):
     first = "src/backend/" + module + ".py"
     second = "src/backend/agent_surface/" + module + ".py"
     _source(tmp_path, first)
@@ -194,7 +213,7 @@ def test_duplicate_flat_module_is_refused_before_any_write(tmp_path, capsys, mod
         existing.write_text("def test_authored():\n    assert True\n")
     else:
         assert new_test.main([first], root=tmp_path) == ExitCode.OK
-        existing = tmp_path / "tests/unit/backend" / ("test_" + module + ".py")
+        existing = tmp_path / "tests/unit/backend" / (mirror + ".py")
     before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
     result = new_test.main([second], root=tmp_path)
     collected = _collect(tmp_path)

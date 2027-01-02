@@ -1514,6 +1514,8 @@ version rather than a bare commit:
   change, and names the page for each later kind of work. What it dropped is on those
   pages. `tests/AGENTS.md` is shorter the same way. A project that edited either file, or
   the steps of `CONTRIBUTING.md`, can meet a conflict there on `copier update`.
+- **`make new-test` names the test of `_json.py` `test_json.py`,** as the shipped tests do.
+  It wrote `test__json.py`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
