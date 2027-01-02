@@ -17,6 +17,7 @@ import json
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,8 @@ pytestmark = [
 # files away; never raise one to make room.
 _MAX_FILES = 500
 _MAX_LINES = 141000
+# Words of the rules files an agent loads to add a module and its test there.
+_MAX_RULE_WORDS = 1700
 _ANSWERS = ("frontend_stack=none", "showcase=false", "shell=false")
 _FLAGS = ("--trust", "--defaults", "--vcs-ref", "HEAD", "--quiet")
 _TASK = "scripts/jobs/record_shipped_targets.py"
@@ -114,6 +117,31 @@ def test_a_minimal_project_stays_under_its_recorded_size(made):
         % (len(files), lines, _MAX_FILES, _MAX_LINES)
     )
     assert len(files) <= _MAX_FILES and lines <= _MAX_LINES, remedy
+
+
+def test_the_rules_loaded_for_a_first_change_stay_short(made):
+    """An agent loads the AGENTS.md of each directory it writes in and of every
+    directory above it. What a document orders read beyond those is review's: only
+    its wording says so."""
+    project = made[1]
+    above = {
+        folder
+        for place in ("src/backend/new.py", "tests/unit/backend/test_new.py")
+        for folder in Path(place).parents
+    }
+    words = {
+        (folder / "AGENTS.md").as_posix(): len(
+            (project / folder / "AGENTS.md").read_text(encoding="utf-8").split()
+        )
+        for folder in above
+        if (project / folder / "AGENTS.md").is_file()
+    }
+    assert {"AGENTS.md", "src/AGENTS.md", "tests/AGENTS.md"} <= set(words)
+    assert sum(words.values()) <= _MAX_RULE_WORDS, (
+        "a first change now loads %d words of rules, over %d: move what a gate's "
+        "message already says, or what few changes need, to the page that owns it; do "
+        "not raise the ceiling: %s" % (sum(words.values()), _MAX_RULE_WORDS, words)
+    )
 
 
 def test_an_untouched_project_runs_only_what_a_config_file_decides(made):
@@ -251,6 +279,18 @@ def test_the_projects_own_structure_checks_run_every_target_that_reaches_them(pr
     assert "check-docs" in found and "check-python" not in found
 
 
+def _passes_the_gates(project, names, tests):
+    """Structure, lint and format on *names*, and the *tests*, in the project."""
+    env = build_child_env(root=str(project), extra={"PYTHONPATH": "src:."})
+    for argv in (
+        ["scripts/check_structure.py"],
+        ["-m", "ruff", "check", *names],
+        ["-m", "ruff", "format", "--check", *names],
+        ["-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
+    ):
+        _run([sys.executable, *argv], project, env)
+
+
 def test_the_readmes_own_route_passes_the_gates_as_pasted(project):
     """The reader's steps under "Your own routes and startup": each python block
     into the file its text names, and what the test server needs into the config."""
@@ -268,18 +308,26 @@ def test_the_readmes_own_route_passes_the_gates_as_pasted(project):
     empty, listed = ('"secret_env": %s' % each for each in ("[]", secret.split("`")[0]))
     _replace(project, "config/project.json", empty, listed)
 
-    env = build_child_env(root=str(project), extra={"PYTHONPATH": "src:."})
-    tests = [names[1]] + [
-        "tests/integration/%s.py" % name
-        for name in ("test_e2e_coverage", "test_reference_drift")
-    ]
-    for argv in (
-        ["scripts/check_structure.py"],
-        ["-m", "ruff", "check", *names],
-        ["-m", "ruff", "format", "--check", *names],
-        ["-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
-    ):
-        _run([sys.executable, *argv], project, env)
+    gates = ("test_e2e_coverage", "test_reference_drift")
+    tests = [names[1]] + ["tests/integration/%s.py" % name for name in gates]
+    _passes_the_gates(project, names, tests)
+
+
+def test_the_first_change_passes_the_gates_as_pasted(project):
+    """CONTRIBUTING.md says its first section is all a first commit needs, so the
+    files and the subject it shows must be enough."""
+    text = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    section = text.split("## Your first change\n", 1)[1].split("\n## ")[0]
+    names = ("tests/unit/backend/test_tally.py", "src/backend/tally.py")
+    blocks = [part.split("```")[0] for part in section.split("```python\n")[1:]]
+    for name, block in zip(names, blocks, strict=True):
+        assert "`%s`" % name in section, name
+        (project / name).write_text(textwrap.dedent(block), encoding="utf-8")
+    message = project / ".git" / "COMMIT_EDITMSG"
+    message.write_text(section.split("such as `", 1)[1].split("`")[0], encoding="utf-8")
+    _passes_the_gates(project, names, [names[0]])
+    argv = [sys.executable, "scripts/commit_subject.py", "--message-file", str(message)]
+    _run(argv, project, build_child_env(root=str(project)))
 
 
 def _ignored(root):
