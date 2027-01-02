@@ -1368,7 +1368,7 @@ def test_a_hung_git_is_not_called_a_git_that_did_not_start(
         review_docs.git_argv("unused", "status")
 
 
-@pytest.mark.parametrize("limit", [0, 604801])
+@pytest.mark.parametrize("limit", [0, 2073601])
 def test_a_refused_git_limit_starts_no_git(repo, tmp_path, monkeypatch, limit):
     """Past 2147483 seconds subprocess.run raised OverflowError in every gate."""
     root = _own_project(tmp_path, limit)

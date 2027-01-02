@@ -209,6 +209,34 @@ def test_a_missing_or_mistyped_server_key_is_named(tmp_path):
         live_server.load_server_config(str(tmp_path))
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "list_timeout_s",
+        "server.ready_timeout_s",
+        "server.probe_interval_s",
+        "server.request_timeout_s",
+        "server.stop_timeout_s",
+    ],
+)
+def test_a_limit_no_wait_takes_is_refused_by_its_key(tmp_path: Path, key: str) -> None:
+    # 2147484 seconds is the first a wait on a child's pipes overflows on.
+    data = json.loads((_ROOT / "config" / "project.json").read_text(encoding="utf-8"))
+    *inner, name = key.split(".")
+    block = data["e2e"][inner[0]] if inner else data["e2e"]
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config" / "project.json"
+    load = live_server.load_server_config if inner else live_server.load_mcp_config
+    for seconds in (live_server.config_loader.MOST_SECONDS, 2147484):
+        block[name] = seconds
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        if seconds != 2147484:
+            load(str(tmp_path))
+            continue
+        with pytest.raises(live_server.LiveServerError, match="e2e." + key):
+            load(str(tmp_path))
+
+
 def test_a_walk_that_finds_no_route_is_an_error_not_a_pass(tmp_path):
     (tmp_path / "app.py").write_text(
         "from fastapi import FastAPI\napp = FastAPI(openapi_url=None)\n",

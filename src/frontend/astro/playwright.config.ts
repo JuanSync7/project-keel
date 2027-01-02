@@ -18,6 +18,9 @@ import astroConfig from './astro.config.mjs'
 const KEY = 'layers.frontend.journey'
 // TCP port numbers are 16-bit.
 const MAX_PORT = 2 ** 16 - 1
+// The longest wait a setting may ask for, MOST_SECONDS of scripts/config_loader.py
+// in milliseconds: from 2147483648 Node's timer runs out at once instead.
+const MAX_WAIT_MS = 2_073_600_000
 
 interface Journey {
   host: string
@@ -69,8 +72,13 @@ function loadJourney(): Journey {
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > MAX_PORT) {
     return fail('port', `an integer from 1 to ${String(MAX_PORT)}`)
   }
-  if (typeof server_timeout_ms !== 'number' || !Number.isInteger(server_timeout_ms) || server_timeout_ms < 1) {
-    return fail('server_timeout_ms', 'a positive integer')
+  if (
+    typeof server_timeout_ms !== 'number' ||
+    !Number.isInteger(server_timeout_ms) ||
+    server_timeout_ms < 1 ||
+    server_timeout_ms > MAX_WAIT_MS
+  ) {
+    return fail('server_timeout_ms', `an integer from 1 to ${String(MAX_WAIT_MS)} (24 days)`)
   }
   if (browser_executable !== null && typeof browser_executable !== 'string') {
     return fail('browser_executable', 'null or a path')
