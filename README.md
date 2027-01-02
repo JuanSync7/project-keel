@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -25,8 +25,9 @@ refuses a target outside the labels it allows, and every child process starts
 from an allowlisted environment. An update channel: `copier update` brings the
 template's later fixes into the project.
 
-For a first change, read **[`CONTRIBUTING.md`](CONTRIBUTING.md)**.
-[`CONVENTIONS.md`](CONVENTIONS.md) is the reference for labels and layout.
+Before a first commit, do the [Quickstart](#quickstart) and read **[Your first
+change](CONTRIBUTING.md#your-first-change)**, one short section. Everything else here
+is for the moment you need it.
 
 ## Who it is for
 

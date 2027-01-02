@@ -1507,6 +1507,13 @@ version rather than a bare commit:
   comment in a project's own file unused (`RUF100`);
   `.venv/bin/ruff check --fix --fixable RUF100 .` removes them and
   keeps every waiver still in use.
+- **A first commit needs one short section read, not 20,000 words.** `README.md` sends a
+  person to `CONTRIBUTING.md` "Your first change": a test, a module, a commit subject and
+  `make verify`, with files to copy. The root `AGENTS.md` falls from 2,314 words to about
+  900: it keeps the rules only review holds, says to read no other document before a first
+  change, and names the page for each later kind of work. What it dropped is on those
+  pages. `tests/AGENTS.md` is shorter the same way. A project that edited either file, or
+  the steps of `CONTRIBUTING.md`, can meet a conflict there on `copier update`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

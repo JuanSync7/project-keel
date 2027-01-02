@@ -10,7 +10,7 @@ tags: [agent-kit, playbooks, agents, pinning, guide]
 summary: How to take a playbook from the public repository agent-kit at a version, what fails when a copy is edited, how to learn of a newer version, and how to send a correction back.
 id: docs-guides-agent-kit
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -33,10 +33,26 @@ make agent-kit ITEM=review@1.2.0
 in agent-kit's README. Commit `.agents/` and `.agent-kit-lock.json` together.
 
 The root `AGENTS.md` has a table that sends a reader to `coding` and `review` once the lock
-lists them, and says which steps of a page to skip in this repository. A page nobody is
+lists them. A page nobody is
 sent to is seldom opened, so for each other page you take add a row there: the request in
 plain words, the id, and the exact path, such as
 `| write a unit test | unit_test | .agents/skills/unit_test/SKILL.md |`.
+
+## Read a page in this repository
+
+The pages are written for a harness this repository does not have, so read them this way:
+
+- The request is the packet, the node contract and the goal; your final message is the
+  hand-over. Write no `work/` folder and no `handover.json`, `findings.json`,
+  `reads.json` or `question.md`: `make check` refuses the folder. Put the findings,
+  what you read and what you did not verify in the message, and ask a question there.
+- Run no page's `checks/run_all.py`: the harness makes its inputs. The smallest
+  sufficient `make` target is the loop. `make verify` is the gate, and its own exit
+  status is the gate record.
+- End a program through `scripts/exit_codes.py`, not the page's `kernel/exits.py`.
+- Review a change even when its author is a model of your own family, and say so in the
+  message.
+- The root `AGENTS.md` wins where a page differs from it. Never edit a copy.
 
 ## Keep it as released
 
