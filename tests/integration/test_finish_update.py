@@ -28,6 +28,7 @@ import pytest
 import exit_line
 import hermetic_git
 import optional_deps
+import process_state
 import script_copy
 
 pytestmark = pytest.mark.integration
@@ -847,14 +848,8 @@ def test_a_stopped_clone_ends_the_helpers_git_started(tmp_path, monkeypatch, tra
     started = [int(pid) for pid in pids.read_text().split()]
     assert len(started) == 2
     deadline = time.monotonic() + 10  # init reaps them in its own time
-    while any(_runs(pid) for pid in started) and time.monotonic() < deadline:
+    while (
+        any(process_state.alive(pid) for pid in started) and time.monotonic() < deadline
+    ):
         time.sleep(0.05)
-    assert not [pid for pid in started if _runs(pid)]
-
-
-def _runs(pid):
-    try:
-        stat = Path("/proc/%d/stat" % pid).read_text()
-    except FileNotFoundError:  # noqa: DROP001 -- no such process is the answer asked for
-        return False
-    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    assert not [pid for pid in started if process_state.alive(pid)]
