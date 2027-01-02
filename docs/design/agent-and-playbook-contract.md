@@ -9,7 +9,7 @@ tags: [agents, tools, runtimes, models, playbooks]
 summary: The implementation boundaries and enforced guarantees for agents, tool cards, runtime adapters and playbooks.
 id: docs-design-agent-and-playbook-contract
 created: 2026-12-23
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -42,7 +42,7 @@ Transport exposure follows [the agent-surface guide](../guides/agent-surface.md)
 
 These check letters name functions in `scripts/check_structure.py`.
 They validate declared structure rather than the quality of an agent's answer.
-The `triage` exception and the structured results of the other agents are
+The structured result of each agent is
 documented in the [agent roster](../../agents/README.md).
 
 ## Run request and control flow

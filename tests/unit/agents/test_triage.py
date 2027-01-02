@@ -16,7 +16,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from agents.triage import triage  # noqa: E402
+from agents.triage import Triage, triage  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
     IncompleteReply,
@@ -53,7 +53,8 @@ def test_blank_reply_is_an_incomplete_answer(reply):
 
 def test_nonblank_reply_keeps_its_original_bytes():
     reply = " \n summary\t\n"
-    assert triage("payload", execute=True, backend=_Seen(reply=reply)) == reply
+    answered = triage("payload", execute=True, backend=_Seen(reply=reply))
+    assert answered == Triage(text=reply, dry_run=False)
 
 
 def test_recorded_prompt_bytes_are_preserved():
@@ -70,20 +71,36 @@ def test_recorded_prompt_bytes_are_preserved():
 
 def test_triage_runs_on_an_injected_backend():
     seen = _Seen(reply="x")
-    assert triage("disk full on /var", execute=True, backend=seen) == "x"
+    assert triage("disk full on /var", execute=True, backend=seen).text == "x"
     (prompt,) = seen.prompts
     assert "disk full on /var" in prompt
     assert "You are a triage assistant" in prompt
     dry = triage("disk full on /var")
-    assert dry.endswith(prompt), "the dry run and the executed prompt differ"
+    assert dry == Triage(text=prompt, dry_run=True)
 
-    assert triage("p", execute=True, backend=get_model("fake", reply="y")) == "y"
+    fake = get_model("fake", reply="y")
+    assert triage("p", execute=True, backend=fake).text == "y"
 
     with pytest.raises(ValueError):
         triage("p", execute=True, model="fake", backend=_Seen())
 
     out = triage("p", backend=_Seen(fail=True))
-    assert out.startswith("[dry-run]"), out
+    assert out.dry_run
+
+
+def test_a_payload_is_never_read_as_part_of_the_template():
+    payload = "{payload} {0} {{x}} %s"
+    prompt = triage(payload).text
+    assert prompt.endswith("--- payload ---\n" + payload + "\n")
+
+
+@pytest.mark.parametrize("text", ["", "no slot\n", "{payload}\n{payload}\n"])
+def test_a_prompt_file_without_exactly_one_slot_is_refused(monkeypatch, text):
+    monkeypatch.setattr("agents.triage._brain._system_prompt", lambda: text)
+    seen = _Seen()
+    with pytest.raises(ValueError, match="prompt.md"):
+        triage("disk full", execute=True, backend=seen)
+    assert seen.prompts == []
 
 
 def test_an_execute_run_on_a_model_is_held_to_its_approved_count(monkeypatch):
@@ -99,5 +116,5 @@ def test_an_execute_run_on_a_model_is_held_to_its_approved_count(monkeypatch):
         triage("p", execute=True, model="fake")
     with pytest.raises(CallCapReached):
         triage("p", execute=True, model="fake", max_model_calls=0)
-    assert triage("p", execute=True, model="fake", max_model_calls=1) == "x"
+    assert triage("p", execute=True, model="fake", max_model_calls=1).text == "x"
     assert [len(b.prompts) for b in built] == [0, 1]

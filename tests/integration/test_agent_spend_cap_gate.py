@@ -52,6 +52,7 @@ import on_stop_triage  # noqa: E402
 import refactor_practice  # noqa: E402
 from agents.doc_reviewer import DocReviewReport  # noqa: E402
 from agents.practice_refactor import RefactorReport  # noqa: E402
+from agents.triage import Triage  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 from models import CallCapReached, RunNotApproved  # noqa: E402
 from models.registry import DEFAULT_MODEL  # noqa: E402
@@ -81,12 +82,14 @@ _REF = RefactorReport(
     dry_run=False,
 )
 
+_TRIAGE = Triage(text="answer", dry_run=False)
+
 # name -> (module, agent attribute, argv before flags, bound flag, what it returns)
 _CLIS = {
     "doc_review": (doc_review, "review", [], "--max-chunks", _DOC),
     "refactor_practice": (refactor_practice, "refactor", ["p"], "--max-nodes", _REF),
     "on_stop_doc_review": (on_stop_doc_review, "review", ["x"], "--max-chunks", _DOC),
-    "on_stop_triage": (on_stop_triage, "triage", ["x"], None, "answer"),
+    "on_stop_triage": (on_stop_triage, "triage", ["x"], None, _TRIAGE),
 }
 
 
