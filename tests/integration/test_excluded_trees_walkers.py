@@ -781,6 +781,11 @@ _INVENTORY = {
         "not-source",
         "the outputs one derived-file entry declares, whole, a directory among them",
     ),
+    "scripts/git_tree.py": (
+        (("_descendants", "os.listdir('/proc')"),),
+        "not-source",
+        "reads /proc, which is process state and not a source tree",
+    ),
     "scripts/resource_limits.py": (
         (
             ("pipe_holders", "os.listdir('/proc')"),

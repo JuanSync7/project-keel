@@ -17,7 +17,6 @@ import io
 import json
 import re
 import sys
-import threading
 import traceback
 from pathlib import Path
 
@@ -1252,8 +1251,8 @@ def test_the_agents_policy_rows_are_required_and_the_templates_block_resolves():
     assert all(got[p] for p in _AGENT_ROWS), "an empty policy map -- zero items"
 
 
-# Past threading.TIMEOUT_MAX a thread wait on the value raises OverflowError,
-# so each seconds key stops there.
+# Each seconds key stops at MOST_SECONDS, which every kind of wait takes
+# (tests/unit/scripts/test_review_singles_bounds.py).
 _SECONDS_KEYS = (
     ("models", "timeout_seconds"),
     ("tests", "child_timeout_seconds"),
@@ -1272,13 +1271,16 @@ def _nested(path, value):
 @pytest.mark.parametrize(
     "path, value",
     [
-        (("models", "timeout_seconds"), {"a": threading.TIMEOUT_MAX * 2}),
+        (("models", "timeout_seconds"), {"a": config_loader.MOST_SECONDS + 0.5}),
         (("models", "timeout_seconds"), {}),
-        (("tests", "child_timeout_seconds"), int(threading.TIMEOUT_MAX) + 1),
-        (("transports", "serve", "shutdown_grace_seconds"), threading.TIMEOUT_MAX * 2),
+        (("tests", "child_timeout_seconds"), config_loader.MOST_SECONDS + 1),
+        (
+            ("transports", "serve", "shutdown_grace_seconds"),
+            config_loader.MOST_SECONDS + 0.5,
+        ),
     ],
 )
-def test_a_seconds_limit_no_thread_wait_takes_is_refused_by_its_key(path, value):
+def test_a_seconds_limit_past_the_shared_bound_is_refused_by_its_key(path, value):
     assert path in _SECONDS_KEYS
     with pytest.raises(WrongValue) as exc:
         resolve(
@@ -1290,18 +1292,18 @@ def test_a_seconds_limit_no_thread_wait_takes_is_refused_by_its_key(path, value)
         )
     (line,) = exc.value.lines
     assert line.startswith("%s: %s is " % (_WHERE, ".".join(path))), line
-    assert "TIMEOUT_MAX" in line, line
+    assert "<= %d (24 days)" % config_loader.MOST_SECONDS in line, line
 
 
 @pytest.mark.parametrize(
     "path, value",
     [
-        (("models", "timeout_seconds"), {"a": threading.TIMEOUT_MAX}),
-        (("tests", "child_timeout_seconds"), int(threading.TIMEOUT_MAX)),
-        (("transports", "serve", "shutdown_grace_seconds"), threading.TIMEOUT_MAX),
+        (("models", "timeout_seconds"), {"a": config_loader.MOST_SECONDS}),
+        (("tests", "child_timeout_seconds"), config_loader.MOST_SECONDS),
+        (("transports", "serve", "shutdown_grace_seconds"), config_loader.MOST_SECONDS),
     ],
 )
-def test_a_seconds_limit_at_timeout_max_is_kept(path, value):
+def test_a_seconds_limit_at_the_shared_bound_is_kept(path, value):
     got = resolve(
         _nested(path, value),
         config_loader.rows(path),

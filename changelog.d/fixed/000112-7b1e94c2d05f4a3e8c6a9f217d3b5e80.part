@@ -1,0 +1,6 @@
+- **The commit hook no longer rewrites agent-kit's own program.** ruff left out
+  `.agents/skills/` only, so a commit that changed `.agents/agent-kit-sync` had it
+  reformatted, and `make check-agent-kit` then refused it. `extend-exclude` in
+  `pyproject.toml` names all of `.agents/`. In keel's own repository a `commit-hooks`
+  workflow sets up a new clone and runs every hook over every file, which is how it
+  was found.

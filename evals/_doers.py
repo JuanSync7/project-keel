@@ -42,7 +42,7 @@ def _prompt(text: str, backend: ModelBackend) -> str:
 
 
 def _triage(text: str, backend: ModelBackend) -> str:
-    return triage(text, execute=True, backend=backend)
+    return triage(text, execute=True, backend=backend).text
 
 
 def _inputs(doer: str, text: str, spec: Mapping[str, type]) -> dict[str, Any]:

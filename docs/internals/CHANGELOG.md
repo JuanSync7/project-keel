@@ -851,7 +851,7 @@ version rather than a bare commit:
   never left unbounded; an empty map is refused, and a refusal names each
   adapter it refuses. Every seconds key, these and
   `tests.child_timeout_seconds` and `transports.serve.shutdown_grace_seconds`,
-  stops at `threading.TIMEOUT_MAX`, past which a thread wait overflows.
+  stops at 2073600 (24 days), which every kind of wait takes.
 - **A model reply and the model CLI are bounded.** `openai-compatible` reads
   a reply body in pieces up to config/project.json `models.max_reply_bytes`
   (8 MiB) and refuses one byte more, never reading the rest. Its time limit,
@@ -878,7 +878,7 @@ version rather than a bare commit:
   or `ChildOutputTooLarge` naming the key, which `scripts/doc_review.py`,
   `scripts/refactor_practice.py` and `scripts/hooks/on_stop_doc_review.py`
   report as exit 1 rather than a traceback. The time limit stops at
-  `threading.TIMEOUT_MAX` like every seconds key, and one shorter than
+  2073600 (24 days) like every seconds key, and one shorter than
   `make_targets.gate_timeout_seconds` plus twice
   `make_targets.gate_stop_grace_seconds` plus
   `agents.tool_gate_margin_seconds` (150) is a config fault (exit 14): a
@@ -889,7 +889,7 @@ version rather than a bare commit:
   child can be the gate runner, and a SIGKILL to it before its own stop would
   cut make's SIGTERM grace short, lose the runner's structured result and
   leave an applied edit not rolled back. A margin that puts that sum past
-  `threading.TIMEOUT_MAX`, the time limit's own ceiling, is a config fault
+  2073600, the time limit's own ceiling, is a config fault
   too, the line naming the margin key and the most it can be. The
   keys are read from the tree the tool acts on, whose gate keys the gate
   runner reads: the `--root` of `scripts/doc_review.py` and
@@ -1507,6 +1507,12 @@ version rather than a bare commit:
   comment in a project's own file unused (`RUF100`);
   `.venv/bin/ruff check --fix --fixable RUF100 .` removes them and
   keeps every waiver still in use.
+- `agents.triage.triage()` returns a frozen `Triage` with `text` and `dry_run`
+  instead of a bare `str`, so a caller can tell a dry run's prompt from a model's
+  answer. Code of yours that uses the returned string reads `.text`; in a dry
+  run that is the prompt alone, without the `[dry-run]` line, which
+  `scripts/hooks/on_stop_triage.py` still prints. The prompt moved to
+  `agents/triage/prompt.md`, and the words sent to a model are the same.
 - **Python 3.14 is the release keel's own CI runs on.** `toolchain.python` is 3.14 in
   keel, so the gates, the whole suite, the LangGraph tests, the site, the canary and
   keel's own container image use it. Each pull request also runs the whole suite on
@@ -2764,6 +2770,11 @@ version rather than a bare commit:
   which CommonMark 0.31.2 does not, so a heading below such a line inside a
   paragraph was dropped from the page. The two scans name each other and a test
   compares their tags, their lines and where an unclosed fence opens.
+- **check_X follows a parameter that is copied into another name.** A function
+  that put a caller's environment value in a dictionary before it called
+  `build_child_env(extra=...)` passed the gate. The value is now followed through
+  assignments, loops, `with` and container methods that write, such as `update`.
+  `docs/guides/limits-and-troubleshooting.md` names what is still unseen.
 - **A finished run's watcher ends with the process it guards.** On a Python with no
   `os.waitid`, and on a host with no `/proc`, the watcher stayed armed until the run was
   closed, and could signal a new process that had been given the finished one's id.
@@ -2773,10 +2784,43 @@ version rather than a bare commit:
   its own, shorter than `check_structure.py`'s, so it read files under build and
   cache directories the gate leaves out. Both take the gate's walk. A folder whose
   name starts with a dot is skipped only when that walk skips it.
+- **A time limit the loader accepts is one its reader can wait for.** Most keys in
+  seconds of `scripts/config_loader.py` `KEYS` stopped near 9.2e9 seconds, but a
+  wait on a child's pipes raises `OverflowError` from 2147484, and on Python 3.10 to
+  3.12 a socket limit of 4294968 ended after less than a second. Each such key, the
+  `timeout` of `run_bounded` and the limits under `e2e` accept at most 2073600
+  seconds (24 days), `canary.step_timeout_minutes` at most 34560 minutes.
+  `layers.frontend.journey.server_timeout_ms` had no limit and ended at once from
+  2147483648; each shipped `playwright.config.ts` accepts at most 2073600000. A
+  project that holds a larger value is refused, and the line names the key.
+  `structure.git_timeout_seconds` takes the 24 days in place of its week.
+  `make_targets.gate_timeout_seconds` and `make_targets.refresh_timeout_seconds`
+  keep their week, and `make_targets.gate_stop_grace_seconds` its hour.
+- **The commit hook no longer rewrites agent-kit's own program.** ruff left out
+  `.agents/skills/` only, so a commit that changed `.agents/agent-kit-sync` had it
+  reformatted, and `make check-agent-kit` then refused it. `extend-exclude` in
+  `pyproject.toml` names all of `.agents/`. In keel's own repository a `commit-hooks`
+  workflow sets up a new clone and runs every hook over every file, which is how it
+  was found.
 - **The `dev` extra asks for pytest 7.3.2 or newer.** pytest 7.3.0 and 7.3.1, which
   `pytest>=7.3` allowed, stop at their first test module on Python 3.14. An
   environment that holds one of them fails `make check-venv` after the update: run
   its install command again.
+- **A git that never answers no longer holds a hook or a `copier update` job for ever.**
+  `scripts/project_python.py`, which starts the hooks, and the jobs
+  `keep_edited_retired.py`, `declare_no_app.py`, `resolve_stamp_conflicts.py` and
+  `finish_update.py` ran git with no limit. Each call they make may take
+  `structure.git_timeout_seconds`, 300 unless the project sets it. The limit is per
+  call, so a job that makes many can run longer. Past it the command exits 2 and names
+  the key and the next step, except where git's answer only words a message: there the
+  job does its work and leaves the words out. An edited file the update was carrying
+  to a new name stays in HEAD, and a rerun carries it. Raise the key if
+  `finish_update.py`'s clone of your template takes longer. On a host with `/proc` the
+  programs that clone started end with it, and a terminal it was asking for a password
+  gets its echo back. A stopped `git add` can leave `.git/index.lock`, and the message
+  says to remove it. A git that another program starts (the secret scanner, copier, a
+  make recipe) is not held to this limit. `git_tree.run_git` is the shared call, and a
+  stopped git raises `GitTimedOutError`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

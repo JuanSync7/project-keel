@@ -48,7 +48,6 @@ import posixpath
 import re
 import string
 import sys
-import threading
 import urllib.parse
 from typing import (
     IO,
@@ -79,6 +78,7 @@ __all__ = [
     "ENV_TYPES",
     "JSON_MAX_DEPTH",
     "KEYS",
+    "MOST_SECONDS",
     "NONE",
     "OWNER_GRAMMAR",
     "PRACTICES_FILE",
@@ -462,12 +462,6 @@ def _gate_timeout(value: Any) -> bool:
     return bool(1 <= value <= _GATE_TIMEOUT_MAX)
 
 
-def _git_timeout(value: Any) -> bool:
-    # A week too: subprocess.run waits on git's pipes with poll, which raises
-    # OverflowError from 2147484 seconds, long before threading.TIMEOUT_MAX.
-    return bool(0 < value <= _GATE_TIMEOUT_MAX)
-
-
 def _gate_grace(value: Any) -> bool:
     return bool(1 <= value <= _GATE_GRACE_MAX)
 
@@ -478,7 +472,7 @@ def _seconds_by_target(value: Any) -> bool:
         isinstance(name, str)
         and bool(name.strip())
         and type(seconds) is int
-        and 1 <= seconds <= _MOST_SECONDS
+        and 1 <= seconds <= MOST_SECONDS
         for name, seconds in value.items()
     )
 
@@ -506,19 +500,25 @@ def _bind_host(value: Any) -> bool:
     return True
 
 
-# The most seconds a seconds key may hold: past it a thread wait on the value
-# raises OverflowError mid-run instead of refusing it here.
-_MOST_SECONDS = threading.TIMEOUT_MAX
-_MOST_SECONDS_TEXT = "threading.TIMEOUT_MAX (%d on this platform)" % _MOST_SECONDS
+# The most seconds a seconds key may hold: 24 days, the most whole days every kind
+# of wait takes, so a key's bound never depends on how its reader waits. poll takes
+# its milliseconds as a C int: from 2147484 seconds subprocess.run on a pipe raises
+# OverflowError (measured on Python 3.8 to 3.14), and a socket limit of 4294968 wraps
+# round and ends after 0.7 s (on 3.8, 3.10, 3.11 and 3.12; not on 3.13 or 3.14).
+# Thread waits and time.sleep fail only near 9.2e9. The gate keys and the stop grace
+# stop sooner, each for its own reason; the longest gate, its grace twice and the
+# margin still fit below this.
+MOST_SECONDS = 24 * 24 * 60 * 60
+_MOST_SECONDS_TEXT = "%d (24 days)" % MOST_SECONDS
 
 
 def _at_least_one_second(value: Any) -> bool:
-    return bool(1 <= value <= _MOST_SECONDS)
+    return bool(1 <= value <= MOST_SECONDS)
 
 
 def _at_least_one_minute(value: Any) -> bool:
     # A key in minutes is a wait in seconds once read, so it takes the same bound.
-    return bool(1 <= value <= _MOST_SECONDS / 60)
+    return bool(1 <= value <= MOST_SECONDS // 60)
 
 
 # The most bytes a byte cap may hold: the longest a Python bytes object, and
@@ -533,11 +533,11 @@ def _one_to_most_bytes(value: Any) -> bool:
 
 
 def _zero_to_most_seconds(value: Any) -> bool:
-    return bool(0 <= value <= _MOST_SECONDS)
+    return bool(0 <= value <= MOST_SECONDS)
 
 
 def _over_zero_to_most_seconds(value: Any) -> bool:
-    return bool(0 < value <= _MOST_SECONDS)
+    return bool(0 < value <= MOST_SECONDS)
 
 
 def _seconds_by_adapter(value: Any) -> bool:
@@ -550,7 +550,7 @@ def _seconds_by_adapter(value: Any) -> bool:
         and name.strip()
         and isinstance(seconds, (int, float))
         and not isinstance(seconds, bool)
-        and 0 < seconds <= _MOST_SECONDS
+        and 0 < seconds <= MOST_SECONDS
         for name, seconds in value.items()
     )
 
@@ -1622,7 +1622,7 @@ KEYS = tuple(
                 "the minutes one canary step may run before it is killed and failed",
                 accepts=(
                     _at_least_one_minute,
-                    "1 <= value <= " + _MOST_SECONDS_TEXT + " / 60",
+                    "1 <= value <= %d (24 days)" % (MOST_SECONDS // 60),
                 ),
             ),
             _row(
@@ -2404,8 +2404,8 @@ KEYS = tuple(
                 "the seconds one git call of scripts/git_tree.py may run before it is "
                 "stopped and reported as failed",
                 accepts=(
-                    _git_timeout,
-                    "0 < value <= %d" % _GATE_TIMEOUT_MAX,
+                    _over_zero_to_most_seconds,
+                    "0 < value <= %s" % _MOST_SECONDS_TEXT,
                 ),
             ),
             _row(
@@ -3759,10 +3759,11 @@ def ready_seconds(root: str) -> float:
     return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
-def git_timeout_seconds(root: str) -> float:
-    """*root*'s `structure.git_timeout_seconds`; read as cors_origins is."""
+def git_timeout_seconds(root: str, stream: Optional[IO[str]] = None) -> float:
+    """*root*'s `structure.git_timeout_seconds`; read as cors_origins is, with
+    the default's line written to *stream*."""
     path = ("structure", "git_timeout_seconds")
-    return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
+    return float(resolve(read(root), rows(path), CONFIG_FILE, stream=stream)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

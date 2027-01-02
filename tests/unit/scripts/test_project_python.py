@@ -8,6 +8,7 @@ import ast
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -344,3 +345,59 @@ def test_git_metadata_preserves_filesystem_bytes(
     root.rename(renamed)
     monkeypatch.chdir(renamed)
     assert project_python._git("rev-parse", "--show-toplevel") == str(renamed)
+
+
+@pytest.mark.parametrize("word", ["--show-toplevel", "--git-common-dir"])
+def test_a_git_that_never_answers_is_ended_with_the_next_step(
+    project: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    word: str,
+) -> None:
+    """Every hook starts through this launcher, so a hung git held them all."""
+    root, _ = project
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, word))
+    monkeypatch.setattr(config_loader, "git_timeout_seconds", lambda *a, **k: 3.0)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    message = capsys.readouterr().err
+    assert "project_python: git did not answer in time (USAGE)" in message
+    assert str(root) in message
+    assert "git was still running after 3 seconds and was stopped" in message
+    assert "raise structure.git_timeout_seconds in config/project.json" in message
+    assert "no work tree" not in message
+
+
+def test_an_at_sign_in_the_path_hides_the_path_and_not_the_remedy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "me@home"
+    env = hermetic_git.git_env_vars(tmp_path)
+    root.mkdir()
+    _git(root, env, "init", "-q")
+    monkeypatch.chdir(root)
+    path = hermetic_git.hanging_git_path(tmp_path, "--is-bare-repository")
+    monkeypatch.setenv("PATH", path)
+    monkeypatch.setattr(config_loader, "git_timeout_seconds", lambda *a, **k: 3.0)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    message = capsys.readouterr().err
+    assert "me@home" not in message
+    assert "git was still running after 3 seconds and was stopped" in message
+    assert "raise structure.git_timeout_seconds in config/project.json" in message
+
+
+def test_a_default_git_limit_is_not_announced_at_every_hook(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project without the key read one more line on stderr at each hook."""
+    monkeypatch.setattr(config_loader, "_ANNOUNCED", set())
+    monkeypatch.setattr(config_loader, "read", lambda *a, **k: {})
+    monkeypatch.setattr(project_python.git_tree.child_env, "build_child_env", dict)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda argv, **k: subprocess.CompletedProcess(argv, 0, b"x\n", b""),
+    )
+    assert project_python._git("rev-parse") == "x"
+    assert capsys.readouterr().err == ""

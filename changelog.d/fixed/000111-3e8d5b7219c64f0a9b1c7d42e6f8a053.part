@@ -1,0 +1,5 @@
+- **check_X follows a parameter that is copied into another name.** A function
+  that put a caller's environment value in a dictionary before it called
+  `build_child_env(extra=...)` passed the gate. The value is now followed through
+  assignments, loops, `with` and container methods that write, such as `update`.
+  `docs/guides/limits-and-troubleshooting.md` names what is still unseen.

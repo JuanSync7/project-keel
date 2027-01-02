@@ -11,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-12-31
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -66,7 +66,7 @@ through index links as well as the descriptive rosters.
 | `agents/index_enforcer/` | [AGENTS.md](../agents/index_enforcer/AGENTS.md) · [README.md](../agents/index_enforcer/README.md) · [prompt.md](../agents/index_enforcer/prompt.md) · [tools.md](../agents/index_enforcer/tools.md) |
 | `agents/practice_refactor/` | [AGENTS.md](../agents/practice_refactor/AGENTS.md) · [README.md](../agents/practice_refactor/README.md) · [prompt.md](../agents/practice_refactor/prompt.md) · [tools.md](../agents/practice_refactor/tools.md) |
 | `agents/tools/` | [AGENTS.md](../agents/tools/AGENTS.md) · [README.md](../agents/tools/README.md) · [accountability_report.tool.md](../agents/tools/accountability_report.tool.md) · [apply_refactor.tool.md](../agents/tools/apply_refactor.tool.md) · [build_corpus.tool.md](../agents/tools/build_corpus.tool.md) · [link_corpus.tool.md](../agents/tools/link_corpus.tool.md) · [query_corpus.tool.md](../agents/tools/query_corpus.tool.md) · [review_docs.tool.md](../agents/tools/review_docs.tool.md) · [run_make_target.tool.md](../agents/tools/run_make_target.tool.md) · [structure_check.tool.md](../agents/tools/structure_check.tool.md) |
-| `agents/triage/` | [AGENTS.md](../agents/triage/AGENTS.md) · [README.md](../agents/triage/README.md) |
+| `agents/triage/` | [AGENTS.md](../agents/triage/AGENTS.md) · [README.md](../agents/triage/README.md) · [prompt.md](../agents/triage/prompt.md) · [tools.md](../agents/triage/tools.md) |
 | `agents/wiki_navigator/` | [AGENTS.md](../agents/wiki_navigator/AGENTS.md) · [README.md](../agents/wiki_navigator/README.md) · [prompt.md](../agents/wiki_navigator/prompt.md) · [tools.md](../agents/wiki_navigator/tools.md) |
 | `api/` | [AGENTS.md](../api/AGENTS.md) · [README.md](../api/README.md) |
 | `api/edge_nginx/` | [AGENTS.md](../api/edge_nginx/AGENTS.md) · [README.md](../api/edge_nginx/README.md) |
