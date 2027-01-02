@@ -9,7 +9,7 @@ tags: [adr, environment, credentials, subprocess, check-x]
 summary: "Every process keel's code starts gets `env=build_child_env(...)` from scripts/child_env.py, which starts from an empty dict and copies only the variable names config/project.json `child_env` declares, plus the `make_targets` unattended and gate variables and, for a model adapter, that adapter's `models.credential_env` names. A missing or malformed manifest is an error, never a fall-back to the parent's environment. check_X in scripts/check_structure.py holds every spawn under the code roots to the helper, with no waiver. It is defence-in-depth, not a sandbox."
 id: docs-adr-0012-child-process-environment-allowlist
 created: 2026-10-06
-updated: 2026-11-24
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -141,7 +141,9 @@ forwards its own environment no longer carries every credential with it.
   receiver (`self.runner(...)`, `loop.subprocess_exec`,
   `sp = subprocess; sp.run`) is under-reported, never over-reported. It
   follows a parent-environment value through names within one module, not
-  across a function parameter. Both are the trade check_V makes.
+  across a function parameter. Both are the trade check_V makes
+  (narrowed since: `docs/guides/limits-and-troubleshooting.md` says which
+  receivers and parameters check_X resolves and which it does not).
 - A shell file directly at the repo root is not walked for the re-exec
   line, because check_X walks shell files only under the code homes and
   the spawn roots. A root-level script therefore runs with its caller's

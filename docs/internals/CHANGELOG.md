@@ -3182,6 +3182,16 @@ version rather than a bare commit:
   a platform action by tag. When a project's own Dependabot raises an id in
   `ci.yml`, the pipeline gate fails until the same id is raised in the project's
   `tests/ci_adapters.py`.
+- **The web apps are on releases with no open advisory.** The Astro app moves
+  to astro 7, ESLint 10 and mermaid 12, and the React app to ESLint 10 and the
+  last vite 6. `overrides` in the Astro app's `package.json` lifts the parsers
+  that the typography plugin and the SVG optimizer pin. `npm audit` finds
+  nothing in either app, so `dependency_audit.accepted` ships empty. Two browser
+  journeys run the real diagram library and the real HTML sanitizer.
+  **Action:** after the update run `npm ci` in the app. Under a coding agent
+  Astro now starts `make run-web` in the background, and
+  `npx astro dev stop` ends it. An older Node 24 than 24.16 gets an engine
+  warning.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
