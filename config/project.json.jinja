@@ -364,15 +364,7 @@
   "dependency_audit": {
     "_comment": "What make fe-audit fails on, and each advisory it accepts until a date. See `dependency_audit.*` in docs/reference/settings.md.",
 
-    "accepted": {%- if frontend_stack == "astro" %} {
-      "astro": {
-        "GHSA-rj75-hqrm-r3gf": {
-          "package": "postcss-selector-parser",
-          "reason": "the only fix npm offers is @tailwindcss/typography 0.5.4, a downgrade it marks as breaking; the parser runs at build time over the project's own stylesheets, so the slow-parsing input is written by the project, never by a visitor (KEEL-TYPO-1)",
-          "review_by": "2027-01-21"
-        }
-      }
-    }{%- else %} {}{%- endif %},
+    "accepted": {},
     "fail_at": "high",
     "max_review_days": 90,
     "max_shown_chars": 500,

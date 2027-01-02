@@ -113,7 +113,10 @@ export default defineConfig({
   // browser; change the two together.
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: `npm run build && npm run preview -- --host ${journey.host} --port ${String(journey.port)}`,
+    // Astro puts a preview server in the background when it finds a coding
+    // agent in the environment, and the runner then reads an exited process;
+    // --ignore-lock keeps it in the foreground.
+    command: `npm run build && npm run preview -- --ignore-lock --host ${journey.host} --port ${String(journey.port)}`,
     url: siteURL,
     reuseExistingServer: false,
     timeout: journey.server_timeout_ms,

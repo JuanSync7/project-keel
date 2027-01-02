@@ -7,10 +7,10 @@ status: template
 owner: TBD
 public_api: src/frontend/astro/src/pages
 tags: [showcase, wiki, docs, frontend]
-summary: Type-strict Astro 5 + Tailwind v4 docs/wiki site that renders the template live from the backend.
+summary: Type-strict Astro + Tailwind v4 docs/wiki site that renders the template live from the backend.
 id: src-frontend-astro-readme
 created: 2026-06-17
-updated: 2026-12-28
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -83,8 +83,10 @@ proxy).
   test:e2e:browsers`.
 - **Tests:** `test:unit` runs Vitest over `src/**/*.test.ts` (for example
   `src/lib/links.test.ts` holds `links.ts` to its base-path rule); `test:e2e` builds the site, serves
-  it with `astro preview` under its base path and checks the home page in
-  headless chromium (`e2e/home.spec.ts`). Both fail on zero tests.
+  it with `astro preview` under its base path and drives it in headless
+  chromium: the home page (`e2e/home.spec.ts`), the two diagrams the
+  architecture page draws (`e2e/diagrams.spec.ts`), and a wiki entry whose
+  Markdown carries hostile HTML (`e2e/wiki.spec.ts`). Both fail on zero tests.
   `test:e2e:browsers` downloads the chromium `test:e2e` drives; run it once
   before the journey, or `make fe-browsers` for every app.
   `src/lib/wiki.test.ts` exercises the page's actual request handlers with
@@ -92,5 +94,15 @@ proxy).
   static-cache retries after network, HTTP and JSON failures, and shared
   concurrent loads. `src/lib/feeds.test.ts` runs the home and architecture page
   scripts with each home feed or diagram rejected in turn.
+- **Under a coding agent,** Astro puts `astro dev` and `astro preview` in the
+  background and the command returns; `npx astro dev stop` and
+  `npx astro preview stop` end them. `test:e2e` keeps its server in the
+  foreground with `--ignore-lock`.
+- **`overrides` in `package.json`** lifts the parsers that the typography plugin
+  and the SVG optimizer pin to releases with an advisory. Remove an entry when
+  `npm audit` stays clean without it.
+- **Node:** the ESLint plugin for `.astro` files asks for Node 24.16 or later
+  within Node 24. An older Node 24 gets an `EBADENGINE` warning from
+  `npm ci` and nothing fails.
 - **Tailwind v4:** via `@tailwindcss/vite`; `@import "tailwindcss"` in `src/styles/global.css`.
 - **Client islands are explicit:** the live data fetch is genuine interactivity, done in small `<script>` islands that call `src/lib/api.ts`.
