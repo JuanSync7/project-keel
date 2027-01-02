@@ -1464,6 +1464,13 @@ def test_flow_limits_do_not_guess(source):
         "    data = {}\n    for key, value in (('A', parent), ('B', 'fixed')):\n"
         "        data[key] = value\n",
         "    data = {}\n    data.setdefault('A', parent)\n",
+        "    data = {}\n    data[parent] = 'fixed'\n",
+        "    data = {}\n    data[parent]['A'] = 'fixed'\n",
+        "    data = {}\n    for key in {parent: 'fixed'}:\n        data['A'] = key\n",
+        "    other, *rest = 'fixed', parent\n    data = {'A': rest[0]}\n",
+        "    *rest, last = 'fixed', parent\n    data = {'A': last}\n",
+        "    one, *rest, last = 'a', 'b', parent, 'c'\n    data = {'A': rest[1]}\n",
+        "    data = []\n    data.insert(0, parent)\n",
     ],
     ids=[
         "dict",
@@ -1480,6 +1487,13 @@ def test_flow_limits_do_not_guess(source):
         "loop-over-items",
         "loop-over-pairs",
         "setdefault",
+        "key",
+        "nested-key",
+        "loop-over-dict-keys",
+        "starred-rest",
+        "starred-last",
+        "starred-middle",
+        "insert",
     ],
 )
 def test_a_parameter_copied_into_a_name_is_followed(body: str) -> None:
@@ -1516,6 +1530,15 @@ def test_a_copied_parameter_is_followed_through_a_forwarder() -> None:
         "    data = {'A': 'fixed'}\n    data.get(parent)\n",
         "    data = {}\n    for key, value in (('A', parent), ('B', 'fixed')):\n"
         "        data['A'] = key\n",
+        "    data = {}\n    for key in {'A': parent}:\n        data['A'] = key\n",
+        "    other, *rest = parent, 'fixed'\n    data = {'A': rest[0]}\n",
+        "    data = {}\n    for key, *rest in ((parent, 'fixed'),):\n"
+        "        data['A'] = rest[0]\n",
+        "    other, data = *parent, 'fixed'\n",
+        "    other, data = 'fixed', *parent\n",
+        "    one, *rest, last = 'a', 'b', parent, 'c'\n    data = {'A': last}\n",
+        "    values = []\n    values.insert(parent, 'fixed')\n"
+        "    data = {'A': values[0]}\n",
     ],
     ids=[
         "constant",
@@ -1527,6 +1550,13 @@ def test_a_copied_parameter_is_followed_through_a_forwarder() -> None:
         "unpacked-name",
         "read-method",
         "loop-other-element",
+        "loop-over-dict-values",
+        "starred-other",
+        "loop-starred-other",
+        "starred-value",
+        "starred-value-last",
+        "starred-middle-other",
+        "insert-index",
     ],
 )
 def test_a_name_that_holds_no_parameter_is_not_reported(body: str) -> None:

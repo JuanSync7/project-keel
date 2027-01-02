@@ -624,19 +624,21 @@ class Module(object):
         out = []
         for node in nodes(self.tree):
             pairs = self._writes(node)
-            if isinstance(node, _LOOPS) and isinstance(
-                node.iter, (ast.Tuple, ast.List, ast.Set)
-            ):
+            if isinstance(node, _LOOPS) and _elements(node.iter) is not None:
                 # Each turn binds the target to one element, never to the whole.
-                pairs = [(node.target, element) for element in node.iter.elts]
+                pairs = [(node.target, e) for e in _elements(node.iter) or ()]
             elif (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr in _FILLS
             ):
                 values = list(node.args) + [k.value for k in node.keywords]
+                if node.func.attr == "insert":
+                    values = values[1:]  # the first says where, and is not kept
                 pairs = [(node.func.value, value) for value in values]
-            for target, value in _matched(pairs):
+            pairs = _matched(pairs)
+            pairs += [pair for target, _ in pairs for pair in _keys_written(target)]
+            for target, value in pairs:
                 for name in _written_names(target):
                     key = self._key(name)
                     if key is not None:
@@ -759,29 +761,59 @@ class Module(object):
         return [(n.lineno, origin) for n, origin in found if id(n) not in typed]
 
 
+def _elements(node: ast.AST) -> Optional[List[ast.AST]]:
+    """What iterating a literal gives, a dict's keys included; None for any
+    other expression."""
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return list(node.elts)
+    if isinstance(node, ast.Dict):
+        # `{**d}` has no key of its own: what it holds comes from d.
+        return [node.values[i] if k is None else k for i, k in enumerate(node.keys)]
+    return None
+
+
+def _keys_written(target: ast.AST) -> List[Tuple[ast.AST, ast.AST]]:
+    """[(container, k)] for every `container[k]` an assignment target writes:
+    a dict keeps its key as well as its value."""
+    out: List[Tuple[ast.AST, ast.AST]] = []
+    todo = [target]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, (ast.Tuple, ast.List)):
+            todo.extend(node.elts)
+        elif isinstance(node, (ast.Starred, ast.Subscript, ast.Attribute)):
+            todo.append(node.value)
+            if isinstance(node, ast.Subscript):
+                out.append((node.value, node.slice))
+    return out
+
+
 def _matched(
     pairs: List[Tuple[ast.AST, ast.AST]],
 ) -> List[Tuple[ast.AST, ast.AST]]:
-    """*pairs* with `a, b = x, y` read as `a = x` and `b = y`.
+    """*pairs* with `a, b = x, y` read as `a = x` and `b = y`, and
+    `a, *b = x, y, z` as `a = x`, `b = y` and `b = z`.
 
-    A bare name unpacked into several is left out, in an assignment or a loop:
-    nothing in the statement says which of them holds the value.
+    A bare name or a starred value unpacked into several is left out, in an
+    assignment or a loop: nothing says which of them holds the value.
     """
     out = []
     todo = list(pairs)
     while todo:
         target, value = todo.pop()
         if isinstance(target, (ast.Tuple, ast.List)):
-            if isinstance(value, ast.Name):
-                continue
-            if (
-                isinstance(value, (ast.Tuple, ast.List))
-                and len(value.elts) == len(target.elts)
-                and not any(
-                    isinstance(e, ast.Starred) for e in target.elts + value.elts
-                )
+            values = _elements(value)
+            if isinstance(value, ast.Name) or any(
+                isinstance(v, ast.Starred) for v in values or ()
             ):
-                todo.extend((t, value.elts[i]) for i, t in enumerate(target.elts))
+                continue
+            if values is not None:
+                extra = len(values) - len(target.elts)
+                for one in target.elts:
+                    # A starred target takes what the others leave.
+                    size = extra + 1 if isinstance(one, ast.Starred) else 1
+                    todo.extend((one, v) for v in values[:size])
+                    values = values[size:]
                 continue
         out.append((target, value))
     return out

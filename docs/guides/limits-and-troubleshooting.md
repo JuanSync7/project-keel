@@ -87,11 +87,12 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   loop, a `with`, or a container method that writes (`update`, `append`).
   Direct spawn parameters, *args over env and **kwargs remain errors.
   Methods as forwarders, factories, computed names, cross-module calls/values,
-  decorated functions, unresolved receivers, unpacked arguments, a bare name
-  unpacked into several (`a, b = p`), a container filled through a second name
-  for it (`e = d; e['A'] = p`) and a call that fills one argument from another
-  (`fill(d, p)`) remain outside the additive parameter proof. Additions use the
-  spawn-flow tier.
+  decorated functions, unresolved receivers, unpacked arguments, a bare name or
+  a starred value unpacked into several (`a, b = p`), a container filled through
+  a second name for it (`e = d; e['A'] = p`) and a call that fills one argument
+  from another (`fill(d, p)`) remain outside the additive parameter proof. An
+  expression counts as holding every name it reads, so `extra={"A": table[p]}`
+  is reported. Additions use the spawn-flow tier.
   Walked shell scripts open with `scripts/child_exec.py` `REEXEC_LINE`.
   A root-level shell file is outside that walk.
   A make recipe that runs `npm` or a shell command directly hands that program
