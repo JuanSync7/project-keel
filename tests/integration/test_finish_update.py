@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ import pytest
 import exit_line
 import hermetic_git
 import optional_deps
+import process_state
 import script_copy
 
 pytestmark = pytest.mark.integration
@@ -322,7 +324,7 @@ def test_a_git_that_never_ran_is_not_an_absent_repository(tmp_path, monkeypatch)
     def absent(*args, **kwargs):
         raise FileNotFoundError("git")
 
-    monkeypatch.setattr(job.subprocess, "run", absent)
+    monkeypatch.setattr(job.git_tree.subprocess, "run", absent)
     with pytest.raises(job.FinishError, match="the template "):
         job.template_source(str(source), str(tmp_path))
 
@@ -340,7 +342,7 @@ def test_git_refusal_uses_the_first_error_or_the_last_detail(
 ):
     job = _module()
     monkeypatch.setattr(
-        job.subprocess,
+        job.git_tree.subprocess,
         "run",
         lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, b"", stderr),
     )
@@ -644,10 +646,10 @@ def test_checkout_source_refusal_hides_credentials(monkeypatch, capsys, step):
     job = _module()
     source = "https://user:sample-token@example.invalid/template.git"
 
-    def failed_git(argv, cwd, what):
+    def failed_git(argv, cwd, what, refused="", **options):
         if argv[1] == "clone" and step == "checkout":
             return b""
-        raise job.FinishError(what)
+        raise job.FinishError(what + refused)
 
     monkeypatch.setattr(job, "_run_git", failed_git)
     monkeypatch.setattr(
@@ -674,7 +676,7 @@ def test_source_in_underlying_error_is_redacted(monkeypatch, capsys, failure):
             ("fatal: " + source + "\nhint: repair the source").encode(),
         )
 
-    monkeypatch.setattr(job.subprocess, "run", failed_run)
+    monkeypatch.setattr(job.git_tree.subprocess, "run", failed_run)
     if failure == "yaml":
         monkeypatch.setattr(
             job,
@@ -781,3 +783,81 @@ def test_a_head_that_records_no_src_path_needs_a_template_flag(tmp_path):
     assert not (project / "out").exists()
     r = _finish(project, env, "--template", str(template))
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize(
+    "source, shown",
+    [
+        ("https://example.invalid/template.git", "https://example.invalid/template"),
+        ("git@example.invalid:template.git", "<hidden: it holds an @>"),
+    ],
+)
+def test_a_template_clone_that_never_answers_is_ended(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+    shown: str,
+) -> None:
+    """A remote that accepts and then says nothing held the command for ever."""
+    job = _module()
+    _, project, env = _make(tmp_path, src=source)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "clone"))
+    monkeypatch.setattr(job.config_loader, "git_timeout_seconds", lambda root: 3.0)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(job.tempfile, "tempdir", str(scratch))
+    monkeypatch.setattr(job, "_SCRIPTS", str(project / "scripts"))
+    before = _state(project)
+    assert job.main([]) == job.exit_codes.ExitCode.USAGE
+    text = capsys.readouterr().err
+    assert "cloning the template " + shown in text
+    assert "git was still running after 3 seconds and was stopped" in text
+    assert "raise structure.git_timeout_seconds in config/project.json" in text
+    assert "run this command again" in text
+    assert _state(project) == before
+    scratch.rmdir()  # refused when a checkout was left in it
+
+
+def test_a_checkout_that_never_answers_is_not_a_missing_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = _module()
+    template, _, _ = _make(tmp_path)
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "checkout"))
+    monkeypatch.setattr(job.config_loader, "git_timeout_seconds", lambda root: 3.0)
+    with pytest.raises(job.FinishError) as caught:
+        job.checkout(str(template), "v2", str(tmp_path / "scratch"))
+    text = str(caught.value)
+    assert text.startswith("checking out v2 of the template %s: git was" % template)
+    assert "raise structure.git_timeout_seconds in config/project.json" in text
+    assert "has no commit" not in text
+
+
+@pytest.mark.parametrize("trap", ["", "trap '' TERM; "], ids=["ends", "ignores-TERM"])
+def test_a_stopped_clone_ends_the_helpers_git_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trap: str
+) -> None:
+    """A network helper outlived git, with the address in its arguments."""
+    job = _module()
+    template, _, _ = _make(tmp_path)
+    pids = tmp_path / "pids"
+    # A helper with a helper of its own, as `git remote-http` has.
+    helper = trap + '(sleep 41 & echo $! >> "%s"; wait) & echo $! >> "%s"' % (
+        pids,
+        pids,
+    )
+    monkeypatch.setenv("PATH", hermetic_git.hanging_git_path(tmp_path, "clone", helper))
+    monkeypatch.setattr(job.config_loader, "git_timeout_seconds", lambda root: 3.0)
+    with pytest.raises(job.FinishError, match="git was still running"):
+        job.checkout(str(template), "v2", str(tmp_path / "scratch"))
+    started = [int(pid) for pid in pids.read_text().split()]
+    assert len(started) == 2
+    deadline = time.monotonic() + 10  # init reaps them in its own time
+    while (
+        any(process_state.alive(pid) for pid in started) and time.monotonic() < deadline
+    ):
+        time.sleep(0.05)
+    assert not [pid for pid in started if process_state.alive(pid)]

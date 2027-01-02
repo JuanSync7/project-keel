@@ -2099,6 +2099,9 @@ Enable once: `pip install -e ".[dev]" && pre-commit install` installs both hook 
 A checkout with hooks installed before the subject hook re-runs `pre-commit install` once.
 `default_stages: [pre-commit]` keeps the other hooks off the message stage.
 `derived-files` runs builders that import the project's own packages, so `scripts/project_python.py` starts it with the checkout's `.venv`, activated or not; every other `python3` hook runs on the host's interpreter with the standard library alone (`tests/integration/test_gate_scope.py`).
+CI runs the same checks through `make`, not through the hooks. Keel's own repository also
+has a `commit-hooks` workflow, which no generated project gets: it sets up a new clone
+with `make setup`, runs every hook over every file and commits through the installed hooks.
 The subject hook exempts a merge when `MERGE_HEAD` is beside the message file.
 It also exempts subjects starting `fixup! `, `squash! ` or `amend! ` so autosquash commits can reach rebase.
 The history gate still judges any autosquash commit that lands unsquashed.
@@ -2115,6 +2118,7 @@ a cache hit included.
 the YAML reader in `tests/integration/test_toolchain_gate.py` and fails a
 setup-python step without pip caching, an absent or unread cache input, an
 unkeyed install input, a conditional install, or zero setup-python steps.
+It counts `make setup` as an install of the project.
 If an install adds requirements or constraints files, include every file it
 reads in `cache-dependency-path` as well.
 Caching changes no gate step: `tests/integration/test_ci_pipeline_gate.py`

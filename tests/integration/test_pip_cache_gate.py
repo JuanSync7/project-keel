@@ -10,6 +10,7 @@ test_pip_cache_gate_proof.py plants each fault and stays in the template.
 """
 
 from pathlib import Path
+from typing import List, Optional, Set
 
 import pytest
 from test_install_sources_gate import _commands, _install_kind
@@ -21,7 +22,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration
 
 
-def _input_path(root, directory, value):
+def _input_path(root: Path, directory: Path, value: str) -> str:
     """Return an install input as a root-relative path, asserting it exists."""
     path = directory / value
     relative = path.resolve().relative_to(root.resolve())
@@ -61,7 +62,7 @@ def _file_options(root, directory, words, seen, install_directory=None):
         index += 1
 
 
-def _project_inputs(root, directory, words):
+def _project_inputs(root: Path, directory: Path, words: List[str]) -> Set[str]:
     """Return the pyproject.toml of each local project a pip command installs."""
     inputs = set()
     for word in words:
@@ -77,8 +78,16 @@ def _project_inputs(root, directory, words):
     return inputs
 
 
-def _install_inputs(root, directory, words):
-    """Return every local file one pip install command reads."""
+def _install_inputs(
+    root: Path, directory: Path, words: List[str]
+) -> Optional[Set[str]]:
+    """Every local file a command that installs Python packages reads, or None when
+    it installs none. `make setup` installs the project itself, in editable form; with
+    any argument but PY it may run nothing, as `-n` does, so it is not counted."""
+    if words[:2] == ["make", "setup"] and all(w.startswith("PY=") for w in words[2:]):
+        return _project_inputs(root, directory, ["."])
+    if _install_kind(words) != "pip":
+        return None
     inputs = _project_inputs(root, directory, words)
     _file_options(root, directory, words, inputs)
     return inputs
@@ -106,8 +115,12 @@ def cache_faults(root, workflows):
             for step in steps[index + 1 :]:
                 if str(step.get("uses", "")).split("@", 1)[0] == "actions/setup-python":
                     break
+                directory = root / step.get(
+                    "working-directory", defaults.get("working-directory", ".")
+                )
                 for words in _commands(step.get("run", "")):
-                    if _install_kind(words) != "pip":
+                    inputs = _install_inputs(root, directory, words)
+                    if inputs is None:
                         continue
                     installs += 1
                     if (
@@ -118,10 +131,7 @@ def cache_faults(root, workflows):
                         faults.append(
                             "%s: pip install must run unconditionally" % label
                         )
-                    directory = root / step.get(
-                        "working-directory", defaults.get("working-directory", ".")
-                    )
-                    expected.update(_install_inputs(root, directory, words))
+                    expected.update(inputs)
             if not installs:
                 faults.append("%s: no pip install after setup-python" % label)
             if not expected:

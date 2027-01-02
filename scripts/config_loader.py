@@ -3759,10 +3759,11 @@ def ready_seconds(root: str) -> float:
     return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
-def git_timeout_seconds(root: str) -> float:
-    """*root*'s `structure.git_timeout_seconds`; read as cors_origins is."""
+def git_timeout_seconds(root: str, stream: Optional[IO[str]] = None) -> float:
+    """*root*'s `structure.git_timeout_seconds`; read as cors_origins is, with
+    the default's line written to *stream*."""
     path = ("structure", "git_timeout_seconds")
-    return float(resolve(read(root), rows(path), CONFIG_FILE)[path])
+    return float(resolve(read(root), rows(path), CONFIG_FILE, stream=stream)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

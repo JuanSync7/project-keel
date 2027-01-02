@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2027-01-01
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -82,11 +82,17 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
 - **The allowlist covers resolved Python spawns and walked shell scripts.**
   check_X adds once-bound imported module/attribute receivers and literal
   getattr/importlib/__import__ names, and visible parent-environment values
-  passed through same-module undecorated function parameters to extra=.
+  passed through same-module undecorated function parameters to extra=,
+  directly or through a name the parameter is copied into: an assignment, a
+  loop, a `with`, or a container method that writes (`update`, `append`).
   Direct spawn parameters, *args over env and **kwargs remain errors.
   Methods as forwarders, factories, computed names, cross-module calls/values,
-  decorated functions, unresolved receivers and unpacked arguments remain
-  outside the additive parameter proof. Additions use the spawn-flow tier.
+  decorated functions, unresolved receivers, unpacked arguments, a bare name or
+  a starred value unpacked into several (`a, b = p`), a container filled through
+  a second name for it (`e = d; e['A'] = p`) and a call that fills one argument
+  from another (`fill(d, p)`) remain outside the additive parameter proof. An
+  expression counts as holding every name it reads, so `extra={"A": table[p]}`
+  is reported. Additions use the spawn-flow tier.
   Walked shell scripts open with `scripts/child_exec.py` `REEXEC_LINE`.
   A root-level shell file is outside that walk.
   A make recipe that runs `npm` or a shell command directly hands that program
@@ -1448,6 +1454,7 @@ for the evidence about the browser runner's settings.
 | the suite runs slowly, or a test that compares file times fails now and then, and pytest's header reads `scratch: <path> (disk: <reason>)` | the session fell back from `tests.memory_scratch_root` to `tests.scratch_root` (`~/.cache/project_keel/tests`), which is under the home directory, and some hosts mount that from a network filesystem whose writes are slow and whose clock may differ from the host's; the reason names the missing parent, the free space under `tests.memory_scratch_min_free_mb`, a parent others may write without the sticky bit, or a directory that is not this user's with mode 0700 (run without `-q` to see the header) | fix what the reason names: free memory or lower the floor; a directory of your own, `chmod 0700` it; one another user made, which the sticky bit stops you removing, ask its owner or an administrator to remove it; on a host with no memory directory, set `KEEL_TEST_SCRATCH` or `tests.scratch_root` to local disk outside the system temporary directory |
 | `copier update` stops with exit 2 naming files | a migration found conflict markers in a file it imports, or in a fixed project file one of its modules declares reading (`config/project.json`, the `Makefile`) | resolve each named file, then run the command the message prints: under an update it is `<python> scripts/jobs/finish_update.py`, which runs the migrations copier never reached |
 | a migration names `scripts/exit_codes.py` as conflicted and then stops with exit 1 on a `SyntaxError` traceback, or `scripts/check_structure.py` stops on that traceback alone | the conflicted file is the exit helper itself, which every script imports to end with a chosen status, so nothing can exit 2; a project that added its own `ExitCode` member is the one an update conflicts here | resolve the hunk in `scripts/exit_codes.py`, keeping your members and the template's, run `make exit-codes`, then run the command the refusal line prints |
+| a command stops with `git was still running after N seconds and was stopped` | git waited on something that never answered (a network mount, a remote, a credential prompt, a lock) past `structure.git_timeout_seconds` | run the git command the line names by hand to see what holds it; raise the key if it only needs longer; when git then refuses over an `index.lock` and no git is running, remove that file |
 | a command stops with `config/project.json holds a merge-conflict hunk at line N` | an update or a merge left the manifest conflicted, so `scripts/child_env.py` has no allowlist and lets no child start | resolve the hunk, then do what the line says |
 | stderr shows `[using default] child_env.login_name_schemes = []` and the run goes on | the key is absent from config/project.json, as in a project that deleted it or kept its own side of an update | nothing, if the default is what you want; otherwise, or to silence the line, set the key ([settings.md](../reference/settings.md) gives its meaning) |
 | a script stops with exit 14 after `[not set] evidence.schema` | config/project.json lacks a key the script requires, which has no default | add each key a `[not set]` line names, then run it again |

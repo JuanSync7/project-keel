@@ -10,6 +10,7 @@ any other refused manifest CONFIG. 3.6-safe.
 
 # The hook runs before any venv exists, on the host python3 (possibly 3.6.8).
 
+import io
 import os
 import subprocess
 import sys
@@ -33,11 +34,19 @@ _BUILD = (
 
 def _git(*args: str) -> str:
     """Read repository metadata from Git in the session's current directory."""
-    raw = subprocess.check_output(
-        ["git"] + list(args),
-        env=build_child_env(),
-        stderr=subprocess.PIPE,
-    )
+    command = ["git"] + list(args)
+    try:
+        # Every hook starts here, so a default limit is not announced each time.
+        done = git_tree.run_git(None, command, stream=io.StringIO())
+    except git_tree.NoGitError as exc:
+        raise FileNotFoundError(str(exc)) from exc
+    except git_tree.GitTimedOutError:
+        raise
+    except git_tree.GitFailedError as exc:
+        raise OSError(str(exc)) from exc
+    raw = done.stdout
+    if done.returncode:
+        raise subprocess.CalledProcessError(done.returncode, command, raw, done.stderr)
     return os.fsdecode(raw[:-1] if raw.endswith(b"\n") else raw)
 
 
@@ -147,6 +156,14 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
                 )
         # exec retains stdin and the program's own status without a wrapper hop.
         os.execve(interpreter, [interpreter] + args, env=build_child_env())
+    except git_tree.GitTimedOutError as exc:
+        return report(
+            ExitCode.USAGE,
+            "project_python: git did not answer in time (USAGE)",
+            config_loader.shown(os.getcwd(), bare=True),
+            "%s: %s; otherwise find what holds git there (a network mount, a lock), "
+            "then run again" % (exc.summary, exc.stderr),
+        )
     except ChildEnvError as exc:
         return report(
             ExitCode.USAGE

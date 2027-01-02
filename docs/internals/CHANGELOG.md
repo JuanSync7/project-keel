@@ -2775,6 +2775,11 @@ version rather than a bare commit:
   which CommonMark 0.31.2 does not, so a heading below such a line inside a
   paragraph was dropped from the page. The two scans name each other and a test
   compares their tags, their lines and where an unclosed fence opens.
+- **check_X follows a parameter that is copied into another name.** A function
+  that put a caller's environment value in a dictionary before it called
+  `build_child_env(extra=...)` passed the gate. The value is now followed through
+  assignments, loops, `with` and container methods that write, such as `update`.
+  `docs/guides/limits-and-troubleshooting.md` names what is still unseen.
 - **A finished run's watcher ends with the process it guards.** On a Python with no
   `os.waitid`, and on a host with no `/proc`, the watcher stayed armed until the run was
   closed, and could signal a new process that had been given the finished one's id.
@@ -2796,6 +2801,27 @@ version rather than a bare commit:
   `structure.git_timeout_seconds` takes the 24 days in place of its week.
   `make_targets.gate_timeout_seconds` and `make_targets.refresh_timeout_seconds`
   keep their week, and `make_targets.gate_stop_grace_seconds` its hour.
+- **The commit hook no longer rewrites agent-kit's own program.** ruff left out
+  `.agents/skills/` only, so a commit that changed `.agents/agent-kit-sync` had it
+  reformatted, and `make check-agent-kit` then refused it. `extend-exclude` in
+  `pyproject.toml` names all of `.agents/`. In keel's own repository a `commit-hooks`
+  workflow sets up a new clone and runs every hook over every file, which is how it
+  was found.
+- **A git that never answers no longer holds a hook or a `copier update` job for ever.**
+  `scripts/project_python.py`, which starts the hooks, and the jobs
+  `keep_edited_retired.py`, `declare_no_app.py`, `resolve_stamp_conflicts.py` and
+  `finish_update.py` ran git with no limit. Each call they make may take
+  `structure.git_timeout_seconds`, 300 unless the project sets it. The limit is per
+  call, so a job that makes many can run longer. Past it the command exits 2 and names
+  the key and the next step, except where git's answer only words a message: there the
+  job does its work and leaves the words out. An edited file the update was carrying
+  to a new name stays in HEAD, and a rerun carries it. Raise the key if
+  `finish_update.py`'s clone of your template takes longer. On a host with `/proc` the
+  programs that clone started end with it, and a terminal it was asking for a password
+  gets its echo back. A stopped `git add` can leave `.git/index.lock`, and the message
+  says to remove it. A git that another program starts (the secret scanner, copier, a
+  make recipe) is not held to this limit. `git_tree.run_git` is the shared call, and a
+  stopped git raises `GitTimedOutError`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

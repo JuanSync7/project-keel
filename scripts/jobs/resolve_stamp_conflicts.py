@@ -62,6 +62,7 @@ if __name__ == "__main__":
 import atomic_write
 import config_loader
 import corpus_level
+import git_tree
 import review_docs
 from exit_codes import ExitCode, finish, path_argument, report
 from git_tree import PathEscape, confined_path
@@ -474,12 +475,20 @@ def run(root, stage):
                     os.fsencode("".join(staged)),
                 )
         except JobError as e:
+            # git replaces the index whole, so a stopped write leaves the old
+            # index and, when it was killed, the lock every later write refuses.
+            lock = (
+                "if git names an index.lock and no git runs there, remove that file, "
+                if isinstance(e.__cause__, git_tree.GitTimedOutError)
+                else ""
+            )
             failed.append(
                 "%s; the markers are gone from %s but the index still lists "
-                "them unmerged; review the files, then run git add -- %s"
+                "them unmerged; review the files, then %srun git add -- %s"
                 % (
                     e,
                     ", ".join(resolved),
+                    lock,
                     " ".join(shlex.quote(rel) for rel in resolved),
                 )
             )
