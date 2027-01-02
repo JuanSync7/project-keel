@@ -29,7 +29,7 @@ dependencies = []
 # the corpus re-linted at the new version — and move .pre-commit-config.yaml's rev
 # in the same change (tests/integration/test_gate_scope.py pins the two together).
 dev = [
-  "pytest>=7.3",
+  "pytest>=7.3.2",
   "pytest-cov",
   # `make test` and `make test-ship` use config/project.json tests.workers workers
   # (`-n auto`, answered by tests/conftest.py), with work stealing (`--dist worksteal`).

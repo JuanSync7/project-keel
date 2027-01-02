@@ -2773,6 +2773,10 @@ version rather than a bare commit:
   its own, shorter than `check_structure.py`'s, so it read files under build and
   cache directories the gate leaves out. Both take the gate's walk. A folder whose
   name starts with a dot is skipped only when that walk skips it.
+- **The `dev` extra asks for pytest 7.3.2 or newer.** pytest 7.3.0 and 7.3.1, which
+  `pytest>=7.3` allowed, stop at their first test module on Python 3.14. An
+  environment that holds one of them fails `make check-venv` after the update: run
+  its install command again.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
