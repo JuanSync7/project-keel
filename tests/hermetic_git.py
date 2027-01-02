@@ -164,6 +164,27 @@ def git_env(work_dir):
     return env
 
 
+def hanging_git_path(work_dir: "os.PathLike[str]", word: str, before: str = "") -> str:
+    """A PATH whose git runs *before* (shell text) and then never answers once
+    *word* is one of its arguments; every other call reaches the real git."""
+    _scripts_on_path(_REPO_ROOT)
+    from child_env import build_child_env
+
+    real = shutil.which("git")
+    assert real is not None, "git is not installed"
+    folder = os.path.join(str(work_dir), "hanging git")
+    os.mkdir(folder)
+    program = os.path.join(folder, "git")
+    with open(program, "w", encoding="utf-8") as fh:
+        fh.write(
+            '#!/bin/sh\ncase " $* " in *" %s "*) %s\nexec sleep 30 ;; esac\n'
+            'exec "%s" "$@"\n' % (word, before, real)
+        )
+    os.chmod(program, 0o755)
+    path: str = build_child_env()["PATH"]
+    return folder + os.pathsep + path
+
+
 def untracked_files(src):
     """The root-relative paths at *src* git neither knows nor ignores; a nested
     repository ends in a slash."""
