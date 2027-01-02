@@ -1441,11 +1441,13 @@ def usable_cpus(
         if controllers and "cpu" not in controllers.split(","):
             continue
         parts = [part for part in path.split("/") if part]
-        base = os.path.join(mount, "cpu") if controllers else mount
-        for depth in range(len(parts) + 1):
-            quota = _quota(os.path.join(base, *parts[:depth]))
-            if quota:
-                limits.append((quota, "cgroup quota"))
+        # v1 mounts a hierarchy under its controllers' names, and a `cpu` link to
+        # it is a convention that not every host keeps.
+        for folder in ("cpu", controllers) if controllers else ("",):
+            for depth in range(len(parts) + 1):
+                quota = _quota(os.path.join(mount, folder, *parts[:depth]))
+                if quota:
+                    limits.append((quota, "cgroup quota"))
     known = [(count, name) for count, name in limits if count]
     if not known:
         return None, "the host does not say how many CPUs it has"
