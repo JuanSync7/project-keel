@@ -1778,16 +1778,13 @@ The reason says why the finding stays open, in terms a reviewer can check.
 fails as expired. To keep it, look again and write a new date; to drop it,
 fix the package and delete the row, which the stale rule otherwise forces.
 The date may be at most `dependency_audit.max_review_days` days after the
-run's date: exactly that many passes, one more fails, so keel's own row,
-written 90 days out, passes the default cap on the day it was written. The
+run's date: exactly that many passes and one more fails. The
 loader refuses a row that is not exactly `package`, `reason` and `review_by`,
 an id not written `GHSA-xxxx-xxxx-xxxx`, a blank reason and a date not
 written `YYYY-MM-DD`, with exit 14.
 
-A generated astro project inherits keel's accepted row and its `review_by`
-date, so on or after that day the project's own `make fe-audit` fails until
-its owner renews the row or fixes the advisory; that is intended, because an
-acceptance is a per-owner decision.
+A generated project starts with no accepted row, because an acceptance is a
+per-owner decision.
 
 **What it does not prove.** It judges the advisories the registry knows on the
 day it runs, so a pass today can fail tomorrow with no change in the tree; that

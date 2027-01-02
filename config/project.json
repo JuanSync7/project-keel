@@ -425,15 +425,6 @@
           }
         ]
       },
-      "/dependency_audit/accepted/astro": {
-        "reason": "The accepted Astro advisory ships only with the Astro app, so other stacks inherit no stale acceptance (0ffe6ce6).",
-        "matches_when": [
-          {
-            "answer": "frontend_stack",
-            "is": "astro"
-          }
-        ]
-      },
       "/shell/enabled": {
         "reason": "The shell answer chooses whether a generated project runs shell gates; keel enables them.",
         "matches_when": [
@@ -809,15 +800,7 @@
   "dependency_audit": {
     "_comment": "What make fe-audit fails on, and each advisory it accepts until a date. See `dependency_audit.*` in docs/reference/settings.md.",
 
-    "accepted": {
-      "astro": {
-        "GHSA-rj75-hqrm-r3gf": {
-          "package": "postcss-selector-parser",
-          "reason": "the only fix npm offers is @tailwindcss/typography 0.5.4, a downgrade it marks as breaking; the parser runs at build time over the project's own stylesheets, so the slow-parsing input is written by the project, never by a visitor (KEEL-TYPO-1)",
-          "review_by": "2027-01-21"
-        }
-      }
-    },
+    "accepted": {},
     "fail_at": "high",
     "max_review_days": 90,
     "max_shown_chars": 500,
