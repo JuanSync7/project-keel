@@ -9,7 +9,7 @@ tags: [plan, template, downstream, standards, convergence]
 summary: The slices, scope cuts and open questions for CMP-31, the campaign issue 41 asks for.
 id: docs-internals-campaigns-cmp-31
 created: 2026-12-11
-updated: 2026-12-25
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -25,7 +25,7 @@ Will not do in CMP-31: judge a rule by a heuristic that is noisy on real code, b
 
 | Slice | Gap | Status |
 |-------|-----|--------|
-| CMP-31.S1 | Check C finds `__all__` by substring, so a comment or a string passes it, and it judges only `src/`. A runner, `scripts/standard_checks.py`, judges the `__all__` rule (R-CODE-12) from the syntax tree on any repository root with no `config/project.json`, and check C calls the same function. | in progress — built on a branch, not landed |
+| CMP-31.S1 | Check C finds `__all__` by substring, so a comment or a string passes it, and it judges only `src/`. A runner, `scripts/standard_checks.py`, judges the `__all__` rule (R-CODE-12) from the syntax tree on any repository root with no `config/project.json`, and check C calls the same function. | implemented — the runner is on main and check C calls it |
 | CMP-31.S2 | Check O requires two module header fields where the owner accepted seven (issue #41, KEEL-CODE-5). The check, its schema and the headers move to the seven, and the runner judges them on a repository that is not keel's. | proposed, waits on the owner |
 | CMP-31.S3 | No check holds Google-style docstrings: ruff `D` is not selected and no tool reads an `Args:` section. Turn on ruff `D` with the Google convention and a docstring-section checker, with a ceiling that shrinks. | proposed, waits on the owner |
 | CMP-31.S4 | Keel teaches sentence-style log messages and holds no copy of the vault's logging standard. Keel adopts it as a consumer: a synced kernel with a pin, and the conformance check in `make verify`. | proposed, waits on the owner |

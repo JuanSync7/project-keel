@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-31
+updated: 2027-01-01
 visibility: internal
 canonical: true
 ---
@@ -1316,7 +1316,8 @@ Browser registry probes in `scripts/preflight.py` read their limits from
 config/project.json `layers.frontend.browser_probe` through `scripts/config_loader.py`.
 The `scripts/config_loader.py` `KEYS` row for
 `layers.frontend.browser_probe.timeout_seconds` requires an integer from 1
-through `threading.TIMEOUT_MAX`.
+through 2073600 (24 days), the most that any `KEYS` row in seconds accepts.
+A wait on a child's pipes raises `OverflowError` from 2147484 seconds.
 That row's default is 10 seconds.
 `scripts/preflight.py` uses this key to bound the browser registry probe wait.
 The `scripts/config_loader.py` `KEYS` row for

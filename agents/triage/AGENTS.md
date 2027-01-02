@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/triage/.
 id: agents-triage-agent
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2027-01-02
 visibility: internal
 canonical: true
 ---
@@ -20,5 +20,5 @@ These rules are **local and authoritative** for this directory. They inherit fro
 ## Rules
 
 - This package is reasoning/prompt only. Get the model from `models/` (`get_model`); never name a provider here.
-- `triage()` is the only public symbol — keep prompt/policy in `_brain.py` private behind `__init__.py`.
+- `triage()` and its result `Triage` are the only public symbols — keep policy in `_brain.py`, private behind `__init__.py`, and the prompt in `prompt.md`.
 - Default to dry-run (`execute=False`); calling a model is the authorized path, not the default.

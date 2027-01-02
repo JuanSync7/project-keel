@@ -42,7 +42,7 @@ Transport exposure follows [the agent-surface guide](../guides/agent-surface.md)
 
 These check letters name functions in `scripts/check_structure.py`.
 They validate declared structure rather than the quality of an agent's answer.
-The `triage` exception and the structured results of the other agents are
+The structured result of each agent is
 documented in the [agent roster](../../agents/README.md).
 
 ## Run request and control flow

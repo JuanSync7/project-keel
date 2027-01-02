@@ -13,7 +13,7 @@ signals to the parent run in a child interpreter.
   and program, never by its arguments.
 - ShutdownRequested is not an Exception, so a request's own handler cannot swallow it.
   It is raised only where the server says it is idle.
-- Time limits stop at threading.TIMEOUT_MAX, and byte limits at sys.maxsize. The first
+- Time limits stop at config_loader.MOST_SECONDS, and byte limits at sys.maxsize. The first
   must not be applied to the second.
 """
 
@@ -1089,11 +1089,11 @@ def test_a_program_that_does_not_exist_is_file_not_found():
 
 
 def test_a_limit_out_of_its_bound_is_refused_before_a_child_starts():
-    # Past threading.TIMEOUT_MAX a thread wait raises OverflowError mid-call.
+    # The time limit's ceiling is the one every configured limit has.
     for kwargs in (
         {"timeout": 0, "max_output_bytes": 64},
         {"timeout": 5, "max_output_bytes": 0},
-        {"timeout": threading.TIMEOUT_MAX * 2, "max_output_bytes": 64},
+        {"timeout": config_loader.MOST_SECONDS + 1, "max_output_bytes": 64},
         {"timeout": float("nan"), "max_output_bytes": 64},
         {"timeout": 5, "max_output_bytes": sys.maxsize + 1},
         {"timeout": 5, "max_output_bytes": 64.0},
@@ -1104,11 +1104,11 @@ def test_a_limit_out_of_its_bound_is_refused_before_a_child_starts():
 
 def test_a_byte_cap_past_the_seconds_ceiling_is_accepted():
     # A byte cap is a length, bounded by sys.maxsize, not by
-    # threading.TIMEOUT_MAX, which bounds a number of seconds.
+    # config_loader.MOST_SECONDS, which bounds a number of seconds.
     done = resource_limits.run_bounded(
         [_PY, "-c", "print('ok')"],
         timeout=30,
-        max_output_bytes=int(threading.TIMEOUT_MAX) + 1,
+        max_output_bytes=config_loader.MOST_SECONDS + 1,
     )
     assert (done.returncode, done.stdout) == (0, "ok\n")
 
@@ -1670,7 +1670,7 @@ def test_tool_limits_are_read_from_the_agents_block(tmp_path):
         ({"tool_timeout_seconds": 1.5}, r"agents\.tool_timeout_seconds"),
         ({"tool_timeout_seconds": "10m"}, r"agents\.tool_timeout_seconds"),
         (
-            {"tool_timeout_seconds": int(threading.TIMEOUT_MAX) + 1},
+            {"tool_timeout_seconds": config_loader.MOST_SECONDS + 1},
             r"agents\.tool_timeout_seconds",
         ),
         ({"tool_gate_margin_seconds": 0}, r"agents\.tool_gate_margin_seconds"),
@@ -1694,9 +1694,9 @@ def test_a_tool_limit_out_of_its_bound_is_refused(tmp_path, block, key):
 
 
 def test_a_byte_cap_is_bounded_by_the_largest_length_not_a_seconds_constant(tmp_path):
-    # threading.TIMEOUT_MAX is a number of seconds; a byte cap past it is a
+    # config_loader.MOST_SECONDS is a number of seconds; a byte cap past it is a
     # length Python can still hold, so only sys.maxsize bounds it.
-    cap = int(threading.TIMEOUT_MAX) + 1
+    cap = config_loader.MOST_SECONDS + 1
     root = _tools_project(
         tmp_path,
         {
@@ -1747,14 +1747,14 @@ def test_a_tool_limit_that_does_not_outlast_the_gate_runner_is_refused(
 def test_a_margin_no_tool_limit_can_cover_is_refused_naming_the_margin(
     tmp_path, capsys
 ):
-    # 60 + 2 * 5 leaves threading.TIMEOUT_MAX - 70 for the margin: one more and
+    # 60 + 2 * 5 leaves config_loader.MOST_SECONDS - 70 for the margin: one more and
     # no agents.tool_timeout_seconds within its own ceiling meets the bound, so
     # the fault is the margin's, not the tool limit's.
-    most = int(threading.TIMEOUT_MAX) - 70
+    most = config_loader.MOST_SECONDS - 70
     root = _tools_project(
         tmp_path,
         {
-            "tool_timeout_seconds": int(threading.TIMEOUT_MAX),
+            "tool_timeout_seconds": config_loader.MOST_SECONDS,
             "tool_max_output_bytes": 4096,
             "tool_gate_margin_seconds": most + 1,
         },
@@ -1781,7 +1781,7 @@ def test_the_loader_states_the_margin_s_cross_key_bound():
         )
     accepted = "; ".join(caught.value.lines).split("accepted: ", 1)[1]
     for named in (
-        "threading.TIMEOUT_MAX",
+        str(config_loader.MOST_SECONDS),
         "make_targets.gate_timeout_seconds",
         "make_targets.gate_stop_grace_seconds",
         "tool_limits",
@@ -1790,16 +1790,16 @@ def test_the_loader_states_the_margin_s_cross_key_bound():
 
 
 def test_the_largest_margin_a_tool_limit_can_cover_is_accepted(tmp_path):
-    most = int(threading.TIMEOUT_MAX) - 70
+    most = config_loader.MOST_SECONDS - 70
     root = _tools_project(
         tmp_path,
         {
-            "tool_timeout_seconds": int(threading.TIMEOUT_MAX),
+            "tool_timeout_seconds": config_loader.MOST_SECONDS,
             "tool_max_output_bytes": 4096,
             "tool_gate_margin_seconds": most,
         },
     )
-    assert resource_limits.tool_limits(root) == (int(threading.TIMEOUT_MAX), 4096)
+    assert resource_limits.tool_limits(root) == (config_loader.MOST_SECONDS, 4096)
 
 
 @pytest.mark.parametrize("raised", ["gate_timeout_seconds", "gate_stop_grace_seconds"])

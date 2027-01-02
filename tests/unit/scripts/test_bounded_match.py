@@ -4,9 +4,11 @@ summary: Ordinary matches agree with re; hostile patterns and broken child repli
 """
 
 import importlib
+import json
 import re
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,6 +36,22 @@ def test_empty_values_start_no_child(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(subprocess, "run", unexpected)
     assert bounded_match.match_values("x", "work_naming.backlog_id", [], "search") == []
+
+
+def test_a_configured_limit_the_pipe_wait_cannot_take_is_refused_by_its_key(
+    tmp_path: Path,
+) -> None:
+    # 2147484 seconds is the first a wait on the child's pipes overflows on.
+    bounded_match = importlib.import_module("scripts.bounded_match")
+    config_loader = importlib.import_module("scripts.config_loader")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"tests": {"child_timeout_seconds": 2147484}}), encoding="utf-8"
+    )
+    with pytest.raises(config_loader.WrongValue, match=r"tests\.child_timeout_seconds"):
+        bounded_match.match_values(
+            "x", "work_naming.backlog_id", ["x"], "search", root=str(tmp_path)
+        )
 
 
 def test_backtracking_refuses_within_bound_without_inputs() -> None:
